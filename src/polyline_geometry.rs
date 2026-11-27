@@ -56,7 +56,12 @@ impl PolylineSnapshot {
         (&self.points, &self.arcs)
     }
 }
-fn segments(points: &[Point], arcs: &[Option<ArcSegment>]) -> Result<Vec<CurveSegment>, String> {
+fn segments(
+    points: &[Point],
+    arcs: &[Option<ArcSegment>],
+    minimum_edge_m: f64,
+    retain_zero_straight_edges: bool,
+) -> Result<Vec<CurveSegment>, String> {
     if points.len() < 2
         || points.len() > 10_000
         || (!arcs.is_empty() && arcs.len() != points.len() - 1)
@@ -70,12 +75,21 @@ fn segments(points: &[Point], arcs: &[Option<ArcSegment>]) -> Result<Vec<CurveSe
         .windows(2)
         .enumerate()
         .map(|(i, p)| {
-            if !crate::precision::segment_meets_minimum(
-                p[0],
-                p[1],
-                crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m,
-            ) {
-                return Err(format!("Polyline segment {i} is shorter than 10 mm"));
+            let retained_zero = retain_zero_straight_edges
+                && p[0] == p[1]
+                && arcs.get(i).copied().flatten().is_none();
+            if !retained_zero
+                && !crate::precision::segment_meets_minimum(p[0], p[1], minimum_edge_m)
+            {
+                return Err(
+                    if minimum_edge_m
+                        == crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m
+                    {
+                        format!("Polyline segment {i} is shorter than 10 mm")
+                    } else {
+                        format!("Polyline segment {i} is shorter than the permitted minimum")
+                    },
+                );
             }
             let line = p[0].distance(p[1]);
             if !line.is_finite() {
@@ -114,10 +128,15 @@ fn segments(points: &[Point], arcs: &[Option<ArcSegment>]) -> Result<Vec<CurveSe
         .collect()
 }
 pub fn length(points: &[Point], arcs: &[Option<ArcSegment>]) -> Result<f64, String> {
-    let value = segments(points, arcs)?
-        .iter()
-        .map(CurveSegment::length_m)
-        .sum::<f64>();
+    let value = segments(
+        points,
+        arcs,
+        crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m,
+        false,
+    )?
+    .iter()
+    .map(CurveSegment::length_m)
+    .sum::<f64>();
     if value.is_finite() {
         Ok(value)
     } else {
@@ -129,10 +148,124 @@ pub fn snapshot(
     arcs: &[Option<ArcSegment>],
     base: f64,
 ) -> Result<PolylineSnapshot, String> {
+    snapshot_with_minimum(
+        points,
+        arcs,
+        base,
+        crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m,
+    )
+}
+/// Exact curve derivation with an explicit object-specific minimum. Architectural
+/// Polylines retain their existing 10 mm boundary; imported drafting uses its own.
+pub fn snapshot_with_minimum(
+    points: &[Point],
+    arcs: &[Option<ArcSegment>],
+    base: f64,
+    minimum_edge_m: f64,
+) -> Result<PolylineSnapshot, String> {
+    snapshot_with_policy(points, arcs, base, minimum_edge_m, false)
+}
+/// CAD may contain zero-length LINE entities and repeated consecutive vertices.
+/// Retain their exact parameters/identity and expose a zero-length straight
+/// segment; never relax architectural Polyline or permit a zero-length arc.
+pub fn drafting_snapshot(
+    points: &[Point],
+    arcs: &[Option<ArcSegment>],
+    base: f64,
+) -> Result<PolylineSnapshot, String> {
+    snapshot_with_policy(points, arcs, base, crate::drafting::MINIMUM_EDGE_M, true)
+}
+fn snapshot_with_policy(
+    points: &[Point],
+    arcs: &[Option<ArcSegment>],
+    base: f64,
+    minimum_edge_m: f64,
+    retain_zero_straight_edges: bool,
+) -> Result<PolylineSnapshot, String> {
+    if !minimum_edge_m.is_finite() || minimum_edge_m <= 0. {
+        return Err("Invalid polyline minimum edge".into());
+    }
     if !base.is_finite() {
         return Err("Polyline elevation must be finite".into());
     }
-    let segments = segments(points, arcs)?;
+    // Reuse the architectural curve kernel in a local similarity frame when
+    // the caller admits CAD detail below its fixed construction tolerances.
+    // This changes neither authoritative nodes nor curve metadata.
+    let construction_minimum = crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m;
+    if minimum_edge_m < construction_minimum && points.len() >= 2 {
+        let factor = construction_minimum / minimum_edge_m;
+        let anchor = points[0];
+        let local: Vec<_> = points
+            .iter()
+            .map(|p| Point::new((p.x - anchor.x) * factor, (p.y - anchor.y) * factor))
+            .collect();
+        let local_arcs: Vec<_> = arcs
+            .iter()
+            .map(|a| {
+                a.map(|mut a| {
+                    a.radius *= factor;
+                    a
+                })
+            })
+            .collect();
+        let mut g = snapshot_with_policy(
+            &local,
+            &local_arcs,
+            0.,
+            construction_minimum,
+            retain_zero_straight_edges,
+        )
+        .map_err(|message| {
+            message.replace("shorter than 10 mm", "shorter than the permitted minimum")
+        })?;
+        let world = |p: Point| Point::new(anchor.x + p.x / factor, anchor.y + p.y / factor);
+        let bounds = |b: [DVec3; 2]| {
+            b.map(|p| DVec3::new(anchor.x + p.x / factor, anchor.y + p.y / factor, base))
+        };
+        for (i, segment) in g.segments.iter_mut().enumerate() {
+            match segment {
+                CurveSegment::Line {
+                    start,
+                    end,
+                    length_m,
+                } => {
+                    *start = points[i];
+                    *end = points[i + 1];
+                    *length_m /= factor;
+                }
+                CurveSegment::Arc {
+                    start,
+                    end,
+                    parameters,
+                    center,
+                    length_m,
+                    endpoint_radius_error_m,
+                    ..
+                } => {
+                    *start = points[i];
+                    *end = points[i + 1];
+                    *parameters = arcs[i].unwrap();
+                    *center = world(*center);
+                    *length_m /= factor;
+                    *endpoint_radius_error_m /= factor;
+                }
+            }
+        }
+        g.points = points.to_vec();
+        g.arcs = arcs.to_vec();
+        g.plan_path = g.plan_path.into_iter().map(world).collect();
+        g.bounds = bounds(g.bounds);
+        g.sampled_bounds = bounds(g.sampled_bounds);
+        g.length_m /= factor;
+        g.sampled_length_m /= factor;
+        g.max_chord_error_m /= factor;
+        g.max_endpoint_radius_error_m /= factor;
+        if !g.bounds.iter().all(|p| p.is_finite()) || g.plan_path.iter().any(|p| !p.finite()) {
+            return Err("Polyline normalized geometry overflow".into());
+        }
+        return Ok(g);
+    }
+    let segments = segments(points, arcs, minimum_edge_m, retain_zero_straight_edges)?;
     let mut extrema = points.to_vec();
     let mut plan_path = Vec::new();
     let mut max_chord_error_m: f64 = 0.;

@@ -8,6 +8,8 @@ pub(super) const SLAB_CUSTOM_EDGE_ANGLE_VERIFIED: bool = true;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WallPetCommand {
+    MassEdgeHorizontal,
+    MassEdgeVertical,
     InsertNode,
     Curve,
     Tangent,
@@ -66,6 +68,8 @@ impl WallPetCommand {
     ];
     pub(super) fn label(self) -> &'static str {
         match self {
+            Self::MassEdgeHorizontal => "Move edge horizontally",
+            Self::MassEdgeVertical => "Move edge vertically",
             Self::InsertNode => "Insert node",
             Self::Curve => "Curve edge",
             Self::Tangent => "Edit segment using tangent",
@@ -101,6 +105,16 @@ pub(super) struct WallInsert {
     slab_node: Option<usize>,
     slab_arc: bool,
     mass: bool,
+    object: bool,
+    copy_drag: bool,
+    object_preview: crate::gsm::edit_preview::ObjectEditPreview,
+    mass_deformed: bool,
+    mass_node: Option<bool>,
+    mass_text: Option<[String; 2]>,
+    mass_input_valid: bool,
+    mass_face_distance: f64,
+    mass_edge: Option<crate::concept_mass::MassEdge>,
+    mass_merge_target: Option<[glam::DVec3; 2]>,
     polygon_ready: bool,
     edge_angle: f64,
     edge_surface: Option<Material>,
@@ -110,6 +124,7 @@ pub(super) struct WallInsert {
     split: f64,
     point: Point,
     elevation: Option<f64>,
+    point_z: Option<f64>,
     palette_at: Pos2,
     numeric: bool,
     pub(super) confirm: bool,
@@ -127,23 +142,107 @@ impl WallInsert {
     pub(super) fn set_model_plane(&mut self, z: f64, dragging: bool) {
         self.model_canvas = Some(true);
         self.elevation = Some(z);
+        self.point_z = Some(z);
         self.canvas_drag = dragging;
     }
+    pub(super) fn choose_mass_edge(&mut self, command: WallPetCommand) {
+        self.switch(command);
+        self.point = self.anchor;
+        self.height = 0.;
+    }
+    pub(super) fn set_mass_local_node(&mut self, upper: bool, point: Point, deformed: bool) {
+        self.mass_node = Some(upper);
+        self.anchor = point;
+        self.point = point;
+        self.mass_deformed = deformed;
+    }
+    pub(super) fn set_mass_deformed(&mut self, deformed: bool) {
+        self.mass_deformed = deformed;
+    }
+    fn command_enabled(&self, command: WallPetCommand) -> bool {
+        if self.object {
+            return matches!(
+                command,
+                WallPetCommand::Drag
+                    | WallPetCommand::Rotate
+                    | WallPetCommand::Elevate
+                    | WallPetCommand::Multiply
+            );
+        }
+        if !self.mass {
+            return true;
+        }
+        if self
+            .mass_edge
+            .is_some_and(|e| e.kind == crate::concept_mass::EdgeKind::Vertical)
+        {
+            return matches!(
+                command,
+                WallPetCommand::MassEdgeHorizontal
+                    | WallPetCommand::MassEdgeVertical
+                    | WallPetCommand::Drag
+                    | WallPetCommand::Rotate
+                    | WallPetCommand::Mirror
+                    | WallPetCommand::Elevate
+                    | WallPetCommand::Multiply
+            );
+        }
+        if !self.mass_deformed {
+            return true;
+        }
+        matches!(
+            command,
+            WallPetCommand::MassEdgeHorizontal
+                | WallPetCommand::MassEdgeVertical
+                | WallPetCommand::InsertNode
+                | WallPetCommand::InsertArcNode
+                | WallPetCommand::MoveNode
+                | WallPetCommand::OffsetEdge
+                | WallPetCommand::Drag
+                | WallPetCommand::Rotate
+                | WallPetCommand::Mirror
+                | WallPetCommand::Elevate
+                | WallPetCommand::Multiply
+        )
+    }
+    pub(super) fn set_mass_edge(&mut self, edge: crate::concept_mass::MassEdge, point: Point) {
+        self.mass_edge = Some(edge);
+        self.anchor = point;
+        self.point = point;
+    }
     pub(super) fn cycle(&mut self, backwards: bool) {
-        let commands = self.commands();
+        let commands: Vec<_> = self
+            .commands()
+            .into_iter()
+            .filter(|c| self.command_enabled(*c))
+            .collect();
         let i = commands.iter().position(|c| *c == self.command).unwrap();
         self.switch(
             commands[(i + if backwards { commands.len() - 1 } else { 1 }) % commands.len()],
         );
     }
     fn commands(&self) -> Vec<WallPetCommand> {
-        self.base_commands()
+        let mut commands: Vec<_> = self
+            .base_commands()
             .iter()
             .copied()
             .filter(|c| !self.mass || *c != WallPetCommand::CustomEdge)
-            .collect()
+            .collect();
+        if self.mass_edge.is_some() && self.model_canvas == Some(true) {
+            commands.splice(
+                0..0,
+                [
+                    WallPetCommand::MassEdgeHorizontal,
+                    WallPetCommand::MassEdgeVertical,
+                ],
+            );
+        }
+        commands
     }
     fn base_commands(&self) -> &'static [WallPetCommand] {
+        if self.object {
+            return &OBJECT_COMMANDS;
+        }
         if self.slab_edge.is_some() {
             if self.slab_node.is_some() {
                 return &[
@@ -200,6 +299,12 @@ impl WallInsert {
             None => &WallPetCommand::ALL,
         }
     }
+    fn local_mass_input(&self) -> bool {
+        matches!(
+            self.command,
+            WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical
+        ) || (self.mass_deformed && self.command == WallPetCommand::OffsetEdge)
+    }
     fn switch(&mut self, command: WallPetCommand) {
         self.command = command;
         self.stages.clear();
@@ -207,6 +312,10 @@ impl WallInsert {
         self.numeric = false;
         self.tracker_focused = false;
         self.confirm = false;
+        self.mass_text = None;
+        self.mass_input_valid = true;
+        self.mass_face_distance = 0.;
+        self.mass_merge_target = None;
     }
     fn needs_point(&self) -> bool {
         match self.command {
@@ -216,6 +325,9 @@ impl WallInsert {
         }
     }
     fn label(&self) -> &'static str {
+        if self.object && self.command == WallPetCommand::Drag && self.copy_drag {
+            return "Drag a Copy";
+        }
         if (self.junction.is_some() || self.endpoint.is_some())
             && self.command == WallPetCommand::InsertNode
         {
@@ -224,7 +336,126 @@ impl WallInsert {
             self.command.label()
         }
     }
+    fn whole_selection_operation(&self) -> Result<Option<ReshapeCommand>, String> {
+        let delta = Point::new(self.point.x - self.anchor.x, self.point.y - self.anchor.y);
+        let transform = |offset, origin, angle, mirror, copies| ReshapeCommand::SelectionEdit {
+            ids: self.ids.clone(),
+            command: EditCommand::Transform {
+                offset,
+                origin,
+                angle,
+                scale: 1.,
+                mirror,
+                copies,
+            },
+        };
+        Ok(Some(match self.command {
+            WallPetCommand::Drag => {
+                transform(delta, self.anchor, 0., false, usize::from(self.copy_drag))
+            }
+            WallPetCommand::Multiply => transform(delta, self.anchor, 0., false, self.copies),
+            WallPetCommand::Rotate => {
+                let origin = self.stages[0];
+                let reference = self.stages[1];
+                if origin.distance(reference) < 0.001 || origin.distance(self.point) < 0.001 {
+                    return Err("Rotation radius must be positive".into());
+                }
+                let angle = ((self.point.y - origin.y).atan2(self.point.x - origin.x)
+                    - (reference.y - origin.y).atan2(reference.x - origin.x))
+                .to_degrees();
+                transform(Point::new(0., 0.), origin, angle, false, 0)
+            }
+            WallPetCommand::Mirror => {
+                let origin = self.stages[0];
+                if origin.distance(self.point) < 0.001 {
+                    return Err("Mirror axis must have length".into());
+                }
+                let angle = (self.point.y - origin.y)
+                    .atan2(self.point.x - origin.x)
+                    .to_degrees();
+                transform(Point::new(0., 0.), origin, 2. * angle - 180., true, 0)
+            }
+            WallPetCommand::Elevate => ReshapeCommand::SelectionEdit {
+                ids: self.ids.clone(),
+                command: EditCommand::Elevate(self.height),
+            },
+            _ => return Ok(None),
+        }))
+    }
     fn operation(&self, project: &Project) -> Result<Option<ReshapeCommand>, String> {
+        if !self.mass_input_valid && self.local_mass_input() {
+            return Err("Invalid edit parameters".into());
+        }
+        if let Some(edge) = self.mass_edge
+            && matches!(
+                self.command,
+                WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical
+            )
+        {
+            return Ok(Some(ReshapeCommand::MassEdgeMove {
+                id: self.id,
+                edge,
+                delta: if self.command == WallPetCommand::MassEdgeVertical {
+                    glam::DVec3::Z * self.height
+                } else {
+                    glam::DVec3::new(
+                        self.point.x - self.anchor.x,
+                        self.point.y - self.anchor.y,
+                        0.,
+                    )
+                },
+            }));
+        }
+        if !self.command_enabled(self.command) {
+            return Err("This contour operation cannot preserve the local edge edits".into());
+        }
+        if self.mass_deformed {
+            if self.command == WallPetCommand::OffsetEdge {
+                return Ok(Some(ReshapeCommand::MassFacePush {
+                    id: self.id,
+                    face: crate::concept_mass::MassFace::Side(
+                        self.slab_edge.ok_or("Invalid concept mass edge")?,
+                    ),
+                    anchor: glam::DVec3::new(
+                        self.anchor.x,
+                        self.anchor.y,
+                        self.elevation.unwrap_or(0.),
+                    ),
+                    distance: self.mass_face_distance,
+                }));
+            }
+            if let Some(edge) = self.mass_edge
+                && matches!(
+                    self.command,
+                    WallPetCommand::InsertNode | WallPetCommand::InsertArcNode
+                )
+            {
+                return Ok(Some(ReshapeCommand::MassEdgeInsert {
+                    id: self.id,
+                    edge,
+                    point: glam::DVec3::new(
+                        self.point.x,
+                        self.point.y,
+                        self.point_z.or(self.elevation).unwrap_or(0.),
+                    ),
+                }));
+            }
+            if let Some(upper) = self.mass_node
+                && self.command == WallPetCommand::MoveNode
+                && let Some(index) = self.slab_node
+            {
+                return Ok(Some(ReshapeCommand::MassVertexMove {
+                    id: self.id,
+                    index,
+                    upper,
+                    delta: glam::DVec3::new(
+                        self.point.x - self.anchor.x,
+                        self.point.y - self.anchor.y,
+                        0.,
+                    ),
+                }));
+            }
+        }
         if self.command == WallPetCommand::InsertNode
             && let Some(ids) = &self.junction
         {
@@ -313,12 +544,15 @@ impl WallInsert {
                 }));
             }
         }
+        if let Some(operation) = self.whole_selection_operation()? {
+            return Ok(Some(operation));
+        }
         let wall = project
             .elements
             .iter()
             .find(|e| e.id == self.id)
             .ok_or("Element not found")?;
-        let (a, b) = if let Shape::Polyline { points, .. } = &wall.shape {
+        let (a, b) = if let Some((points, _)) = crate::drafting::path_parts(&wall.shape) {
             (points[0], *points.last().unwrap())
         } else if let Some(edge) = self.slab_edge {
             let mut remaining = edge;
@@ -341,19 +575,10 @@ impl WallInsert {
         } else {
             geometry::wall_reference_line(wall).ok_or("Select a wall")?
         };
-        let delta = Point::new(self.point.x - self.anchor.x, self.point.y - self.anchor.y);
-        let transform = |offset, origin, angle, mirror, copies| ReshapeCommand::SelectionEdit {
-            ids: self.ids.clone(),
-            command: EditCommand::Transform {
-                offset,
-                origin,
-                angle,
-                scale: 1.,
-                mirror,
-                copies,
-            },
-        };
         Ok(Some(match self.command {
+            WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical => {
+                return Err("Invalid edit parameters".into());
+            }
             WallPetCommand::InsertNode => ReshapeCommand::InsertWallNode {
                 id: self.id,
                 point: self.point,
@@ -400,29 +625,11 @@ impl WallInsert {
                     }),
                 }
             }
-            WallPetCommand::Drag => transform(delta, self.anchor, 0., false, 0),
-            WallPetCommand::Multiply => transform(delta, self.anchor, 0., false, self.copies),
-            WallPetCommand::Rotate => {
-                let origin = self.stages[0];
-                let reference = self.stages[1];
-                if origin.distance(reference) < 0.001 || origin.distance(self.point) < 0.001 {
-                    return Err("Rotation radius must be positive".into());
-                }
-                let angle = ((self.point.y - origin.y).atan2(self.point.x - origin.x)
-                    - (reference.y - origin.y).atan2(reference.x - origin.x))
-                .to_degrees();
-                transform(Point::new(0., 0.), origin, angle, false, 0)
-            }
-            WallPetCommand::Mirror => {
-                let origin = self.stages[0];
-                if origin.distance(self.point) < 0.001 {
-                    return Err("Mirror axis must have length".into());
-                }
-                let angle = (self.point.y - origin.y)
-                    .atan2(self.point.x - origin.x)
-                    .to_degrees();
-                transform(Point::new(0., 0.), origin, 2. * angle - 180., true, 0)
-            }
+            WallPetCommand::Drag
+            | WallPetCommand::Multiply
+            | WallPetCommand::Rotate
+            | WallPetCommand::Mirror
+            | WallPetCommand::Elevate => return Err("Invalid edit parameters".into()),
             WallPetCommand::MoveNode
             | WallPetCommand::OffsetPolyline
             | WallPetCommand::Chamfer
@@ -433,10 +640,6 @@ impl WallInsert {
             | WallPetCommand::SubtractPolygon
             | WallPetCommand::CustomEdge => return Err("Invalid edit parameters".into()),
             WallPetCommand::InsertArcNode => return Err("Invalid edit parameters".into()),
-            WallPetCommand::Elevate => ReshapeCommand::SelectionEdit {
-                ids: self.ids.clone(),
-                command: EditCommand::Elevate(self.height),
-            },
         }))
     }
 }
@@ -450,6 +653,36 @@ impl AtelierApp {
         point: Point,
         dragging: bool,
     ) {
+        // Resolve the physical upper/lower boundary before adapting the shared session.
+        let local = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| {
+                let Shape::ConceptMass { spec } = &e.shape else {
+                    return None;
+                };
+                if !spec.is_locally_edited() {
+                    return None;
+                }
+                crate::concept_mass::deformation::plan_anchor(spec, node, edge, point).map(
+                    |(n, edge, upper, p)| {
+                        (
+                            n,
+                            edge,
+                            upper,
+                            p,
+                            self.host.document.editor.project.elevation(e.story),
+                        )
+                    },
+                )
+            });
+        let node = local.map_or(node, |v| v.0);
+        let edge = local.map_or(edge, |v| v.1.map(|e| e.index));
         // Reuse the wall session, with only the object-specific geometry context changed.
         let point = node
             .and_then(|i| {
@@ -461,7 +694,7 @@ impl AtelierApp {
                     .iter()
                     .find(|e| e.id == id)
                     .and_then(|e| {
-                        if let Shape::Polyline { points, .. } = &e.shape {
+                        if let Some((points, _)) = crate::drafting::path_parts(&e.shape) {
                             points.get(i).copied()
                         } else if matches!(e.shape, Shape::Slab { .. } | Shape::ConceptMass { .. })
                         {
@@ -476,6 +709,22 @@ impl AtelierApp {
                     })
             })
             .unwrap_or(point);
+        let point = if node.is_none() {
+            edge.and_then(|index| {
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .find(|e| e.id == id)
+                    .and_then(|e| crate::concept_mass::straight_edge_projection(e, index, point))
+            })
+            .unwrap_or(point)
+        } else {
+            point
+        };
+        let point = local.map_or(point, |v| Point::new(v.3.x, v.3.y));
         let slab = self.host.document.editor.project.elements.iter().any(|e| {
             e.id == id && matches!(e.shape, Shape::Slab { .. } | Shape::ConceptMass { .. })
         });
@@ -540,6 +789,14 @@ impl AtelierApp {
             } else {
                 WallPetCommand::InsertNode
             });
+            if let Some((node, edge, upper, p, base)) = local {
+                edit.mass_deformed = true;
+                edit.mass_node = node.map(|_| upper);
+                edit.mass_edge = edge;
+                edit.elevation = Some(p.z + base);
+                edit.point_z = edit.elevation;
+                edit.model_canvas = Some(false);
+            }
             self.host.document.editor.status = edit.label().into();
         }
     }
@@ -604,6 +861,16 @@ impl AtelierApp {
             slab_node: None,
             slab_arc: false,
             mass: false,
+            object: false,
+            copy_drag: false,
+            object_preview: Default::default(),
+            mass_deformed: false,
+            mass_node: None,
+            mass_text: None,
+            mass_input_valid: true,
+            mass_face_distance: 0.,
+            mass_edge: None,
+            mass_merge_target: None,
             polygon_ready: false,
             edge_angle: 90.,
             edge_surface: None,
@@ -613,6 +880,7 @@ impl AtelierApp {
             split,
             point: anchor,
             elevation: edit.elevation,
+            point_z: edit.elevation,
             palette_at: edit.palette_at,
             numeric: false,
             confirm: false,
@@ -881,15 +1149,16 @@ impl AtelierApp {
         active: Option<WallPetCommand>,
         junction: bool,
     ) -> (Rect, Option<WallPetCommand>, Option<WallPetCommand>) {
-        self.edit_pet_buttons(ctx, at, active, junction, &WallPetCommand::ALL)
+        self.edit_pet_buttons(ctx, at, active, junction, &WallPetCommand::ALL, &[])
     }
-    fn edit_pet_buttons(
+    pub(super) fn edit_pet_buttons(
         &self,
         ctx: &Context,
         at: Pos2,
         active: Option<WallPetCommand>,
         junction: bool,
         commands: &[WallPetCommand],
+        disabled: &[WallPetCommand],
     ) -> (Rect, Option<WallPetCommand>, Option<WallPetCommand>) {
         let mut chosen = None;
         let mut hovered = None;
@@ -921,6 +1190,7 @@ impl AtelierApp {
                     for row in rows {
                         ui.horizontal(|ui| {
                             for command in row {
+                                let enabled=!disabled.contains(command);
                                 let (rect, response) =
                                     ui.allocate_exact_size(vec2(26., 26.), Sense::click());
                                 let label = if junction && *command == WallPetCommand::InsertNode {
@@ -931,7 +1201,7 @@ impl AtelierApp {
                                 response.widget_info(|| {
                                     WidgetInfo::labeled(
                                         WidgetType::Button,
-                                        true,
+                                        enabled,
                                         self.language.translate(label),
                                     )
                                 });
@@ -982,9 +1252,10 @@ impl AtelierApp {
                                     ui.painter(),
                                     rect,
                                     *command,
-                                    ui.visuals().text_color(),
+                                    if enabled {ui.visuals().text_color()}else{ui.visuals().weak_text_color()},
                                 );
-                                if response.clicked() {
+                                let response=if enabled {response}else {response.on_hover_text(self.language.translate(if commands == OBJECT_COMMANDS {"GSM mirroring is not supported; change verified object parameters instead"} else {"This contour operation cannot preserve the local edge edits"}))};
+                                if enabled && response.clicked() {
                                     chosen = Some(*command)
                                 }
                             }
@@ -1001,6 +1272,30 @@ impl AtelierApp {
             chosen,
             hovered,
         )
+    }
+    pub(super) fn mass_edge_confirmation_rect(&self) -> Option<Rect> {
+        let edit = self.wall_insert.as_ref()?;
+        if edit.canvas_drag || !edit.local_mass_input() {
+            return None;
+        }
+        let tracker = edit.tracker_rect?;
+        Some(
+            self.wall_edit_palette_rect
+                .map_or(tracker, |r| r.union(tracker)),
+        )
+    }
+    pub(super) fn mass_edge_preview(&self) -> Option<Project> {
+        let edit = self.wall_insert.as_ref()?;
+        if !edit.local_mass_input() {
+            return None;
+        }
+        let op = edit.operation(&self.host.document.editor.project).ok()??;
+        self.host
+            .document
+            .editor
+            .preview_reshape(&op)
+            .ok()
+            .map(|r| r.0)
     }
     pub(super) fn wall_insert_canvas(
         &mut self,
@@ -1027,19 +1322,24 @@ impl AtelierApp {
             self.wall_edit_palette_rect = None;
             return true;
         }
+        edit.copy_drag = edit.object
+            && edit.command == WallPetCommand::Drag
+            && ui.input(|i| i.modifiers.alt && !i.modifiers.command && !i.modifiers.ctrl);
         let polygon_mode = edit.slab_edge.is_some()
             && matches!(
                 edit.command,
                 WallPetCommand::AddPolygon | WallPetCommand::SubtractPolygon
             );
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        let over_palette = egui::Popup::is_any_open(ui.ctx())
-            || pointer.is_some_and(|p| {
-                self.wall_edit_palette_rect.is_some_and(|r| r.contains(p))
-                    || (!polygon_mode
-                        && !edit.canvas_drag
-                        && edit.tracker_rect.is_some_and(|r| r.contains(p)))
-            });
+        let owned_object_drag = edit.object && edit.canvas_drag;
+        let over_palette = !owned_object_drag
+            && (egui::Popup::is_any_open(ui.ctx())
+                || pointer.is_some_and(|p| {
+                    self.wall_edit_palette_rect.is_some_and(|r| r.contains(p))
+                        || (!polygon_mode
+                            && !edit.canvas_drag
+                            && edit.tracker_rect.is_some_and(|r| r.contains(p)))
+                }));
         let near_tracker =
             pointer.is_some_and(|p| edit.tracker_rect.is_some_and(|r| r.expand(12.).contains(p)));
         if ui.input(|i| i.pointer.button_pressed(PointerButton::Primary)) {
@@ -1051,6 +1351,11 @@ impl AtelierApp {
             Some(edit.command),
             edit.junction.is_some() || edit.endpoint.is_some(),
             &edit.commands(),
+            &edit
+                .commands()
+                .into_iter()
+                .filter(|c| owned_object_drag || !edit.command_enabled(*c))
+                .collect::<Vec<_>>(),
         );
         // Hover is presentation only. An icon's completed left click is the
         // sole pointer transition that activates another editing command.
@@ -1060,6 +1365,7 @@ impl AtelierApp {
             // Palette movement must never become the geometric insertion point.
             edit.command = WallPetCommand::InsertArcNode;
             edit.point = edit.anchor;
+            edit.point_z = edit.elevation;
             match edit
                 .operation(&self.host.document.editor.project)
                 .and_then(|op| op.ok_or_else(|| "Invalid edit parameters".into()))
@@ -1085,6 +1391,13 @@ impl AtelierApp {
             && command != edit.command
         {
             edit.switch(command);
+            if matches!(
+                command,
+                WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical
+            ) {
+                edit.height = 0.;
+                edit.point = edit.anchor;
+            }
             self.host.document.editor.status = edit.label().into();
             ui.ctx().request_repaint();
         }
@@ -1102,6 +1415,31 @@ impl AtelierApp {
             self.wall_edit_palette_rect = Some(palette);
             return true;
         }
+        let mass_normal = if edit.mass && edit.command == WallPetCommand::OffsetEdge {
+            edit.slab_edge.and_then(|index| {
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .find(|e| e.id == edit.id)
+                    .and_then(|e| {
+                        crate::concept_mass::face_normal(
+                            e,
+                            crate::concept_mass::MassFace::Side(index),
+                            glam::DVec3::new(
+                                edit.anchor.x,
+                                edit.anchor.y,
+                                edit.elevation.unwrap_or(0.),
+                            ),
+                        )
+                        .ok()
+                    })
+            })
+        } else {
+            None
+        };
         if (response.hovered() || edit.canvas_drag)
             && !over_palette
             && !edit.numeric
@@ -1113,20 +1451,198 @@ impl AtelierApp {
             } else {
                 Some(self.world(r, pos))
             };
-            if let Some(q) = q {
+            let anchor_screen = if model {
+                self.wall_project_point(r, edit.anchor, edit.elevation.unwrap_or(0.))
+            } else {
+                Some(self.screen(r, edit.anchor))
+            };
+            if edit.local_mass_input() && anchor_screen.is_some_and(|p| p.distance(pos) <= 3.) {
+                edit.point = edit.anchor;
+                edit.point_z = edit.elevation;
+                edit.height = 0.;
+                edit.mass_face_distance = 0.;
+            } else if edit.command == WallPetCommand::MassEdgeVertical {
+                let anchor =
+                    glam::DVec3::new(edit.anchor.x, edit.anchor.y, edit.elevation.unwrap_or(0.));
+                let origin = self
+                    .wall_project_point(r, edit.anchor, anchor.z)
+                    .unwrap_or(pos);
+                edit.height =
+                    self.mass_normal_pointer_distance(r, anchor, glam::DVec3::Z, origin, pos);
+            } else if let Some(n) = mass_normal {
+                let d = if model {
+                    let anchor = glam::DVec3::new(
+                        edit.anchor.x,
+                        edit.anchor.y,
+                        edit.elevation.unwrap_or(0.),
+                    );
+                    let origin = self
+                        .wall_project_point(r, edit.anchor, anchor.z)
+                        .unwrap_or(pos);
+                    self.mass_normal_pointer_distance(r, anchor, n, origin, pos)
+                } else {
+                    let q = self
+                        .target(self.world(r, pos), ui.input(|i| i.modifiers.shift))
+                        .0;
+                    ((q.x - edit.anchor.x) * n.x + (q.y - edit.anchor.y) * n.y)
+                        / (n.x * n.x + n.y * n.y).max(1e-12)
+                };
+                edit.point = Point::new(edit.anchor.x + n.x * d, edit.anchor.y + n.y * d);
+                edit.mass_face_distance = d;
+                edit.point_z = Some(edit.elevation.unwrap_or(0.) + n.z * d);
+            } else if let Some(q) = q {
                 edit.point = if model {
                     q
                 } else {
                     self.target(q, ui.input(|i| i.modifiers.shift)).0
                 };
+                edit.point_z = edit.elevation;
+                if edit.mass_deformed
+                    && edit.command == WallPetCommand::InsertNode
+                    && let Some(edge) = edit.mass_edge
+                {
+                    let snapped = if model {
+                        self.mass_edge_anchor(r, edit.id, edge, pos)
+                    } else {
+                        self.host
+                            .document
+                            .editor
+                            .project
+                            .elements
+                            .iter()
+                            .find(|e| e.id == edit.id)
+                            .and_then(|e| {
+                                let Shape::ConceptMass { spec } = &e.shape else {
+                                    return None;
+                                };
+                                crate::concept_mass::deformation::plan_anchor(
+                                    spec,
+                                    None,
+                                    Some(crate::concept_mass::deformation::edge_id(spec, edge)),
+                                    edit.point,
+                                )
+                                .map(|v| {
+                                    v.3 + glam::DVec3::Z
+                                        * self.host.document.editor.project.elevation(e.story)
+                                })
+                            })
+                    };
+                    if let Some(p) = snapped {
+                        edit.point = Point::new(p.x, p.y);
+                        edit.point_z = Some(p.z);
+                    }
+                } else if edit.mass
+                    && edit.command == WallPetCommand::InsertNode
+                    && let Some(on_edge) = edit.slab_edge.and_then(|index| {
+                        self.host
+                            .document
+                            .editor
+                            .project
+                            .elements
+                            .iter()
+                            .find(|e| e.id == edit.id)
+                            .and_then(|e| {
+                                crate::concept_mass::straight_edge_projection(e, index, q)
+                            })
+                    })
+                {
+                    let on_screen = if model {
+                        self.wall_project_point(r, on_edge, edit.elevation.unwrap_or(0.))
+                    } else {
+                        Some(self.screen(r, on_edge))
+                    };
+                    if on_screen.is_some_and(|p| p.distance(pos) <= 8.) {
+                        edit.point = on_edge;
+                    }
+                }
             }
         }
+
+        if edit.numeric || edit.tracker_focused {
+            edit.mass_merge_target = None;
+        }
+        if (response.hovered() || edit.canvas_drag)
+            && !over_palette
+            && !edit.numeric
+            && !edit.tracker_focused
+            && let Some(edge) = edit.mass_edge
+            && matches!(
+                edit.command,
+                WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical
+            )
+        {
+            let vertical = edit.command == WallPetCommand::MassEdgeVertical;
+            let delta = if vertical {
+                glam::DVec3::Z * edit.height
+            } else {
+                glam::DVec3::new(
+                    edit.point.x - edit.anchor.x,
+                    edit.point.y - edit.anchor.y,
+                    0.,
+                )
+            };
+            if let Some((delta, target)) = self.mass_edge_merge_translation(
+                r,
+                edit.id,
+                edge,
+                delta,
+                vertical,
+                model,
+                edit.mass_merge_target,
+            ) {
+                if vertical {
+                    edit.height = delta.z;
+                } else {
+                    edit.point = Point::new(edit.anchor.x + delta.x, edit.anchor.y + delta.y);
+                }
+                edit.mass_merge_target = Some(target);
+            } else {
+                edit.mass_merge_target = None;
+            }
+        }
+        let outside_confirmation = edit.local_mass_input()
+            && std::mem::take(&mut self.mass_panel_input.outside_confirmation);
         let operation = edit.operation(&self.host.document.editor.project);
-        let preview = operation.as_ref().map_err(Clone::clone).and_then(|op| {
-            op.as_ref()
-                .map(|c| reshape::candidate(&self.host.document.editor.project, c))
-                .transpose()
+        let object_command = if edit.object
+            && edit.ids.iter().all(|id| {
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .any(|e| e.id == *id && matches!(e.shape, Shape::GsmObject { .. }))
+            }) {
+            match &operation {
+                Ok(Some(ReshapeCommand::SelectionEdit { command, .. })) => Some(command),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let object_preview = object_command.map(|command| {
+            edit.object_preview
+                .prepare(&self.host.document.editor, &edit.ids, command)
         });
+        let preview = if object_command.is_some() {
+            Ok(None)
+        } else {
+            operation
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|op| {
+                    op.as_ref()
+                        .map(|c| self.host.document.editor.preview_reshape(c))
+                        .transpose()
+                })
+                .or_else(|error| {
+                    if edit.local_mass_input() && error == "No elements changed" {
+                        Ok(None)
+                    } else {
+                        Err(error)
+                    }
+                })
+        };
         let project_point = |p: Point, z: f64| {
             if model {
                 self.wall_project_point(r, p, z)
@@ -1135,9 +1651,124 @@ impl AtelierApp {
             }
         };
         let painter = ui.painter_at(r);
+        if let Some(Ok(items)) = &object_preview {
+            for item in items {
+                let mut count = 0;
+                for [a, b] in item.edges(model) {
+                    if let (Some(a), Some(b)) = (
+                        project_point(Point::new(a.x, a.y), a.z),
+                        project_point(Point::new(b.x, b.y), b.z),
+                    ) {
+                        painter.line_segment([a, b], Stroke::new(2., ACCENT));
+                        count += 1;
+                    }
+                }
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(
+                        Id::new(("object_edit_preview", item.element.id, model)),
+                        count,
+                    )
+                });
+            }
+        }
+        if let Some([a, b]) = edit.mass_merge_target {
+            if let (Some(a), Some(b)) = (
+                project_point(Point::new(a.x, a.y), a.z),
+                project_point(Point::new(b.x, b.y), b.z),
+            ) {
+                // Opaque feedback stays legible on shading, but belongs to
+                // the canvas layer so it cannot cover numeric inputs/palettes.
+                let feedback = painter.clone();
+                feedback.line_segment([a, b], Stroke::new(5., Color32::from_gray(25)));
+                feedback.line_segment([a, b], Stroke::new(3., ACCENT));
+                for p in [a, b] {
+                    feedback.rect_filled(
+                        Rect::from_center_size(p, vec2(9., 9.)),
+                        1.,
+                        Color32::from_gray(25),
+                    );
+                    feedback.rect_stroke(
+                        Rect::from_center_size(p, vec2(7., 7.)),
+                        0.,
+                        Stroke::new(1.5, ACCENT),
+                        StrokeKind::Outside,
+                    );
+                }
+                let galley = feedback.layout_no_wrap(
+                    self.language.translate("Edge merge snap").to_owned(),
+                    FontId::proportional(12.),
+                    Color32::WHITE,
+                );
+                let badge = Align2::CENTER_BOTTOM.anchor_size(
+                    a.lerp(b, 0.5) + vec2(0., -12.),
+                    galley.size() + vec2(16., 8.),
+                );
+                feedback.rect_filled(badge, 4., Color32::from_gray(32));
+                feedback.rect_stroke(badge, 4., Stroke::new(1., ACCENT), StrokeKind::Inside);
+                feedback.galley(badge.min + vec2(8., 4.), galley, Color32::WHITE);
+            }
+        }
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(Id::new("mass_edge_merge_snap"), edit.mass_merge_target));
         if let Ok(Some((project, ids))) = &preview {
+            let cached = self
+                .host
+                .document
+                .editor
+                .preview_geometry_batch(project, ids)
+                .ok();
             let mut wall_queries = crate::wall_solid::WallQuery::new(project);
             for element in project.elements.iter().filter(|e| ids.contains(&e.id)) {
+                if let Shape::GsmObject { spec } = &element.shape {
+                    if let Some(result) = cached
+                        .as_ref()
+                        .and_then(|b| b.source(element.id).ok())
+                        .and_then(|h| {
+                            if let crate::derivation_cache::GeometrySource::GsmObject(g) =
+                                h.source.as_ref()
+                            {
+                                Some(g)
+                            } else {
+                                None
+                            }
+                        })
+                    {
+                        let mut count = 0;
+                        let edges = if model {
+                            result.mesh.edges.clone()
+                        } else {
+                            result
+                                .plan_lines
+                                .iter()
+                                .map(|line| {
+                                    line.map(|p| {
+                                        glam::DVec3::new(
+                                            p.x,
+                                            p.y,
+                                            project.elevation(element.story) + spec.bottom_offset,
+                                        )
+                                    })
+                                })
+                                .collect()
+                        };
+                        for [a, b] in edges {
+                            if let (Some(a), Some(b)) = (
+                                project_point(Point::new(a.x, a.y), a.z),
+                                project_point(Point::new(b.x, b.y), b.z),
+                            ) {
+                                painter.line_segment([a, b], Stroke::new(2., ACCENT));
+                                count += 1;
+                            }
+                        }
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                Id::new(("object_edit_preview", element.id, model)),
+                                count,
+                            )
+                        });
+                    }
+                    continue;
+                }
                 if let Shape::ConceptMass { spec } = &element.shape {
                     if let Ok(g) =
                         crate::concept_mass::derive(element, project.elevation(element.story))
@@ -1208,9 +1839,11 @@ impl AtelierApp {
                     }
                     continue;
                 }
-                if let Shape::Polyline { points, arcs } = &element.shape {
+                if let Some((points, _)) = crate::drafting::path_parts(&element.shape) {
                     painter.add(egui::Shape::line(
-                        geometry::polyline_path(points, arcs)
+                        crate::drafting::path_geometry(&element.shape, 0.)
+                            .map(|g| g.plan_path)
+                            .unwrap_or_default()
                             .into_iter()
                             .filter_map(|p| project_point(p, 0.))
                             .collect(),
@@ -1290,29 +1923,87 @@ impl AtelierApp {
         {
             if let (Some(a), Some(b)) = (
                 project_point(origin, edit.elevation.unwrap_or(0.)),
-                project_point(edit.point, edit.elevation.unwrap_or(0.)),
+                project_point(edit.point, edit.point_z.or(edit.elevation).unwrap_or(0.)),
             ) {
                 painter.line_segment([a, b], Stroke::new(1., ACCENT));
             }
         }
+        if edit.command == WallPetCommand::MassEdgeVertical
+            && let (Some(a), Some(b)) = (
+                project_point(edit.anchor, edit.elevation.unwrap_or(0.)),
+                project_point(edit.anchor, edit.elevation.unwrap_or(0.) + edit.height),
+            )
+        {
+            painter.line_segment([a, b], Stroke::new(1.5, ACCENT));
+        }
         let preview_error = preview
             .as_ref()
             .err()
+            .or_else(|| object_preview.as_ref().and_then(|p| p.as_ref().err()))
             .map(|e| localized_error(self.language, e));
         let origin = edit.stages.first().copied().unwrap_or(edit.anchor);
-        let mut distance = origin.distance(edit.point);
-        let mut angle = (edit.point.y - origin.y)
-            .atan2(edit.point.x - origin.x)
+        let (distance_scale, distance_unit) = if mass_normal.is_some()
+            || matches!(
+                edit.command,
+                WallPetCommand::MassEdgeHorizontal | WallPetCommand::MassEdgeVertical
+            ) {
+            drag_tracker::DragTracker::unit(
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .plan_options
+                    .dimension_style,
+            )
+        } else {
+            (1., "m")
+        };
+        let mut distance = mass_normal.map_or_else(
+            || origin.distance(edit.point),
+            |n| (edit.point.x - origin.x) * n.x + (edit.point.y - origin.y) * n.y,
+        ) * distance_scale;
+        if edit.mass_deformed && edit.command == WallPetCommand::OffsetEdge {
+            distance = edit.mass_face_distance * distance_scale;
+        }
+        let mut angle = mass_normal
+            .map_or_else(
+                || (edit.point.y - origin.y).atan2(edit.point.x - origin.x),
+                |n| n.y.atan2(n.x),
+            )
             .to_degrees();
+        let local_edge = edit.local_mass_input();
+        if local_edge && (edit.mass_text.is_none() || (!edit.numeric && !edit.tracker_focused)) {
+            let d = if edit.command == WallPetCommand::MassEdgeVertical {
+                edit.height * distance_scale
+            } else {
+                distance
+            };
+            edit.mass_text = Some([
+                if d.abs() < 1e-9 {
+                    "0".into()
+                } else {
+                    d.to_string()
+                },
+                if angle.abs() < 1e-9 {
+                    "0".into()
+                } else {
+                    angle.to_string()
+                },
+            ]);
+        }
         let mut changed = false;
         let mut focused = false;
         let size = vec2(
-            if edit.command == WallPetCommand::CustomEdge {
+            if local_edge {
+                238.
+            } else if edit.command == WallPetCommand::CustomEdge {
                 240.
             } else {
                 164.
             },
-            if edit.command == WallPetCommand::CustomEdge {
+            if local_edge {
+                100.
+            } else if edit.command == WallPetCommand::CustomEdge {
                 250.
             } else if edit.command == WallPetCommand::Multiply {
                 76.
@@ -1354,7 +2045,7 @@ impl AtelierApp {
                         if edit.canvas_drag {
                             ui.disable();
                         }
-                        ui.set_width(150.);
+                        ui.set_width(if local_edge { 224. } else { 150. });
                         ui.style_mut().override_font_id = Some(FontId::proportional(12.));
                         ui.spacing_mut().item_spacing = vec2(5., 2.);
                         ui.spacing_mut().button_padding = vec2(3., 1.);
@@ -1377,35 +2068,29 @@ impl AtelierApp {
                                 focused |= response.has_focus();
                             });
                             ui.label(self.language.translate("Edge surface"));
-                            let surface = egui::ComboBox::from_id_salt("slab_edge_surface")
-                                .selected_text(
-                                    self.language.translate(
-                                        edit.edge_surface
-                                            .map_or("Use building material", Material::name),
-                                    ),
-                                )
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut edit.edge_surface,
-                                        None,
-                                        self.language.translate("Use building material"),
-                                    );
-                                    for material in Material::ALL {
-                                        let response = ui.selectable_value(
-                                            &mut edit.edge_surface,
-                                            Some(material),
-                                            self.language.translate(material.name()),
-                                        );
-                                        ui.ctx().data_mut(|data| {
-                                            data.insert_temp(
-                                                Id::new(("slab_edge_material", material as u8)),
-                                                response.rect,
-                                            )
-                                        });
-                                    }
-                                });
+                            let surfaces = self.host.document.editor.project.surfaces.clone();
+                            let inherit_label = self.language.translate("Use building material");
+                            let mut selected =
+                                edit.edge_surface.unwrap_or(crate::surfaces::SurfaceId(0));
+                            let surface = super::surface_picker_ui::picker_label(
+                                ui,
+                                self.language,
+                                &surfaces,
+                                &mut selected,
+                                "slab_edge_surface",
+                                if edit.edge_surface.is_none() {
+                                    Some(inherit_label)
+                                } else {
+                                    None
+                                },
+                                Some(inherit_label),
+                            );
+                            if surface.changed() {
+                                edit.edge_surface = (selected.0 != 0).then_some(selected);
+                                changed = true;
+                            }
                             ui.ctx().data_mut(|d| {
-                                d.insert_temp(Id::new("slab_edge_surface"), surface.response.rect)
+                                d.insert_temp(Id::new("slab_edge_surface"), surface.rect)
                             });
                             ui.label(self.language.translate("Apply to"));
                             for (scope, label) in [
@@ -1467,14 +2152,106 @@ impl AtelierApp {
                                         focused |=
                                             value.has_focus() || value.is_pointer_button_down_on();
                                         ui.end_row();
+                                    } else if local_edge {
+                                        let texts = edit.mass_text.as_mut().unwrap();
+                                        for index in 0..if edit.command
+                                            == WallPetCommand::MassEdgeVertical
+                                            || edit.command == WallPetCommand::OffsetEdge
+                                        {
+                                            1
+                                        } else {
+                                            2
+                                        } {
+                                            let label = if index == 1 {
+                                                "Angle"
+                                            } else if edit.command
+                                                == WallPetCommand::MassEdgeVertical
+                                            {
+                                                "Elevation offset"
+                                            } else {
+                                                "Distance"
+                                            };
+                                            ui.label(self.language.translate(label));
+                                            let response = ui
+                                                .horizontal(|ui| {
+                                                    let response = ui.add(
+                                                        TextEdit::singleline(&mut texts[index])
+                                                            .id(Id::new((
+                                                                "mass_edge_numeric",
+                                                                index,
+                                                            )))
+                                                            .desired_width(100.),
+                                                    );
+                                                    response.widget_info(|| {
+                                                        WidgetInfo::labeled(
+                                                            WidgetType::TextEdit,
+                                                            true,
+                                                            self.language.translate(label),
+                                                        )
+                                                    });
+                                                    ui.label(if index == 1 {
+                                                        "°"
+                                                    } else {
+                                                        distance_unit
+                                                    });
+                                                    response
+                                                })
+                                                .inner;
+                                            changed |= response.changed();
+                                            focused |= response.has_focus()
+                                                || response.is_pointer_button_down_on();
+                                            ui.ctx().data_mut(|d| {
+                                                d.insert_temp(
+                                                    Id::new(if index == 0 {
+                                                        "wall_pet_distance"
+                                                    } else {
+                                                        "wall_pet_angle"
+                                                    }),
+                                                    response.rect,
+                                                )
+                                            });
+                                            ui.end_row();
+                                        }
+                                        let parsed = texts[0]
+                                            .trim()
+                                            .parse::<f64>()
+                                            .ok()
+                                            .filter(|v| {
+                                                v.is_finite() && v.abs() <= 10000. * distance_scale
+                                            })
+                                            .zip(
+                                                texts[1]
+                                                    .trim()
+                                                    .parse::<f64>()
+                                                    .ok()
+                                                    .filter(|v| v.is_finite()),
+                                            );
+                                        edit.mass_input_valid = parsed.is_some();
+                                        if let Some((d, a)) = parsed {
+                                            distance = d;
+                                            angle = a;
+                                            if edit.command == WallPetCommand::MassEdgeVertical {
+                                                edit.height = d / distance_scale;
+                                            }
+                                        } else {
+                                            ui.colored_label(
+                                                Color32::from_rgb(240, 125, 110),
+                                                self.language.translate("Invalid edit parameters"),
+                                            );
+                                            ui.end_row();
+                                        }
                                     } else if edit.command == WallPetCommand::Elevate {
                                         ui.label(self.language.translate("Elevation offset"));
+                                        let mut value_height = edit.height * distance_scale;
                                         let value = ui.add(
-                                            DragValue::new(&mut edit.height)
-                                                .speed(0.05)
-                                                .suffix(" m")
+                                            DragValue::new(&mut value_height)
+                                                .speed(0.05 * distance_scale)
+                                                .suffix(format!(" {distance_unit}"))
                                                 .max_decimals(3),
                                         );
+                                        if value.changed() {
+                                            edit.height = value_height / distance_scale;
+                                        }
                                         changed |= value.changed();
                                         focused |=
                                             value.has_focus() || value.is_pointer_button_down_on();
@@ -1486,9 +2263,14 @@ impl AtelierApp {
                                         ui.label(self.language.translate("Distance"));
                                         let value = ui.add(
                                             DragValue::new(&mut distance)
-                                                .range(0.0..=10000.)
-                                                .speed(0.01)
-                                                .suffix(" m")
+                                                .range(if mass_normal.is_some() {
+                                                    -10000. * distance_scale
+                                                        ..=10000. * distance_scale
+                                                } else {
+                                                    0.0..=10000.
+                                                })
+                                                .speed(0.01 * distance_scale)
+                                                .suffix(format!(" {distance_unit}"))
                                                 .max_decimals(3),
                                         );
                                         changed |= value.changed();
@@ -1499,7 +2281,8 @@ impl AtelierApp {
                                         });
                                         ui.end_row();
                                         ui.label(self.language.translate("Angle"));
-                                        let value = ui.add(
+                                        let value = ui.add_enabled(
+                                            mass_normal.is_none(),
                                             DragValue::new(&mut angle)
                                                 .speed(1.)
                                                 .suffix("°")
@@ -1524,6 +2307,12 @@ impl AtelierApp {
                                     }
                                 });
                         }
+                        if local_edge {
+                            ui.label(
+                                self.language
+                                    .translate("Enter or click outside to confirm · Esc cancels"),
+                            );
+                        }
                         if polygon_mode {
                             ui.label(format!(
                                 "{} {}",
@@ -1541,7 +2330,7 @@ impl AtelierApp {
                         ) && let (Some((_, edge)), Ok(Some((project, _)))) =
                             (edit.polyline, &preview)
                             && let Some(element) = project.elements.iter().find(|e| e.id == edit.id)
-                            && let Shape::Polyline { arcs, .. } = &element.shape
+                            && let Some((_, arcs)) = crate::drafting::path_parts(&element.shape)
                             && let Some(arc) = edge
                                 .or_else(|| {
                                     edit.polyline
@@ -1601,10 +2390,11 @@ impl AtelierApp {
         let keyboard_confirm = edit.confirm;
         let custom_mode = edit.slab_edge.is_some() && edit.command == WallPetCommand::CustomEdge;
         let confirm = edit.confirm
+            || outside_confirmation
             || (!custom_mode
                 && released
                 && edit.canvas_drag
-                && pointer.is_some_and(|p| r.contains(p) && !over_controls(p))
+                && pointer.is_some_and(|p| r.contains(p) && (edit.object || !over_controls(p)))
                 && clicked.is_none());
         if released {
             edit.canvas_drag = false;
@@ -1617,17 +2407,59 @@ impl AtelierApp {
         }
         if changed {
             edit.numeric = true;
+            if edit.mass_deformed && edit.command == WallPetCommand::InsertNode {
+                edit.point_z = edit.elevation;
+            }
             if !matches!(
                 edit.command,
                 WallPetCommand::Elevate
+                    | WallPetCommand::MassEdgeVertical
                     | WallPetCommand::Chamfer
                     | WallPetCommand::Fillet
                     | WallPetCommand::CustomEdge
             ) {
-                edit.point = Point::new(
-                    origin.x + distance * angle.to_radians().cos(),
-                    origin.y + distance * angle.to_radians().sin(),
-                );
+                let d = distance / distance_scale;
+                edit.point = if let Some(n) = mass_normal {
+                    edit.mass_face_distance = d;
+                    edit.point_z = Some(edit.elevation.unwrap_or(0.) + n.z * d);
+                    Point::new(origin.x + n.x * d, origin.y + n.y * d)
+                } else {
+                    Point::new(
+                        origin.x + d * angle.to_radians().cos(),
+                        origin.y + d * angle.to_radians().sin(),
+                    )
+                };
+            }
+        }
+        if changed
+            && edit.mass_deformed
+            && edit.command == WallPetCommand::InsertNode
+            && let Some(edge) = edit.mass_edge
+        {
+            if let Some(p) = self
+                .host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .find(|e| e.id == edit.id)
+                .and_then(|e| {
+                    let Shape::ConceptMass { spec } = &e.shape else {
+                        return None;
+                    };
+                    crate::concept_mass::deformation::plan_anchor(
+                        spec,
+                        None,
+                        Some(crate::concept_mass::deformation::edge_id(spec, edge)),
+                        edit.point,
+                    )
+                    .map(|v| {
+                        v.3 + glam::DVec3::Z * self.host.document.editor.project.elevation(e.story)
+                    })
+                })
+            {
+                edit.point_z = Some(p.z);
             }
         }
         let cursor = pointer
@@ -1646,8 +2478,14 @@ impl AtelierApp {
                             .map_or(wall.id == edit.id, |ids| ids.contains(&wall.id))
                     })
                     .any(|wall| {
-                        let paths = if let Shape::Polyline { points, arcs } = &wall.shape {
-                            vec![geometry::polyline_path(points, arcs)]
+                        let paths = if let Some((points, arcs)) =
+                            crate::drafting::path_parts(&wall.shape)
+                        {
+                            vec![
+                                crate::drafting::path_geometry(&wall.shape, 0.)
+                                    .map(|g| g.plan_path)
+                                    .unwrap_or_default(),
+                            ]
                         } else if let Shape::ConceptMass { spec } = &wall.shape {
                             spec.paths()
                                 .into_iter()
@@ -1688,7 +2526,13 @@ impl AtelierApp {
                             })
                         })
                     });
-                let feedback = if on_original {
+                let feedback = if edit.mass_merge_target.is_some() {
+                    CursorFeedback::SnapTarget
+                } else if edit.command == WallPetCommand::MassEdgeHorizontal {
+                    CursorFeedback::MassEdgeHorizontal
+                } else if edit.command == WallPetCommand::MassEdgeVertical {
+                    CursorFeedback::MassEdgeVertical
+                } else if on_original {
                     CursorFeedback::SolidPencil
                 } else {
                     CursorFeedback::HollowPencil
@@ -1764,10 +2608,16 @@ impl AtelierApp {
                             "Slab edited"
                         } else if edit.polyline.is_some() {
                             "Polyline edited"
+                        } else if edit.object {
+                            "Object edited"
                         } else {
                             "Wall edit applied"
                         }
                         .into();
+                    }
+                    Err(error) if edit.local_mass_input() && error == "No elements changed" => {
+                        self.wall_edit_palette_rect = None;
+                        self.host.document.editor.status = error;
                     }
                     Err(error) => {
                         self.host.document.editor.status = error;
@@ -1800,6 +2650,20 @@ fn paint_pet_icon(p: &Painter, r: Rect, command: WallPetCommand, color: Color32)
         });
     };
     match command {
+        WallPetCommand::MassEdgeHorizontal => {
+            line((0.15, 0.5), (0.85, 0.5));
+            line((0.15, 0.5), (0.35, 0.3));
+            line((0.15, 0.5), (0.35, 0.7));
+            line((0.85, 0.5), (0.65, 0.3));
+            line((0.85, 0.5), (0.65, 0.7));
+        }
+        WallPetCommand::MassEdgeVertical => {
+            line((0.5, 0.15), (0.5, 0.85));
+            line((0.5, 0.15), (0.3, 0.35));
+            line((0.5, 0.15), (0.7, 0.35));
+            line((0.5, 0.85), (0.3, 0.65));
+            line((0.5, 0.85), (0.7, 0.65));
+        }
         WallPetCommand::InsertArcNode => {
             poly(
                 &[
@@ -1968,6 +2832,16 @@ mod tests {
                 slab_node: None,
                 slab_arc: false,
                 mass: false,
+                object: false,
+                copy_drag: false,
+                object_preview: Default::default(),
+                mass_deformed: false,
+                mass_node: None,
+                mass_text: None,
+                mass_input_valid: true,
+                mass_face_distance: 0.,
+                mass_edge: None,
+                mass_merge_target: None,
                 polygon_ready: false,
                 edge_angle: 90.,
                 edge_surface: None,
@@ -1977,6 +2851,7 @@ mod tests {
                 split: 0.5,
                 point: Point::new(2., 2.),
                 elevation: None,
+                point_z: None,
                 palette_at: Pos2::ZERO,
                 numeric: false,
                 confirm: false,
@@ -2106,3 +2981,5 @@ mod tests {
         assert!(p.elements[0].wall_contour.is_none());
     }
 }
+
+include!("object_edit_ui.rs");

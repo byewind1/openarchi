@@ -10,8 +10,8 @@ from pathlib import Path
 import tempfile
 import threading
 
-PREPARE = {"prepare_change", "prepare_native_change", "prepare_discovered_change", "prepare_spatial_intent", "prepare_mass_intent", "prepare_parametric_proposal", "prepare_task_update"}
-WRITE = PREPARE | {"commit_change", "undo_operation", "save_project", "reopen_project", "recover_operation", "recover_document"}
+PREPARE = {"prepare_publication_change", "prepare_change", "prepare_native_change", "prepare_discovered_change", "prepare_spatial_intent", "prepare_mass_intent", "prepare_parametric_proposal", "prepare_task_update"}
+WRITE = PREPARE | {"commit_change", "undo_operation", "save_project", "reopen_project", "recover_operation", "recover_document", "publish_pdf"}
 
 
 class TaskGuard:
@@ -54,6 +54,13 @@ class TaskGuard:
                         return {"error": state["blocked"]}
                     if "expected_revision" in arguments and arguments["expected_revision"] != state["revision"]:
                         return {"error": {"code": "TASK_REVISION_NOT_AUTHORIZED"}}
+                    if method == "publish_pdf":
+                        publications = state.setdefault("publications", {})
+                        request = arguments.get("request_id")
+                        if request in publications:
+                            return {"error": {"code":"TASK_PUBLICATION_ALREADY_DISPATCHED","request_id":request,"read_tool":"get_publication_result","message":"Inspect the original publication; do not replay."}}
+                        publications[request] = {"request":arguments,"status":"pending"}
+                        self.store(state)
                     if method == "commit_change":
                         preview = arguments.get("preview_id")
                         request = arguments.get("request_id")

@@ -21,6 +21,7 @@ pub enum Tool {
     Polyline,
     Door,
     Window,
+    Object,
 }
 
 fn polygon_signed_area(points: &[Point]) -> f64 {
@@ -84,19 +85,27 @@ struct SelectionScope {
 }
 
 pub struct Editor {
+    pub surface_choices: crate::surface_selection::Choices,
+    /// Derived preparation editors inherit the original instance-creation context.
+    pub(crate) gsm_creation_context: Option<String>,
     pub(crate) derivation_cache: std::cell::RefCell<crate::derivation_cache::DerivationCache>,
+    /// One disposable derived preview context, never a retained Project.
+    pub(crate) preview_geometry:
+        std::cell::RefCell<Option<(u64, u64, crate::derivation_cache::DerivationCache)>>,
     pub(crate) model_service: crate::model_service::SessionState,
     pub last_edit: Option<crate::editing::EditCommand>,
     pub project: Project,
     pub selected: Option<u64>,
     pub selected_ids: Vec<u64>,
     selection_scope: Option<SelectionScope>,
+    selection_order: Option<(u64, Option<u64>, Vec<u64>, Vec<u64>)>,
     pub clipboard: Vec<Element>,
     pub clipboard_groups: Vec<Vec<u64>>,
+    pub clipboard_display_order: std::collections::BTreeMap<u64, u8>,
     pub story: u32,
     pub previous_story: u32,
     pub tool: Tool,
-    previous_tool: Tool,
+    pub(crate) drawing_method_memory: crate::drawing_input::DrawingMethodMemory,
     pub marquee: Option<MarqueeArea>,
     pub anchor: Option<Point>,
     pub polyline_points: Vec<Point>,
@@ -174,12 +183,7 @@ impl Editor {
             return;
         }
         self.restore_worksheet_scope(scope);
-        self.beam_arc_draft = None;
-        self.anchor = None;
-        self.clear_roof_creation();
-        self.clear_slab_creation();
-        self.polyline_points.clear();
-        self.wall_points.clear();
+        self.clear_drawing_draft();
         self.selected = None;
         self.selected_ids.clear();
         self.selection_scope = None;
@@ -200,14 +204,18 @@ impl Editor {
             .filter(|id| project.stories.iter().any(|s| s.id == *id))
             .unwrap_or(story);
         Self {
+            surface_choices: Default::default(),
+            gsm_creation_context: None,
             last_edit: None,
             saved: project.clone(),
             project,
             selected: None,
             selected_ids: Vec::new(),
             selection_scope: None,
+            selection_order: None,
             clipboard: Vec::new(),
             clipboard_groups: Vec::new(),
+            clipboard_display_order: Default::default(),
             story,
             previous_story,
             zone_name: String::new(),
@@ -217,7 +225,7 @@ impl Editor {
             concept_mass_bottom_offset: 0.,
             zone_polygon: false,
             tool: Tool::Select,
-            previous_tool: Tool::Select,
+            drawing_method_memory: Default::default(),
             marquee: None,
             anchor: None,
             polyline_points: Vec::new(),
@@ -273,6 +281,7 @@ impl Editor {
             revision: 0,
             model_service: crate::model_service::SessionState::default(),
             derivation_cache: Default::default(),
+            preview_geometry: Default::default(),
             recovered_unsaved: false,
             status: "Select an element or start drawing".into(),
             last_validation_diagnostic: None,
@@ -350,6 +359,19 @@ impl Editor {
         // commands. Check against the baseline before recording any history.
         let existing: std::collections::HashSet<u64> =
             before.elements.iter().map(|element| element.id).collect();
+        if !recovery {
+            let context = self
+                .gsm_creation_context
+                .clone()
+                .unwrap_or_else(|| self.project_identity().to_owned());
+            for element in &mut self.project.elements {
+                if !existing.contains(&element.id)
+                    && let Shape::GsmObject { spec } = &mut element.shape
+                {
+                    spec.random_seed = crate::gsm::tool::instance_random_seed(&context, element.id);
+                }
+            }
+        }
         for element in &self.project.elements {
             if !existing.contains(&element.id)
                 && let Err(error) = Self::validate_placement(&before, element)
@@ -373,7 +395,9 @@ impl Editor {
                 self.project = before;
                 return false;
             }
+            self.drawing_method_memory = Default::default();
             self.revision = self.revision.wrapping_add(1);
+            self.preview_geometry.get_mut().take();
             let delta = ProjectDelta::between(&before, &self.project);
             self.undo.push(CommandRecord::from_delta(delta));
             if self.undo.len() > 100 {
@@ -441,7 +465,7 @@ impl Editor {
             candidate.edit_state.groups.insert(0, ids.clone());
         }
         if let Some(d) = self
-            .validate_geometry_snapshot(&candidate)
+            .validate_preview_geometry_report(&candidate)
             .first_error()
             .cloned()
         {
@@ -454,7 +478,58 @@ impl Editor {
     /// change. Returns the affected element ids; an empty list means the
     /// command was a no-op. Invalid commands leave the project untouched.
     pub fn apply(&mut self, command: ModelCommand) -> Result<Vec<u64>, String> {
+        if self.surface_choices.has_command(&command) {
+            let prepared = self
+                .prepare_change(self.revision, vec![command])
+                .map_err(|e| e.message)?;
+            return self
+                .commit_change(&crate::storage::new_document_identity(), &prepared)
+                .map(|r| r.changed_ids)
+                .map_err(|e| e.message);
+        }
         self.last_validation_diagnostic = None;
+        // Resolve partial parameters at execution time so ordered edits compose,
+        // then reuse all UpdateElement validation, scope, history and recovery.
+        let mut command = match command {
+            ModelCommand::PatchSpatialElement { id, patch } => patch.command(&self.project, id)?,
+            command => command,
+        };
+        // Instance random context is server-assigned at creation. Preparation
+        // and native previews derive the same stable seed from document + ID.
+        let context = self
+            .gsm_creation_context
+            .as_deref()
+            .unwrap_or_else(|| self.project_identity());
+        let initialize = |element: &mut Element| {
+            if let Shape::GsmObject { spec } = &mut element.shape {
+                spec.random_seed = crate::gsm::tool::instance_random_seed(context, element.id);
+            }
+        };
+        match &mut command {
+            ModelCommand::AddElement { element } => initialize(element),
+            ModelCommand::AddElements { elements, .. } => {
+                for element in elements {
+                    initialize(element);
+                }
+            }
+            ModelCommand::UpdateElement { element } => {
+                if let Shape::GsmObject { spec } = &mut element.shape {
+                    if let Some(Shape::GsmObject { spec: original }) = self
+                        .project
+                        .elements
+                        .iter()
+                        .find(|e| e.id == element.id)
+                        .map(|e| &e.shape)
+                    {
+                        spec.random_seed = original.random_seed;
+                    } else {
+                        spec.random_seed =
+                            crate::gsm::tool::instance_random_seed(context, element.id);
+                    }
+                }
+            }
+            _ => {}
+        }
         let design_scope = crate::design_process::service::context_scope(&self.project);
         // AC29 Layer status: locked layers reject edits, deletions and new
         // element placement (help 025_Attributes-5).
@@ -511,6 +586,7 @@ impl Editor {
         let mut delta = ProjectDelta::default();
         let inverse;
         match command {
+            ModelCommand::PatchSpatialElement { .. } => unreachable!("resolved above"),
             ModelCommand::MassSpaces { edit } => {
                 delta = crate::mass_spaces::apply(&mut self.project, &edit)?;
                 inverse = ModelCommand::ChangeSet;
@@ -629,9 +705,26 @@ impl Editor {
                 if removed.is_empty() {
                     return Ok(Vec::new());
                 }
+                let before_header = ProjectHeader::capture(&self.project);
                 self.project
                     .elements
                     .retain(|element| !requested.contains(&element.id));
+                for group in &mut self.project.edit_state.groups {
+                    group.retain(|id| !requested.contains(id));
+                }
+                self.project
+                    .edit_state
+                    .groups
+                    .retain(|group| group.len() > 1);
+                self.project
+                    .edit_state
+                    .display_order
+                    .retain(|id, _| !requested.contains(id));
+                let after_header = ProjectHeader::capture(&self.project);
+                if before_header != after_header {
+                    delta.before_header = Some(Box::new(before_header));
+                    delta.after_header = Some(Box::new(after_header));
+                }
                 delta.elements = removed
                     .iter()
                     .map(|(index, element)| ElementEdit {
@@ -798,6 +891,38 @@ impl Editor {
                 }
                 inverse = ModelCommand::ChangeSet;
             }
+            ModelCommand::ScriptRecord { record } => {
+                record.validate()?;
+                if self
+                    .project
+                    .script_records
+                    .iter()
+                    .any(|r| r.source.run_id == record.source.run_id)
+                {
+                    return Err("Script run already recorded".into());
+                }
+                for (key, id) in &record.outputs {
+                    let element = self
+                        .project
+                        .elements
+                        .iter()
+                        .find(|e| e.id == *id)
+                        .ok_or("Script output missing")?;
+                    if crate::automation_journal::canonical_hash(element)?
+                        != record.fingerprints[key]
+                    {
+                        return Err("Script output fingerprint conflict".into());
+                    }
+                }
+                let before = ProjectHeader::capture(&self.project);
+                let mut records = self.project.script_records.clone();
+                records.push(record);
+                crate::scripting::validate_records(&records)?;
+                self.project.script_records = records;
+                delta.before_header = Some(Box::new(before));
+                delta.after_header = Some(Box::new(ProjectHeader::capture(&self.project)));
+                inverse = ModelCommand::ChangeSet;
+            }
             ModelCommand::Evidence { edit } => {
                 let evidence = crate::evidence::apply(&self.project, &edit)?;
                 let before = ProjectHeader::capture(&self.project);
@@ -895,12 +1020,78 @@ impl Editor {
                     delta.after_header = Some(Box::new(after));
                 }
             }
+            ModelCommand::Publication { edit } => {
+                let document = crate::publication::apply(&self.project, &edit)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDrawings {
+                    document: self.project.drawings.clone(),
+                };
+                self.project.drawings = document;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetGsmLibraries { sources } => {
+                crate::gsm::catalog::validate_registrations(&sources)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetGsmLibraries {
+                    sources: self.project.gsm_libraries.clone(),
+                };
+                self.project.gsm_libraries = sources;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetLayers { document } => {
+                crate::cad_explode::validate_layers_update(&self.project.layers, &document)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetLayers {
+                    document: self.project.layers.clone(),
+                };
+                self.project.layers = document;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetSurfaces { library } => {
+                library.validate()?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetSurfaces {
+                    library: self.project.surfaces.clone(),
+                };
+                self.project.surfaces = library;
+                self.project.validate_surface_references()?;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
             ModelCommand::SetDrawings { document } => {
                 let before = ProjectHeader::capture(&self.project);
                 inverse = ModelCommand::SetDrawings {
                     document: self.project.drawings.clone(),
                 };
                 self.project.drawings = document;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::CadEdit { edit } => {
+                let result = crate::cad_edit::apply(&self.project, &edit)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDrawings {
+                    document: self.project.drawings.clone(),
+                };
+                self.project.drawings = result.document;
                 let after = ProjectHeader::capture(&self.project);
                 if before != after {
                     delta.before_header = Some(Box::new(before));
@@ -933,7 +1124,9 @@ impl Editor {
             self.status = error.clone();
             return Err(error);
         }
+        self.drawing_method_memory = Default::default();
         self.revision = self.revision.wrapping_add(1);
+        self.preview_geometry.get_mut().take();
         let mut affected = delta.affected_ids();
         if let (Some(before), Some(after)) = (&delta.before_header, &delta.after_header) {
             let stories: std::collections::HashSet<_> = before
@@ -973,19 +1166,12 @@ impl Editor {
         } else {
             t
         };
-        if self.tool != t {
-            self.previous_tool = self.tool;
-        } else if t == Tool::Select {
-            self.previous_tool = Tool::Select;
-        }
         self.tool = t;
-        self.beam_arc_draft = None;
-        self.anchor = None;
-        self.clear_roof_creation();
-        self.clear_slab_creation();
-        self.polyline_points.clear();
-        self.wall_points.clear();
-        self.status = match t {
+        self.clear_drawing_draft();
+        self.refresh_tool_status();
+    }
+    pub(crate) fn refresh_tool_status(&mut self) {
+        self.status = match self.tool {
             Tool::Zone => "Space · Draw a rectangle or polygon",
             Tool::ConceptMass => "Concept mass · Draw a rectangle or polygon",
             Tool::Roof => "Roof · Click the pivot line start",
@@ -999,19 +1185,9 @@ impl Editor {
             Tool::Polyline => "Polyline · Click start, left-click nodes, right-click to finish · click start to close",
             Tool::Door => "Door · Click a wall to place a rectangular door opening",
             Tool::Window => "Window · Click a wall to place a rectangular window opening",
+            Tool::Object => "Object · Choose a library object, then click to place",
         }
         .into();
-    }
-    pub fn return_to_previous_tool(&mut self) -> Tool {
-        let target = if self.previous_tool == self.tool {
-            Tool::Select
-        } else {
-            self.previous_tool
-        };
-        self.set_tool(target);
-        // One Escape returns to the last command; the next Escape goes to Select.
-        self.previous_tool = Tool::Select;
-        target
     }
     pub fn switch_story(&mut self, id: u32) {
         if self.project.stories.iter().any(|s| s.id == id) {
@@ -1281,21 +1457,11 @@ impl Editor {
         }
     }
     pub fn set_beam_method(&mut self, method: crate::beam_creation::BeamGeometryMethod) {
-        if self.beam_method == method {
-            return;
-        }
-        self.beam_method = method;
-        let center = self
-            .beam_arc_draft
-            .map(|draft| draft.center())
-            .or(self.anchor);
-        self.anchor = center;
-        self.beam_arc_draft = if method == crate::beam_creation::BeamGeometryMethod::CenterRadius {
-            center.and_then(|point| crate::beam_creation::BeamArcDraft::new(point).ok())
+        if self.tool == Tool::Beam {
+            self.set_drawing_method(crate::drawing_input::DrawingMethod::Beam(method));
         } else {
-            None
-        };
-        self.refresh_beam_status();
+            self.beam_method = method;
+        }
     }
     pub fn refresh_beam_status(&mut self) {
         self.status = match self.beam_arc_draft {
@@ -1628,6 +1794,9 @@ impl Editor {
             return;
         }
         match self.tool {
+            // GSM placement is evaluated and committed by the shared object
+            // application service; the generic drawing dispatcher has no draft.
+            Tool::Object => {}
             Tool::Select => {
                 self.selected = geometry::hit_plan(&self.project, self.story, p, tolerance);
                 self.selected_ids = self.selected.into_iter().collect();
@@ -1744,27 +1913,15 @@ impl Editor {
 
     /// Change the pending construction without committing or discarding nodes.
     pub fn set_wall_geometry_method(&mut self, method: WallGeometryMethod) {
-        if self.wall_settings.geometry.geometry_method == method {
-            return;
-        }
-        if self.wall_draft_active()
-            && self.wall_points.is_empty()
-            && let Some(anchor) = self.anchor
-        {
-            self.wall_points.push(anchor);
-        }
-        self.wall_settings.geometry.geometry_method = method;
         if self.tool == Tool::Wall {
-            self.status = method.status_key().into();
+            self.set_drawing_method(crate::drawing_input::DrawingMethod::Wall(method));
+        } else {
+            self.wall_settings.geometry.geometry_method = method;
         }
     }
 
     pub fn cancel_wall_draft(&mut self) {
-        self.beam_arc_draft = None;
-        self.anchor = None;
-        self.clear_roof_creation();
-        self.clear_slab_creation();
-        self.wall_points.clear();
+        self.cancel_drawing();
     }
 
     /// Restore the status hint that belongs to the current wall geometry
@@ -2369,8 +2526,8 @@ impl Editor {
         }
         match picked.model_shape {
             Some(Shape::ConceptMass { spec }) => {
-                self.concept_mass_height = spec.height;
-                self.concept_mass_bottom_offset = spec.bottom_offset;
+                self.concept_mass_height = spec.envelope_height();
+                self.concept_mass_bottom_offset = spec.envelope_bottom();
             }
             Some(Shape::Column {
                 section,
@@ -2437,6 +2594,10 @@ impl Editor {
             crate::transfer::TransferType::Wall => Tool::Wall,
             crate::transfer::TransferType::Slab => Tool::Slab,
             crate::transfer::TransferType::Stair => Tool::Stair,
+            crate::transfer::TransferType::DraftingPath
+            | crate::transfer::TransferType::DraftingText
+            | crate::transfer::TransferType::DraftingFill
+            | crate::transfer::TransferType::DraftingPoint => Tool::Select,
             crate::transfer::TransferType::Polyline => Tool::Polyline,
             crate::transfer::TransferType::Door => Tool::Door,
             crate::transfer::TransferType::Window => Tool::Window,
@@ -2575,6 +2736,24 @@ impl Editor {
         self.commit_checked(before)
     }
 
+    pub fn set_surface_library(
+        &mut self,
+        library: crate::surfaces::SurfaceLibrary,
+    ) -> Result<(), String> {
+        library.validate()?;
+        let before = self.project.clone();
+        self.project.surfaces = library;
+        self.project.validate_surface_references()?;
+        if self.commit_checked(before) {
+            Ok(())
+        } else {
+            Err(self
+                .last_validation_diagnostic
+                .clone()
+                .map_or_else(|| "Surface library was rejected".into(), |d| d.message))
+        }
+    }
+
     pub fn undo(&mut self) {
         self.last_validation_diagnostic = None;
         if self.tool == Tool::Column {
@@ -2590,12 +2769,14 @@ impl Editor {
         let scope = self.project.plan_options.active_worksheet;
         let candidate = self.history_candidate_context();
         if let Some(record) = self.undo.pop() {
-            let selected = self.selection_ids();
+            let selected = self.ordered_selection_ids();
             record
                 .delta
                 .undo_preserving_design_history(&mut self.project);
             self.redo.push(record);
+            self.drawing_method_memory = Default::default();
             self.revision = self.revision.wrapping_add(1);
+            self.preview_geometry.get_mut().take();
             if candidate != self.history_candidate_context() {
                 self.restore_history_candidate_selection(selected);
             } else {
@@ -2628,12 +2809,14 @@ impl Editor {
         let scope = self.project.plan_options.active_worksheet;
         let candidate = self.history_candidate_context();
         if let Some(record) = self.redo.pop() {
-            let selected = self.selection_ids();
+            let selected = self.ordered_selection_ids();
             record
                 .delta
                 .redo_preserving_design_history(&mut self.project);
             self.undo.push(record);
+            self.drawing_method_memory = Default::default();
             self.revision = self.revision.wrapping_add(1);
+            self.preview_geometry.get_mut().take();
             if candidate != self.history_candidate_context() {
                 self.restore_history_candidate_selection(selected);
             } else {
@@ -2698,7 +2881,45 @@ impl Editor {
             self.expanded_selection(self.selected_ids.clone())
         }
     }
+    /// Chronological selection is separate from the sorted membership set.
+    pub fn ordered_selection_ids(&self) -> Vec<u64> {
+        let members = self.selection_ids();
+        let mut order = self
+            .selection_order
+            .as_ref()
+            .filter(|(session, selected, ids, _)| {
+                *session == self.document_session()
+                    && *selected == self.selected
+                    && *ids == self.selected_ids
+            })
+            .map(|(_, _, _, order)| order.clone())
+            .unwrap_or_else(|| self.selected_ids.clone());
+        order.retain(|id| members.contains(id));
+        for id in members {
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
+        order
+    }
+    fn remember_selection_order(&mut self, mut order: Vec<u64>) {
+        order.retain(|id| self.selected_ids.contains(id));
+        let mut seen = std::collections::HashSet::new();
+        order.retain(|id| seen.insert(*id));
+        for id in &self.selected_ids {
+            if seen.insert(*id) {
+                order.push(*id);
+            }
+        }
+        self.selection_order = Some((
+            self.document_session(),
+            self.selected,
+            self.selected_ids.clone(),
+            order,
+        ));
+    }
     pub fn set_selection(&mut self, ids: Vec<u64>) {
+        let order = ids.clone();
         self.selection_scope = None;
         let mut ids = self.expanded_selection(ids);
         ids.sort_unstable();
@@ -2711,6 +2932,7 @@ impl Editor {
         });
         self.selected = ids.last().copied();
         self.selected_ids = ids;
+        self.remember_selection_order(order);
     }
 
     /// Select from an explicit displayed/allowed set while retaining group
@@ -2719,14 +2941,18 @@ impl Editor {
     /// The caller owns view eligibility; do not apply the main plan's active
     /// design option here, because comparison panes display other options.
     pub fn set_scoped_selection(&mut self, ids: Vec<u64>, allowed_ids: &[u64]) {
+        let order = ids.clone();
         let allowed = self.scoped_selection_allowed_ids(allowed_ids);
         let ids = self.expand_allowed_selection(ids, &allowed);
         self.assign_scoped_selection(ids, allowed);
+        self.remember_selection_order(order);
     }
 
     /// Toggle each hit's complete selectable group once. Removing only the
     /// clicked member would let the next group expansion select it again.
     pub fn toggle_scoped_selection(&mut self, ids: Vec<u64>, allowed_ids: &[u64]) {
+        let mut order = self.ordered_selection_ids();
+        order.extend(ids.iter().copied());
         let allowed = self.scoped_selection_allowed_ids(allowed_ids);
         let mut selected: std::collections::BTreeSet<_> = self
             .selection_ids()
@@ -2750,6 +2976,7 @@ impl Editor {
         }
         let ids = self.expand_allowed_selection(selected.into_iter().collect(), &allowed);
         self.assign_scoped_selection(ids, allowed);
+        self.remember_selection_order(order);
     }
 
     fn scoped_selection_allowed_ids(&self, allowed_ids: &[u64]) -> std::collections::BTreeSet<u64> {
@@ -2802,9 +3029,15 @@ impl Editor {
         })
     }
     pub fn select_all_in_marquee(&mut self) -> usize {
-        let Some(area) = &self.marquee else { return 0 };
-        let ids = self
-            .project
+        let ids = self.elements_in_marquee();
+        self.set_selection(ids);
+        self.selection_ids().len()
+    }
+    pub fn elements_in_marquee(&self) -> Vec<u64> {
+        let Some(area) = &self.marquee else {
+            return Vec::new();
+        };
+        self.project
             .elements
             .iter()
             .filter(|e| {
@@ -2846,9 +3079,7 @@ impl Editor {
                     .is_none_or(|range| geometry::element_overlaps_z_range(&self.project, e, range))
             })
             .map(|e| e.id)
-            .collect();
-        self.set_selection(ids);
-        self.selection_ids().len()
+            .collect()
     }
     pub fn move_selection(&mut self, delta: Point) {
         let ids = self.selection_ids();
@@ -2938,7 +3169,94 @@ impl Editor {
             }
             let whole_roof_inside = matches!(e.shape, Shape::Roof { .. })
                 && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
+            let whole_gsm_inside = matches!(e.shape, Shape::GsmObject { .. })
+                && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
             match &mut e.shape {
+                Shape::Morph { spec } => {
+                    if spec
+                        .vertices
+                        .iter()
+                        .any(|v| geometry::point_in_polygon(Point::new(v[0], v[1]), &area.vertices))
+                    {
+                        return Err("Partial Morph stretch is unsupported; edit mesh parameters or move the complete element".into());
+                    }
+                }
+                Shape::Railing { spec } => {
+                    let a = geometry::point_in_polygon(spec.start, &area.vertices);
+                    let b = geometry::point_in_polygon(spec.end, &area.vertices);
+                    if a {
+                        spec.start.x += delta.x;
+                        spec.start.y += delta.y;
+                    }
+                    if b {
+                        spec.end.x += delta.x;
+                        spec.end.y += delta.y;
+                    }
+                    if a || b {
+                        changed += 1;
+                    }
+                }
+                Shape::GsmObject { spec } => {
+                    if whole_gsm_inside {
+                        spec.moved(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::Drafting { spec } => {
+                    let mut moved = false;
+                    let mut f = |p: &mut Point| {
+                        if geometry::point_in_polygon(*p, &area.vertices) {
+                            p.x += delta.x;
+                            p.y += delta.y;
+                            moved = true;
+                        }
+                    };
+                    match &mut spec.geometry {
+                        crate::drafting::DraftingGeometry::GridElement { spec: grid } => {
+                            if [grid.start, grid.end]
+                                .iter()
+                                .any(|p| geometry::point_in_polygon(*p, &area.vertices))
+                            {
+                                return Err("Partial stretch of grid elements is unsupported; edit endpoints or move the complete element".into());
+                            }
+                        }
+                        crate::drafting::DraftingGeometry::Spline { spec: spline } => {
+                            if spline
+                                .snapshot()?
+                                .edit_nodes
+                                .iter()
+                                .any(|p| geometry::point_in_polygon(*p, &area.vertices))
+                            {
+                                return Err("Partial stretch of splines is unsupported; edit controls or move the complete element".into());
+                            }
+                        }
+                        crate::drafting::DraftingGeometry::Annotation { spec: annotation } => {
+                            let nodes = annotation.derive()?.edit_nodes;
+                            if nodes
+                                .iter()
+                                .any(|p| geometry::point_in_polygon(*p, &area.vertices))
+                            {
+                                return Err("Partial stretch of annotations is unsupported; edit their parameters or move the complete element".into());
+                            }
+                        }
+                        crate::drafting::DraftingGeometry::Path { points, .. } => {
+                            for p in points {
+                                f(p);
+                            }
+                        }
+                        crate::drafting::DraftingGeometry::Fill { rings } => {
+                            for p in rings.iter_mut().flatten() {
+                                f(p);
+                            }
+                        }
+                        crate::drafting::DraftingGeometry::Text { position, .. }
+                        | crate::drafting::DraftingGeometry::Point { position } => f(position),
+                    }
+                    if moved {
+                        spec.validate()?;
+                        changed += 1;
+                    }
+                }
                 Shape::ConceptMass { spec } => {
                     if spec
                         .outline
@@ -3118,6 +3436,14 @@ impl Editor {
             .cloned()
             .collect();
         self.clipboard_groups = self.project.edit_state.groups.clone();
+        self.clipboard_display_order = self
+            .project
+            .edit_state
+            .display_order
+            .iter()
+            .filter(|(id, _)| ids.contains(id))
+            .map(|(id, level)| (*id, *level))
+            .collect();
         self.clipboard.len()
     }
     pub fn cut_selection(&mut self) -> usize {
@@ -3162,6 +3488,11 @@ impl Editor {
             copies.push(e.id);
             candidate.elements.push(e);
         }
+        for (old_id, level) in &self.clipboard_display_order {
+            if let Some(new_id) = map.get(old_id) {
+                candidate.edit_state.display_order.insert(*new_id, *level);
+            }
+        }
         for group in &self.clipboard_groups {
             let group: Vec<_> = group.iter().filter_map(|id| map.get(id).copied()).collect();
             if group.len() > 1 {
@@ -3190,7 +3521,29 @@ impl Editor {
             .elements
             .iter()
             .filter(|e| ids.contains(&e.id))
-            .flat_map(|e| geometry::element_plan_outline(&self.project, e))
+            .flat_map(|e| {
+                if let Shape::Morph { spec } = &e.shape {
+                    return spec
+                        .vertices
+                        .iter()
+                        .map(|v| Point::new(v[0], v[1]))
+                        .collect::<Vec<_>>();
+                }
+                if matches!(e.shape, Shape::Railing { .. } | Shape::Drafting { .. }) {
+                    let mut points: Vec<_> = geometry::element_plan_paths(&self.project, e)
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                    if let Shape::Drafting { spec } = &e.shape {
+                        if let Ok(g) = spec.snapshot(0.) {
+                            points.extend(g.text_bounds.into_iter().flatten());
+                        }
+                    }
+                    points
+                } else {
+                    geometry::element_plan_outline(&self.project, e)
+                }
+            })
             .collect();
         if points.is_empty() {
             return;

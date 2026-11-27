@@ -352,11 +352,12 @@ impl Task {
                         ))
                         .map_err(|e| e.to_string())
                     } else if let Shape::ConceptMass { spec } = &e.shape {
-                        if spec
-                            .arcs
-                            .iter()
-                            .chain(spec.hole_arcs.iter().flatten())
-                            .any(Option::is_some)
+                        if spec.is_locally_edited()
+                            || spec
+                                .arcs
+                                .iter()
+                                .chain(spec.hole_arcs.iter().flatten())
+                                .any(Option::is_some)
                         {
                             serde_json::to_string(&(e.story, spec)).map_err(|e| e.to_string())
                         } else {

@@ -3,6 +3,14 @@ use super::*;
 const RECORD_LIMIT: usize = 4 * 1024 * 1024;
 const PROPOSAL_LIMIT: usize = 32 * 1024;
 const CAPACITY: usize = 32;
+struct ProposalLock(fs::File);
+impl Drop for ProposalLock {
+    fn drop(&mut self) {
+        // Closing one descriptor is insufficient if a concurrent helper spawn
+        // still holds an alias of the same open description before exec.
+        let _ = self.0.unlock();
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -255,7 +263,7 @@ impl EnvironmentService {
         }
         Ok(self.proposal_root().join(format!("{id}.json")))
     }
-    fn proposal_lock(&self) -> Result<fs::File, String> {
+    fn proposal_lock(&self) -> Result<ProposalLock, String> {
         let parent = self
             .path
             .parent()
@@ -275,6 +283,7 @@ impl EnvironmentService {
         let file = options.open(path).map_err(|e| e.to_string())?;
         file.try_lock()
             .map_err(|_| "Work environment proposals are being changed by another process")?;
+        let lock = ProposalLock(file);
         let root = self.proposal_root();
         match fs::symlink_metadata(&root) {
             Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => {
@@ -292,7 +301,7 @@ impl EnvironmentService {
             }
             Err(e) => return Err(e.to_string()),
         }
-        Ok(file)
+        Ok(lock)
     }
     pub fn inspect(&self) -> Result<Inspection, String> {
         self.configuration.validate()?;
@@ -645,6 +654,24 @@ mod tests {
             expected_snapshot: inspection.snapshot,
             configuration,
         }
+    }
+    #[test]
+    fn proposal_lock_releases_when_an_alias_outlives_its_owner() {
+        let (root, service) = store();
+        let owner = service.proposal_lock().unwrap();
+        // A concurrent helper spawn can inherit the open description until
+        // exec. A duplicate deterministically reproduces that lifetime.
+        let alias = owner.0.try_clone().unwrap();
+        assert!(service.proposal_lock().is_err());
+        drop(owner);
+        let next = service
+            .proposal_lock()
+            .expect("completed proposal must release its lock even with an inherited descriptor");
+        drop(alias);
+        assert!(service.proposal_lock().is_err());
+        drop(next);
+        drop(service.proposal_lock().unwrap());
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn original_proposal_confirm_reopen_read_and_owned_restore() {

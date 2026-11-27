@@ -189,6 +189,8 @@ impl Default for WallSectionState {
 
 #[derive(Clone, Debug)]
 pub struct WallSettingsDialog {
+    pub selection_count: usize,
+    pub selection_total: usize,
     pub draft: WallSettingsDraft,
     pub mode: WallSettingsMode,
     pub sections: WallSectionState,
@@ -207,6 +209,8 @@ impl WallSettingsDialog {
     pub fn selected(element: &Element) -> Option<Self> {
         let draft = WallSettingsDraft::from_element(element)?;
         Some(Self {
+            selection_count: 1,
+            selection_total: 1,
             draft,
             mode: WallSettingsMode::Selected(element.id),
             sections: WallSectionState::default(),
@@ -223,6 +227,8 @@ impl WallSettingsDialog {
         renovation: RenovationStatus,
     ) -> Self {
         Self {
+            selection_count: 1,
+            selection_total: 1,
             draft: WallSettingsDraft::defaults(
                 settings, thickness, height, story, layer, renovation,
             ),
@@ -238,6 +244,7 @@ impl WallSettingsDialog {
         language: UiLanguage,
         stories: &[Story],
         layers: &crate::layers::LayerDocument,
+        surfaces: &crate::surfaces::SurfaceLibrary,
     ) -> WallDialogAction {
         let mut action = WallDialogAction::None;
         let title = match self.mode {
@@ -248,13 +255,19 @@ impl WallSettingsDialog {
             WallSettingsMode::Selected(id) => format!("Wall {id:03}"),
             WallSettingsMode::Default => language.translate("Default").to_owned(),
         };
+        let selection_count = self.selection_count;
+        let selection_total = self.selection_total;
         let draft = &mut self.draft;
         let sections = &mut self.sections;
         let error = &mut self.error;
         let show_position = matches!(self.mode, WallSettingsMode::Selected(_));
+        let body_height = (context.content_rect().height() - 240.).clamp(160., 520.);
         let modal = Modal::new(Id::new("wall_settings_dialog")).show(context, |ui| {
             ui.set_min_width(560.);
             ui.set_max_width(620.);
+            if selection_total > 1 {
+                ui.label(language.translate("Editing {count} elements of the first selected type; only changed fields apply.").replace("{count}", &selection_count.to_string()));
+            }
             ui.visuals_mut().widgets.inactive.weak_bg_fill = WALL_PANEL;
             ui.visuals_mut().widgets.inactive.bg_fill = WALL_PANEL;
             ui.visuals_mut().widgets.hovered.weak_bg_fill = WALL_HEADER_HOVER;
@@ -280,7 +293,8 @@ impl WallSettingsDialog {
 
             ScrollArea::vertical()
                 .id_salt("wall_settings_scroll")
-                .max_height(520.)
+                .max_height(body_height)
+                .min_scrolled_height(body_height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     wall_section(
@@ -305,7 +319,7 @@ impl WallSettingsDialog {
                         |ui| floor_plan_body(ui, language, draft),
                     );
                     wall_section(ui, language, "MODEL", &mut sections.model, |ui| {
-                        model_body(ui, language, draft)
+                        model_body(ui, language, draft, surfaces)
                     });
                     wall_section(
                         ui,
@@ -383,7 +397,8 @@ impl WallSettingsDialog {
                     {
                         action = WallDialogAction::Ok;
                     }
-                    if ui.button(language.translate("Apply")).clicked() {
+                    let apply_response = ui.button(language.translate("Apply"));
+                    if apply_response.clicked() {
                         action = WallDialogAction::Apply;
                     }
                     if ui.button(language.translate("Cancel")).clicked() {
@@ -965,7 +980,12 @@ fn floor_plan_body(ui: &mut Ui, language: UiLanguage, draft: &mut WallSettingsDr
     );
 }
 
-fn model_body(ui: &mut Ui, language: UiLanguage, draft: &mut WallSettingsDraft) {
+fn model_body(
+    ui: &mut Ui,
+    language: UiLanguage,
+    draft: &mut WallSettingsDraft,
+    surfaces: &crate::surfaces::SurfaceLibrary,
+) {
     Grid::new("wall_model_grid")
         .num_columns(2)
         .spacing([16., 8.])
@@ -978,27 +998,33 @@ fn model_body(ui: &mut Ui, language: UiLanguage, draft: &mut WallSettingsDraft) 
                 &mut draft.settings.model.override_surfaces,
             );
             ui.end_row();
-            text_row(
+            label(ui, language, "Left Surface");
+            crate::app::surfaces_ui::wall_face_surface_combo(
                 ui,
                 language,
-                "Left Surface",
+                surfaces,
                 &mut draft.settings.model.left_surface,
-                210.,
+                "wall_left_surface",
             );
-            text_row(
+            ui.end_row();
+            label(ui, language, "Right Surface");
+            crate::app::surfaces_ui::wall_face_surface_combo(
                 ui,
                 language,
-                "Right Surface",
+                surfaces,
                 &mut draft.settings.model.right_surface,
-                210.,
+                "wall_right_surface",
             );
-            text_row(
+            ui.end_row();
+            label(ui, language, "End Surface");
+            crate::app::surfaces_ui::wall_face_surface_combo(
                 ui,
                 language,
-                "End Surface",
+                surfaces,
                 &mut draft.settings.model.end_surface,
-                210.,
+                "wall_end_surface",
             );
+            ui.end_row();
             integer(
                 ui,
                 language,

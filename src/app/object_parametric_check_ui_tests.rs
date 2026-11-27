@@ -145,6 +145,8 @@ mod proposed_parameter_check_product_path {
             Material::Concrete,
             Shape::ConceptMass {
                 spec: crate::concept_mass::ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: vec![
@@ -698,6 +700,8 @@ mod common_context_complete_product_path {
                 Material::Concrete,
                 Shape::ConceptMass {
                     spec: crate::concept_mass::ConceptMassSpec {
+                        deformation: vec![],
+                        polyhedron: None,
                         arcs: vec![],
                         hole_arcs: vec![],
                         outline: vec![

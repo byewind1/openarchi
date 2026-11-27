@@ -144,7 +144,7 @@ impl Diagram {
         }
         groups.into_values().collect()
     }
-    pub fn element_color(&self, e: &Element) -> [u8; 3] {
+    pub fn element_color(&self, e: &Element, library: &crate::surfaces::SurfaceLibrary) -> [u8; 3] {
         if self.definition.presentation.is_functional()
             && let Shape::Zone { spec } = &e.shape
         {
@@ -153,8 +153,6 @@ impl Diagram {
                 self.definition.presentation.is_unknown(&spec.purpose),
             );
         }
-        e.material
-            .color()
-            .map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
+        library.rgb(e.material)
     }
 }

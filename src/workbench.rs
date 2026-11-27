@@ -48,8 +48,12 @@ pub enum WorkbenchCommand {
     Reports,
     Drawings,
     Select,
+    Measure,
     Plugins,
     Wall,
+    Object,
+    ObjectSettings,
+    LibraryManager,
     ConceptMass,
     Zone,
     Spaces,
@@ -62,6 +66,7 @@ pub enum WorkbenchCommand {
     Site,
     Plan,
     Model,
+    Worksheet,
     Save,
     Undo,
     Redo,
@@ -79,8 +84,12 @@ impl WorkbenchCommand {
         Self::Reports,
         Self::Drawings,
         Self::Select,
+        Self::Measure,
         Self::Plugins,
         Self::Wall,
+        Self::Object,
+        Self::ObjectSettings,
+        Self::LibraryManager,
         Self::ConceptMass,
         Self::Zone,
         Self::Spaces,
@@ -93,6 +102,7 @@ impl WorkbenchCommand {
         Self::Site,
         Self::Plan,
         Self::Model,
+        Self::Worksheet,
         Self::Save,
         Self::Undo,
         Self::Redo,
@@ -121,6 +131,9 @@ impl WorkbenchCommand {
             Self::Resize => "edit.resize",
             Self::Multiply => "edit.multiply",
             Self::ToolSettings => "edit.tool_settings",
+            Self::Object => "tool.object",
+            Self::ObjectSettings => "tool.object_settings",
+            Self::LibraryManager => "library.manager",
             Self::InputX => "input.coordinate.x",
             Self::InputY => "input.coordinate.y",
             Self::InputDistance => "input.distance",
@@ -130,6 +143,7 @@ impl WorkbenchCommand {
             Self::Reports => "project.report_templates",
             Self::Drawings => "project.drawings",
             Self::Select => "tool.select",
+            Self::Measure => "tool.measure",
             Self::Plugins => "workspace.plugins_jobs",
             Self::Wall => "tool.wall",
             Self::ConceptMass => "tool.concept_mass",
@@ -144,6 +158,7 @@ impl WorkbenchCommand {
             Self::Site => "project.site_reference",
             Self::Plan => "view.plan",
             Self::Model => "view.model",
+            Self::Worksheet => "view.worksheet",
             Self::Save => "file.save",
             Self::Undo => "model.undo",
             Self::Redo => "model.redo",
@@ -161,6 +176,9 @@ impl WorkbenchCommand {
             Self::Resize => "Resize…",
             Self::Multiply => "Multiply…",
             Self::ToolSettings => "Tool Settings",
+            Self::Object => "Object",
+            Self::ObjectSettings => "Object Settings…",
+            Self::LibraryManager => "Library Manager…",
             Self::InputX => "X coordinate",
             Self::InputY => "Y coordinate",
             Self::InputDistance => "Distance input",
@@ -170,6 +188,7 @@ impl WorkbenchCommand {
             Self::Reports => "Report templates",
             Self::Drawings => "Drawing Manager",
             Self::Select => "Select",
+            Self::Measure => "Measure",
             Self::Plugins => "Plugins and jobs…",
             Self::Wall => "Wall",
             Self::ConceptMass => "Concept mass",
@@ -184,6 +203,7 @@ impl WorkbenchCommand {
             Self::Site => "Site reference",
             Self::Plan => "2D Plan",
             Self::Model => "3D Perspective",
+            Self::Worksheet => "Navigate worksheet",
             Self::Save => "Save project",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
@@ -201,6 +221,7 @@ impl WorkbenchCommand {
         !matches!(
             self,
             Self::Save
+                | Self::Measure
                 | Self::Plugins
                 | Self::Undo
                 | Self::Redo
@@ -327,14 +348,12 @@ impl CommandRegistry {
     ) -> CommandDescriptor {
         use WorkbenchCommand::*;
         let effect = match command {
-            Select | Wall | ConceptMass | Zone | Drag | Rotate | Mirror | Elevate | Resize
-            | Multiply | ToolSettings | InputX | InputY | InputDistance | InputAngle => {
-                CommandEffect::ToolSession
-            }
-            Checks | Conditions | Reports | Drawings | Plugins | Plan | Model | Sources | Site
-            | Program | Terrain | Evidence | Rules | Environment | ResetWorkspace | Explore => {
-                CommandEffect::View
-            }
+            Select | Measure | Wall | Object | ObjectSettings | ConceptMass | Zone | Drag
+            | Rotate | Mirror | Elevate | Resize | Multiply | ToolSettings | InputX | InputY
+            | InputDistance | InputAngle => CommandEffect::ToolSession,
+            LibraryManager | Checks | Conditions | Reports | Drawings | Plugins | Plan | Model
+            | Worksheet | Sources | Site | Program | Terrain | Evidence | Rules | Environment
+            | ResetWorkspace | Explore => CommandEffect::View,
             SaveWorkspace => CommandEffect::ConfigurationWrite,
             Spaces => CommandEffect::Query,
             Save => CommandEffect::FileDialog,
@@ -344,14 +363,30 @@ impl CommandRegistry {
             id: command.id(),
             label: command.label(),
             effect,
-            parameter_schema: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
+            parameter_schema: if command == WorkbenchCommand::ObjectSettings {
+                serde_json::to_value(schemars::schema_for!(crate::gsm::tool::Action))
+                    .expect("object settings schema")
+            } else if command == WorkbenchCommand::Worksheet {
+                serde_json::to_value(schemars::schema_for!(
+                    crate::application_host::worksheet_navigation::NavigateWorksheet
+                ))
+                .expect("worksheet navigation schema")
+            } else {
+                serde_json::json!({"type":"object","properties":{},"additionalProperties":false})
+            },
             context_requirements: if command.is_coordinate_input() {
                 &["document_session", "revision", "precision_input_session"]
+            } else if command == WorkbenchCommand::Worksheet {
+                &["document_session", "revision", "context_revision"]
             } else {
                 &["document_session", "revision"]
             },
             disabled_reason: command.disabled_reason(editor),
-            execution_adapter: "native_workbench",
+            execution_adapter: if command == WorkbenchCommand::Worksheet {
+                "application_host"
+            } else {
+                "native_workbench"
+            },
             remote_invocation: command.remote_invocation_supported(),
         }
     }

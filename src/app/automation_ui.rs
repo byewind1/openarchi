@@ -7,6 +7,9 @@ impl AtelierApp {
         }
         let language = self.language;
         let mut open = true;
+        let can_locate = self.collaboration_switch_available();
+        let mut locate = None;
+        let mut review_script = None;
         Window::new(language.translate("AI Operations…"))
             .id(Id::new("automation_operations"))
             .open(&mut open).default_width(540.).resizable(true)
@@ -26,6 +29,10 @@ impl AtelierApp {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label(language.translate("Pending preview"));
                                         ui.monospace(&preview_id);
+                                        if changes.script_preview(&self.host.document.editor,&preview_id).is_some()
+                                            && ui.button(language.translate("Review script proposal")).clicked() {
+                                            review_script=Some(preview_id.clone());
+                                        }
                                         if ui.button(language.translate("Cancel preview")).clicked() {
                                             // Current target comes from the same service, never from UI text.
                                             let response = changes.cancel_current(&self.host.document.editor, preview_id.clone());
@@ -43,6 +50,9 @@ impl AtelierApp {
                                     });
                                     ui.label(format!("{}: {:?}", language.translate("Changed elements"), row.changed_ids));
                                     ui.horizontal_wrapped(|ui| {
+                                        if ui.add_enabled(can_locate && !row.changed_ids.is_empty(), Button::new(language.translate("Locate changes"))).clicked() {
+                                            locate = Some(row.changed_ids.clone());
+                                        }
                                         if ui.button(language.translate("Inspect operation")).clicked() {
                                             let response = changes.inspect_current(&self.host.document.editor, row.request_id.clone(), row.original_target.clone());
                                             self.automation_feedback = automation_result(&response);
@@ -72,6 +82,10 @@ impl AtelierApp {
                     ui.label(language.translate("Recovery conflicts require an explicit recovered document and Save As; the current file is preserved."));
                 }
             });
+        if let Some(ids) = locate {
+            self.locate_changed_objects(&ids);
+        }
+        self.script_preview_id = review_script.or(self.script_preview_id.take());
         self.automation_window = open;
     }
 }

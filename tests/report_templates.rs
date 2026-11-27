@@ -18,6 +18,8 @@ fn fixture() -> Editor {
             Material::Timber,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: vec![

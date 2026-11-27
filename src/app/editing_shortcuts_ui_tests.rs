@@ -497,3 +497,150 @@ mod editing_shortcuts_product_path {
         }
     }
 }
+
+mod grouping_shortcut_regressions {
+    use super::*;
+    use crate::drafting::{DraftingGeometry, DraftingSpec};
+
+    fn grouped_drafting(language: UiLanguage) -> (Context, AtelierApp) {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        app.view = View::Plan;
+        app.host.document.editor.set_tool(Tool::Select);
+        for x in [0., 3.] {
+            app.host.document.editor.project.add(
+                0,
+                Material::Concrete,
+                Shape::Drafting {
+                    spec: DraftingSpec {
+                        geometry: DraftingGeometry::Path {
+                            points: vec![Point::new(x, 0.), Point::new(x + 1., 0.)],
+                            arcs: vec![],
+                        },
+                        style: Default::default(),
+                        source_identity: None,
+                    },
+                },
+            );
+        }
+        app.host.document.editor.set_selection(vec![1, 2]);
+        plan_frame(&ctx, &mut app, vec![]);
+        plan_frame(&ctx, &mut app, vec![key(Key::G, Modifiers::COMMAND)]);
+        assert_eq!(
+            app.host.document.editor.project.edit_state.groups,
+            vec![vec![1, 2]]
+        );
+        (ctx, app)
+    }
+
+    #[test]
+    fn grouping_ui_both_ungroup_chords_match_the_menu_and_keep_history_bilingual() {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            for modifiers in [
+                Modifiers::COMMAND | Modifiers::ALT,
+                Modifiers::COMMAND | Modifiers::SHIFT,
+            ] {
+                let (ctx, mut keyed) = grouped_drafting(language);
+                let (_, mut menu) = grouped_drafting(language);
+                let before = keyed.host.document.editor.project.clone();
+                let history = keyed.host.document.editor.undo.len();
+                keyed.host.document.editor.set_selection(vec![1]);
+                menu.host.document.editor.set_selection(vec![1]);
+                // After explode the whole group remains selected. Clicking a
+                // member node must keep whole-group input ownership, rather
+                // than arm an individual reshape and swallow Ungroup.
+                click(&ctx, &mut keyed, pos2(400., 300.));
+                assert!(keyed.wall_insert.is_none());
+                assert_eq!(keyed.host.document.editor.selection_ids(), vec![1, 2]);
+                assert_eq!(keyed.host.document.editor.project, before);
+                assert!(keyed.edit_command_enabled("Ungroup"));
+                let hint = keyed.edit_menu_label("Ungroup");
+                assert!(hint.contains("⌥⌘G") && hint.contains("⇧⌘G"));
+                assert!(hint.find("⌥⌘G").unwrap() < hint.find("⇧⌘G").unwrap());
+                plan_frame(&ctx, &mut keyed, vec![key(Key::G, modifiers)]);
+                menu.dispatch_edit("Ungroup");
+                assert_eq!(
+                    keyed.host.document.editor.project,
+                    menu.host.document.editor.project
+                );
+                assert!(
+                    keyed
+                        .host
+                        .document
+                        .editor
+                        .project
+                        .edit_state
+                        .groups
+                        .is_empty()
+                );
+                assert_eq!(keyed.host.document.editor.project.elements, before.elements);
+                assert_eq!(keyed.host.document.editor.undo.len(), history + 1);
+                keyed.host.document.editor.set_selection(vec![1]);
+                assert_eq!(keyed.host.document.editor.selection_ids(), vec![1]);
+                keyed.dispatch_edit("Undo");
+                assert_eq!(keyed.host.document.editor.project, before);
+                keyed.dispatch_edit("Redo");
+                assert!(
+                    keyed
+                        .host
+                        .document
+                        .editor
+                        .project
+                        .edit_state
+                        .groups
+                        .is_empty()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn grouping_ui_suspended_node_edit_keeps_menu_and_shortcuts_protected() {
+        let (ctx, mut app) = grouped_drafting(UiLanguage::English);
+        plan_frame(&ctx, &mut app, vec![key(Key::G, Modifiers::ALT)]);
+        assert!(app.host.document.editor.project.edit_state.suspend_groups);
+        app.host.document.editor.set_selection(vec![1]);
+        let before = app.host.document.editor.project.clone();
+        let history = app.host.document.editor.undo.len();
+        // Suspend Groups restores individual member nodes. Its real node edit
+        // must still own input until explicitly confirmed or cancelled.
+        click(&ctx, &mut app, pos2(400., 300.));
+        assert!(app.wall_insert.is_some());
+        plan_frame(&ctx, &mut app, vec![Event::PointerMoved(pos2(450., 320.))]);
+        for command in ["Group", "Ungroup", "Suspend Groups", "Autogroup"] {
+            assert!(!app.edit_command_enabled(command), "{command}");
+            app.dispatch_edit(command);
+            assert!(app.wall_insert.is_some());
+            assert_eq!(app.host.document.editor.project, before);
+        }
+        for modifiers in [
+            Modifiers::COMMAND,
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::ALT,
+        ] {
+            plan_frame(&ctx, &mut app, vec![key(Key::G, modifiers)]);
+            assert!(app.wall_insert.is_some());
+            assert_eq!(app.host.document.editor.project, before);
+        }
+        assert_eq!(app.host.document.editor.undo.len(), history);
+        plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
+        assert!(app.wall_insert.is_none());
+        assert_eq!(app.host.document.editor.project, before);
+        assert!(app.edit_command_enabled("Ungroup"));
+        plan_frame(
+            &ctx,
+            &mut app,
+            vec![key(Key::G, Modifiers::COMMAND | Modifiers::SHIFT)],
+        );
+        assert!(
+            app.host
+                .document
+                .editor
+                .project
+                .edit_state
+                .groups
+                .is_empty()
+        );
+    }
+}

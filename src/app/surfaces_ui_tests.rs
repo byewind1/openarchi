@@ -87,7 +87,7 @@ mod zone_surfaces_product_path {
                 let Shape::Zone { spec } = &e.shape else {
                     panic!()
                 };
-                assert!(matches!(spec.surface, ZoneSurface::Solid { .. }));
+                assert!(matches!(spec.surface, ZoneSurface::Surface { .. }));
             }
             app.host.document.editor.undo();
             assert_eq!(app.host.document.editor.project, before);
@@ -147,5 +147,100 @@ mod zone_surfaces_product_path {
             );
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+}
+
+mod surface_library_product_path {
+    use super::*;
+
+    fn press(ctx: &Context, app: &mut AtelierApp, key: &str) {
+        for _ in 0..3 {
+            layers_frame_output(ctx, app, vec![]);
+        }
+        let out = layers_frame_output(ctx, app, vec![]);
+        let at = out
+            .shapes
+            .iter()
+            .rev()
+            .find_map(|s| {
+                text_center(std::slice::from_ref(s), app.language.translate(key))
+                    .filter(|p| s.clip_rect.contains(*p))
+            })
+            .unwrap_or_else(|| panic!("Missing product control {key}"));
+        layers_click(ctx, app, at);
+    }
+
+    #[test]
+    fn surface_dialog_lists_ac_colours_new_ok_undo_and_chinese_labels() {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (ctx, mut app) = setup();
+            app.language = language;
+            app.open_surface_attributes();
+            // This case tests the project palette independently of local user assets.
+            app.surface_attributes
+                .as_mut()
+                .unwrap()
+                .isolate_project_palette();
+            let mut rendered = Vec::new();
+            for _ in 0..2 {
+                let out = layers_frame_output(&ctx, &mut app, vec![]);
+                collect_text(&out.shapes, &mut rendered);
+            }
+            for key in ["Concrete", "Glass", "Paving", "Transparency"] {
+                let label = language.translate(key);
+                assert!(
+                    rendered.iter().any(|text| text.contains(&label)),
+                    "missing {label} in {language:?}"
+                );
+            }
+            if language == UiLanguage::SimplifiedChinese {
+                assert!(rendered.iter().any(|text| text.contains("玻璃")));
+            }
+            press(&ctx, &mut app, "New surface");
+            assert_eq!(
+                app.surface_attributes
+                    .as_ref()
+                    .unwrap()
+                    .draft
+                    .surfaces
+                    .len(),
+                14
+            );
+            press(&ctx, &mut app, "OK");
+            assert!(app.surface_attributes.is_none());
+            assert_eq!(app.host.document.editor.project.surfaces.surfaces.len(), 14);
+            app.host.document.editor.undo();
+            assert_eq!(app.host.document.editor.project.surfaces.surfaces.len(), 13);
+        }
+    }
+
+    #[test]
+    fn wall_and_mass_info_box_uses_the_same_library_names() {
+        let (ctx, mut app) = setup();
+        app.language = UiLanguage::SimplifiedChinese;
+        app.host.document.editor.set_tool(Tool::Wall);
+        app.host.document.editor.material = crate::surfaces::SurfaceId::Aluminium;
+        for _ in 0..2 {
+            layers_frame_output(&ctx, &mut app, vec![]);
+        }
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let mut rendered = Vec::new();
+        collect_text(&out.shapes, &mut rendered);
+        assert!(
+            rendered.iter().any(|text| text.contains("铝合金")),
+            "{rendered:?}"
+        );
+        app.host.document.editor.set_tool(Tool::ConceptMass);
+        app.host.document.editor.material = crate::surfaces::SurfaceId::Glass;
+        for _ in 0..2 {
+            layers_frame_output(&ctx, &mut app, vec![]);
+        }
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let mut rendered = Vec::new();
+        collect_text(&out.shapes, &mut rendered);
+        assert!(
+            rendered.iter().any(|text| text.contains("玻璃")),
+            "{rendered:?}"
+        );
     }
 }

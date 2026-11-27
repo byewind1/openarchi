@@ -63,7 +63,7 @@ pub struct Page {
     pub pixels_per_m: f64,
 }
 impl Page {
-    pub fn new(d: &Diagram) -> Result<Self, String> {
+    pub fn new(d: &Diagram, library: &crate::surfaces::SurfaceLibrary) -> Result<Self, String> {
         let Presentation::ExplodedAxon { offsets_mm } = &d.definition.presentation else {
             return Err("Figure is not an exploded axon".into());
         };
@@ -114,7 +114,7 @@ impl Page {
                 // Translucent conceptual shells: keep both sides, sorted back to front.
                 let shade = 0.62 + 0.38 * n.dot(camera).max(0.);
                 let color = d
-                    .element_color(e)
+                    .element_color(e, library)
                     .map(|n| (f64::from(n) * shade).round() as u8);
                 let points = tri.map(project);
                 for q in points {
@@ -173,9 +173,13 @@ impl Page {
     }
 }
 
-pub(super) fn append_svg(d: &Diagram, s: &mut String) -> Result<(), String> {
+pub(super) fn append_svg(
+    d: &Diagram,
+    s: &mut String,
+    library: &crate::surfaces::SurfaceLibrary,
+) -> Result<(), String> {
     use std::fmt::Write as _;
-    let page = Page::new(d)?;
+    let page = Page::new(d, library)?;
     write!(s,"<metadata id=\"axon-projection\">{}</metadata>",super::xml(&serde_json::json!({"camera":"orthographic_isometric_from_positive_xyz","origin_m":page.origin.to_array(),"min":page.min,"max":page.max,"pixels_per_m":page.pixels_per_m,"units":"m","offsets":"explicit xyz millimetres in definition; unlisted = zero; does not move model","surfaces":"translucent conceptual prisms including back faces; no hidden-surface claim"}).to_string())).unwrap();
     for f in &page.faces {
         let p = f.points.map(|q| page.point(q));

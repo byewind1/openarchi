@@ -15,6 +15,8 @@ pub enum CursorFeedback {
     SolidPencil,
     HollowPencil,
     HollowPencilWithLine,
+    MassEdgeHorizontal,
+    MassEdgeVertical,
 }
 
 impl CursorFeedback {
@@ -27,7 +29,11 @@ impl CursorFeedback {
             Self::Drawing => CursorIcon::Crosshair,
             Self::SnapTarget => CursorIcon::PointingHand,
             Self::Dragging => CursorIcon::Grabbing,
-            Self::SolidPencil | Self::HollowPencil | Self::HollowPencilWithLine => CursorIcon::None,
+            Self::SolidPencil
+            | Self::HollowPencil
+            | Self::HollowPencilWithLine
+            | Self::MassEdgeHorizontal
+            | Self::MassEdgeVertical => CursorIcon::None,
         }
     }
 
@@ -47,6 +53,27 @@ impl CursorFeedback {
 
     /// Paint an original, small pencil cue with its hotspot at the pointer.
     pub fn paint(self, painter: &Painter, pos: Pos2) {
+        if matches!(self, Self::MassEdgeHorizontal | Self::MassEdgeVertical) {
+            let vertical = self == Self::MassEdgeVertical;
+            let origin = pos + vec2(15., -15.);
+            let direction = if vertical { vec2(0., 1.) } else { vec2(1., 0.) };
+            let perpendicular = vec2(-direction.y, direction.x);
+            let ink = Color32::from_rgb(22, 149, 198);
+            let line = |a, b| {
+                painter.line_segment([a, b], Stroke::new(4., Color32::WHITE));
+                painter.line_segment([a, b], Stroke::new(1.5, ink));
+            };
+            line(pos - vec2(3., 0.), pos + vec2(3., 0.));
+            line(pos - vec2(0., 3.), pos + vec2(0., 3.));
+            line(origin - direction * 9., origin + direction * 9.);
+            for sign in [-1., 1.] {
+                let tip = origin + direction * (sign * 9.);
+                let base = origin + direction * (sign * 5.);
+                line(tip, base + perpendicular * 3.);
+                line(tip, base - perpendicular * 3.);
+            }
+            return;
+        }
         if self.is_custom_arrow() {
             match self {
                 Self::ArrowWithCheck => Self::paint_check(painter, pos + vec2(12., -2.)),

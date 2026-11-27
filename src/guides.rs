@@ -505,6 +505,37 @@ pub fn element_paths(element: &Element, reference: DistanceReference) -> Vec<Gui
         vec![path]
     }
 }
+pub(crate) fn element_paths_with_batch(
+    element: &Element,
+    reference: DistanceReference,
+    batch: Option<&crate::derivation_cache::GeometryBatch>,
+) -> Vec<GuidePath> {
+    if matches!(element.shape, Shape::GsmObject { .. })
+        && let Some(batch) = batch
+    {
+        return batch
+            .source(element.id)
+            .ok()
+            .and_then(|h| match h.source.as_ref() {
+                crate::derivation_cache::GeometrySource::GsmObject(g) => {
+                    let [a, b] = g.bounds;
+                    // Preserve the existing guide reference box; displayed symbol
+                    // and picking still use GDL lines, never this guide perimeter.
+                    let path = perimeter(&[
+                        Point::new(a.x, a.y),
+                        Point::new(b.x, a.y),
+                        Point::new(b.x, b.y),
+                        Point::new(a.x, b.y),
+                    ]);
+                    (!path.edges.is_empty() && path.length().is_finite() && path.length() > EPS)
+                        .then_some(vec![path])
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+    }
+    element_paths(element, reference)
+}
 
 /// Snap markers for the nearest hovered element path on one story.
 /// The caller may retain these briefly after hover to provide UI snap-point lifetime.
@@ -514,6 +545,26 @@ pub fn snap_candidates(
     cursor: Point,
     tolerance: f64,
     settings: &GuideSettings,
+) -> Vec<Point> {
+    snap_candidates_impl(project, story, cursor, tolerance, settings, None)
+}
+pub fn snap_candidates_with_batch(
+    project: &Project,
+    story: u32,
+    cursor: Point,
+    tolerance: f64,
+    settings: &GuideSettings,
+    batch: &crate::derivation_cache::GeometryBatch,
+) -> Vec<Point> {
+    snap_candidates_impl(project, story, cursor, tolerance, settings, Some(batch))
+}
+fn snap_candidates_impl(
+    project: &Project,
+    story: u32,
+    cursor: Point,
+    tolerance: f64,
+    settings: &GuideSettings,
+    batch: Option<&crate::derivation_cache::GeometryBatch>,
 ) -> Vec<Point> {
     if !settings.snap_enabled
         || settings.validate().is_err()
@@ -532,7 +583,7 @@ pub fn snap_candidates(
                 && e.worksheet == project.plan_options.active_worksheet
         })
         .flat_map(|e| {
-            element_paths(e, DistanceReference::ReferenceLines)
+            element_paths_with_batch(e, DistanceReference::ReferenceLines, batch)
                 .into_iter()
                 .map(move |p| (e.id, p))
         })

@@ -27,8 +27,36 @@ pub(super) struct DragTracker {
     panel: Option<Rect>,
     target_invalid: bool,
     coordinate_live: [f64; 2],
+    read_only_measurement: bool,
+    external_drawing: bool,
+    measurement_angle_signed: Option<f64>,
+    measurement_angle_edited: bool,
 }
 impl DragTracker {
+    /// CAD placements retain their external coordinate system. Their typed
+    /// service validates finite transforms; building edits keep the local guard.
+    pub(super) fn for_cad() -> Self {
+        Self {
+            external_drawing: true,
+            ..Default::default()
+        }
+    }
+    /// Read-only measurements may span georeferenced coordinates outside the
+    /// construction guard. Editing callers retain the original range contract.
+    pub(super) fn for_measurement() -> Self {
+        Self {
+            read_only_measurement: true,
+            ..Default::default()
+        }
+    }
+    pub(super) fn field_draft(&self, index: usize) -> Option<&NumericDraft> {
+        (self.active == Some(index))
+            .then_some(self.draft.as_ref())
+            .flatten()
+    }
+    pub(super) fn active_field(&self) -> Option<usize> {
+        self.active
+    }
     pub(super) fn use_user_coordinates(&mut self, enabled: bool) {
         self.user_coordinates = enabled;
     }
@@ -106,7 +134,12 @@ impl DragTracker {
         let live = Self::live(raw, scale, edit, reference);
         let mut fields = std::array::from_fn::<_, 4, _>(|i| self.values[i].unwrap_or(live[i]));
         if let (Some(index), Some(draft)) = (self.active, &self.draft) {
-            fields[index] = draft.preview();
+            fields[index] = if index == 1 && !self.measurement_angle_edited {
+                self.measurement_angle_signed
+                    .unwrap_or_else(|| draft.preview())
+            } else {
+                draft.preview()
+            };
         }
         if self.active.is_some_and(|i| i >= 2) || self.values[2..].iter().any(Option::is_some) {
             Point::new(
@@ -122,6 +155,11 @@ impl DragTracker {
         if let Some(index) = self.active {
             let Some(Ok(value)) = self.draft.as_ref().map(NumericDraft::confirm) else {
                 return false;
+            };
+            let value = if index == 1 && !self.measurement_angle_edited {
+                self.measurement_angle_signed.unwrap_or(value)
+            } else {
+                value
             };
             self.values[index] = Some(value);
             if index == 0 && value < 0. {
@@ -163,8 +201,13 @@ impl DragTracker {
         }
         self.active = Some(index);
         self.expanded |= index >= 2;
+        self.measurement_angle_signed = (self.read_only_measurement && index == 1)
+            .then(|| current.y.atan2(current.x).to_degrees());
+        self.measurement_angle_edited = false;
         self.draft = NumericDraft::new(
-            self.values[index].unwrap_or(live[index]),
+            self.measurement_angle_signed
+                .map(f64::abs)
+                .unwrap_or_else(|| self.values[index].unwrap_or(live[index])),
             Self::quantity(index, unit),
         )
         .ok();
@@ -247,11 +290,13 @@ impl DragTracker {
                                 confirm = self.accept(current, scale, edit, reference);
                             }
                             Key::Backspace => {
+                                self.measurement_angle_edited = true;
                                 if let Some(draft) = &mut self.draft {
                                     draft.backspace(f64::is_finite);
                                 }
                             }
                             Key::Delete => {
+                                self.measurement_angle_edited = true;
                                 if let Some(draft) = &mut self.draft {
                                     draft.clear();
                                 }
@@ -274,6 +319,7 @@ impl DragTracker {
                         self.activate(0, raw, scale, unit, edit, reference);
                     }
                     if let Some(draft) = &mut self.draft {
+                        self.measurement_angle_edited = true;
                         draft.input(text, f64::is_finite);
                     }
                 }
@@ -281,10 +327,13 @@ impl DragTracker {
             }
         }
         let mut offset = self.resolved(raw, scale, edit, reference);
-        self.target_invalid = !crate::precision::GeometryContext::point_in_range(Point::new(
-            edit.x + offset.x,
-            edit.y + offset.y,
-        ));
+        let target = Point::new(edit.x + offset.x, edit.y + offset.y);
+        self.target_invalid = if self.external_drawing {
+            !target.finite()
+        } else {
+            !self.read_only_measurement
+                && !crate::precision::GeometryContext::point_in_range(target)
+        };
         let valid =
             !self.target_invalid && self.draft.as_ref().is_none_or(NumericDraft::is_confirmable);
         if valid {
@@ -327,12 +376,20 @@ impl DragTracker {
         }
         let follows = Rect::from_min_size(
             pos2(
-                (pointer.x + 22.)
-                    .min(canvas.right() - size.x)
-                    .max(canvas.left()),
-                (pointer.y + 24.)
-                    .min(canvas.bottom() - size.y)
-                    .max(canvas.top()),
+                (if pointer.x + 22. + size.x <= canvas.right() {
+                    pointer.x + 22.
+                } else {
+                    pointer.x - 22. - size.x
+                })
+                .min(canvas.right() - size.x)
+                .max(canvas.left()),
+                (if pointer.y + 24. + size.y <= canvas.bottom() {
+                    pointer.y + 24.
+                } else {
+                    pointer.y - 24. - size.y
+                })
+                .min(canvas.bottom() - size.y)
+                .max(canvas.top()),
             ),
             size,
         );
@@ -564,6 +621,21 @@ mod precision_drag_protocol_tests {
         assert!(confirmed && valid);
         close(p, Point::new(-2., 7.));
         assert_eq!(t.coordinate_live, [-192000., -273000.]);
+    }
+    #[test]
+    fn precision_drag_cad_coordinates_keep_finite_guard_without_relaxing_building_edits() {
+        let base = Point::new(505_400., 4_060_100.);
+        let mut cad = DragTracker::for_cad();
+        let mut building = DragTracker::default();
+        let update = |tracker: &mut DragTracker, offset| {
+            tracker.update(&[], offset, 1., "m", base, None, true, &[])
+        };
+        let (_, _, valid) = update(&mut cad, Point::new(3., 4.));
+        assert!(valid);
+        let (_, _, valid) = update(&mut building, Point::new(3., 4.));
+        assert!(!valid, "building construction range must remain protected");
+        let (_, _, valid) = update(&mut cad, Point::new(f64::INFINITY, 4.));
+        assert!(!valid, "CAD placements still reject non-finite coordinates");
     }
     #[test]
     fn precision_drag_switching_coordinate_families_does_not_jump() {

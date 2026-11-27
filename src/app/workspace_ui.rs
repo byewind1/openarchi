@@ -150,6 +150,9 @@ impl AtelierApp {
     pub(super) fn native_workspace_ui(&mut self, ui: &mut Ui) {
         #[cfg(test)]
         self.workbench.panel_rects.clear();
+        if Self::compact_viewport(ui.ctx()) {
+            return;
+        }
         let ctx = ui.ctx().clone();
         let bounds = ui.available_rect_before_wrap();
         let viewport = [
@@ -159,9 +162,6 @@ impl AtelierApp {
             bounds.height().round() as i32,
         ];
         let mut workspace = std::mem::take(&mut self.workbench.workspace);
-        if workspace.recover(viewport) {
-            self.workbench.layout_generation = self.workbench.layout_generation.wrapping_add(1);
-        }
         let generation = self.workbench.layout_generation;
         let idle = !self.workbench_pointer_active() && !self.menu_gated();
         let mut action = None;
@@ -207,10 +207,13 @@ impl AtelierApp {
                     }
                 }
                 Placement::Floating => {
-                    let rect = group.floating;
+                    // Constrained geometry is presentation only. OS window resizing
+                    // must not overwrite a user's floating panel placement.
+                    let rect = group.floating.recovered(viewport);
+                    let floating_id = id.with(("viewport", viewport));
                     let output =
                         egui::Window::new(self.language.translate("Workspace panel group"))
-                            .id(id)
+                            .id(floating_id)
                             .default_pos(pos2(rect.x as f64, rect.y as f64))
                             .default_size(vec2(rect.width as f64, rect.height as f64))
                             .min_size(vec2(32., 32.))
@@ -234,12 +237,38 @@ impl AtelierApp {
                         self.workbench
                             .panel_rects
                             .insert(group.id.clone(), output.response.rect);
-                        group.floating.x = output.response.rect.min.x.round() as i32;
-                        group.floating.y = output.response.rect.min.y.round() as i32;
-                        group.floating.width =
-                            (output.response.rect.width().round() as u32).clamp(32, 8192);
-                        group.floating.height =
-                            (output.response.rect.height().round() as u32).clamp(32, 8192);
+                        // egui 0.36.2 Window::do_resize_interaction IDs. As with
+                        // dock handles above, only explicit gestures edit preferences.
+                        let edges = Id::new(egui::LayerId::new(Order::Middle, floating_id))
+                            .with("edge_drag");
+                        let edited = output.response.dragged()
+                            || output.response.drag_stopped()
+                            || ctx
+                                .read_response(floating_id.with("__title_click"))
+                                .is_some_and(|r| r.dragged() || r.drag_stopped())
+                            || [
+                                "left",
+                                "right",
+                                "top",
+                                "bottom",
+                                "left_top",
+                                "left_bottom",
+                                "right_top",
+                                "right_bottom",
+                            ]
+                            .iter()
+                            .any(|side| {
+                                ctx.read_response(edges.with(side))
+                                    .is_some_and(|r| r.dragged() || r.drag_stopped())
+                            });
+                        if edited {
+                            group.floating.x = output.response.rect.min.x.round() as i32;
+                            group.floating.y = output.response.rect.min.y.round() as i32;
+                            group.floating.width =
+                                (output.response.rect.width().round() as u32).clamp(32, 8192);
+                            group.floating.height =
+                                (output.response.rect.height().round() as u32).clamp(32, 8192);
+                        }
                         if let Some(result) = output.inner {
                             if result.is_some() {
                                 action = result;

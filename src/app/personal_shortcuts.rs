@@ -169,8 +169,14 @@ impl AtelierApp {
                 } else {
                     vec![]
                 };
-                keys.push(chord);
-                shortcuts::assign(&mut profile.shortcuts, &id, Some(keys))
+                keys.push(chord.clone());
+                if self.workbench.shortcut_page {
+                    self.workbench.shortcut_candidate = Some((chord, append));
+                    let mut draft = profile.shortcuts.clone();
+                    shortcuts::assign(&mut draft, &id, Some(keys))
+                } else {
+                    shortcuts::assign(&mut profile.shortcuts, &id, Some(keys))
+                }
             } else {
                 Err("Use a letter, digit or F1–F12; navigation and text keys are reserved".into())
             };
@@ -183,6 +189,11 @@ impl AtelierApp {
         let expand = std::mem::take(&mut self.workbench.shortcuts_expand);
         egui::CollapsingHeader::new(language.translate("Keyboard shortcuts"))
             .id_salt("personal_shortcuts").open(expand.then_some(true)).show(ui,|ui| {
+                if ui.button(language.translate("Open keyboard shortcuts…")).clicked() {
+                    self.workbench.shortcut_page = true;
+                    self.workbench.shortcut_candidate = None;
+                    self.workbench.shortcut_selected = "edit.resize".into();
+                }
                 ui.label(language.translate("Click Record, then press a key combination. Escape cancels recording. Changes apply when the mode is saved."));
                 if let Some((id,_))=&self.workbench.shortcut_recording {
                     ui.label(format!("{}: {}",language.translate("Press shortcut"),CommandRegistry::resolve(id).map(|c|language.translate(c.label())).unwrap_or(id)));
@@ -222,5 +233,242 @@ impl AtelierApp {
                     }); }
                 });
             });
+    }
+
+    pub(super) fn open_keyboard_shortcuts(&mut self) {
+        if !self.workbench.configuration_open || self.workbench.configuration_draft.is_none() {
+            self.dispatch_workbench(WorkbenchCommand::Environment);
+            if !self.workbench.configuration_open || self.workbench.configuration_draft.is_none() {
+                return;
+            }
+        }
+        self.workbench.shortcut_page = true;
+        self.workbench.shortcut_recording = None;
+        self.workbench.shortcut_candidate = None;
+        self.workbench.shortcut_key_selected = None;
+        if self.workbench.shortcut_selected.is_empty() {
+            self.workbench.shortcut_selected = "edit.resize".into();
+        }
+    }
+
+    pub(super) fn keyboard_shortcuts_window(&mut self, ctx: &Context) {
+        let Some((mut configuration, mut profile)) = self.workbench.configuration_draft.take()
+        else {
+            return;
+        };
+        self.record_personal_shortcut(ctx, &mut profile);
+        let lang = self.language;
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+        let groups = [
+            "All configurable commands",
+            "Editing",
+            "Tools",
+            "Views",
+            "Project commands",
+            "Workspace",
+            "Coordinate input",
+        ];
+        egui::Window::new(lang.translate("Keyboard Shortcuts…"))
+            .id(Id::new("keyboard_shortcuts_page"))
+            .open(&mut open)
+            .default_width(820.)
+            .default_height(620.)
+            .resizable(true)
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(lang.translate("Work mode"));
+                    egui::ComboBox::from_id_salt("shortcut_profile")
+                        .selected_text(if profile.builtin_name {
+                            lang.translate(&profile.name)
+                        } else {
+                            &profile.name
+                        })
+                        .show_ui(ui, |ui| {
+                            for other in configuration.profiles() {
+                                let label = if other.builtin_name {
+                                    lang.translate(&other.name)
+                                } else {
+                                    &other.name
+                                };
+                                if ui.selectable_label(profile.id == other.id, label).clicked() {
+                                    configuration.apply_profile_draft(&profile);
+                                    profile = other;
+                                    self.workbench.shortcut_candidate = None;
+                                    self.workbench.shortcut_recording = None;
+                                    self.workbench.shortcut_key_selected = None;
+                                    self.workbench.configuration_error.clear();
+                                    ui.close();
+                                }
+                            }
+                        });
+                    ui.label(format!(
+                        "{}: {}",
+                        lang.translate("Configurable commands"),
+                        WorkbenchCommand::ALL.len()
+                    ));
+                });
+                ui.label(lang.translate(
+                    "Only listed commands can be reassigned. Other menu and system shortcuts remain unchanged.",
+                ));
+                ui.separator();
+                ui.columns(2, |columns| {
+                    let ui = &mut columns[0];
+                    egui::ComboBox::from_id_salt("shortcut_command_group")
+                        .selected_text(lang.translate(groups[self.workbench.shortcut_category.min(groups.len() - 1)]))
+                        .show_ui(ui, |ui| {
+                            for (i, group) in groups.iter().enumerate() {
+                                ui.selectable_value(&mut self.workbench.shortcut_category, i, lang.translate(group));
+                            }
+                        });
+                    let response = ui.add(
+                        TextEdit::singleline(&mut self.workbench.shortcut_filter)
+                            .id_salt("shortcut_page_filter")
+                            .hint_text(lang.translate("Command name or ID")),
+                    );
+                    #[cfg(test)]
+                    { self.workbench.shortcut_filter_rect = Some(response.rect); }
+                    response.on_hover_text(lang.translate("Filter shortcut commands"));
+                    let filter = self.workbench.shortcut_filter.trim().to_lowercase();
+                    let ids = WorkbenchCommand::ALL.iter().map(|c| c.id().to_owned())
+                        .chain(profile.shortcuts.iter().filter(|b| CommandRegistry::resolve(&b.command_id).is_none()).map(|b| b.command_id.clone()))
+                        .filter(|id| {
+                            let category = match id.split('.').next().unwrap_or("") {
+                                "edit" | "model" => 1,
+                                "tool" => 2,
+                                "view" => 3,
+                                "project" | "analysis" | "query" | "file" => 4,
+                                "workspace" => 5,
+                                "input" => 6,
+                                _ => 0,
+                            };
+                            (self.workbench.shortcut_category == 0 || category == self.workbench.shortcut_category)
+                                && (filter.is_empty() || id.to_lowercase().contains(&filter)
+                                    || CommandRegistry::resolve(id).is_some_and(|c| lang.translate(c.label()).to_lowercase().contains(&filter)))
+                        }).collect::<Vec<_>>();
+                    if !ids.contains(&self.workbench.shortcut_selected) {
+                        self.workbench.shortcut_selected = ids.first().cloned().unwrap_or_default();
+                        self.workbench.shortcut_candidate = None;
+                        self.workbench.shortcut_recording = None;
+                        self.workbench.shortcut_key_selected = None;
+                    }
+                    egui::ScrollArea::vertical().id_salt("shortcut_page_commands")
+                        .max_height(350.).show(ui, |ui| {
+                            for id in &ids {
+                                let label = CommandRegistry::resolve(id).map(|c| lang.translate(c.label())).unwrap_or(id);
+                                let hint = shortcuts::hint(&profile.shortcuts, id);
+                                let response = ui.selectable_label(self.workbench.shortcut_selected == *id, label)
+                                    .on_hover_text(format!("{id}\n{hint}"));
+                                #[cfg(test)]
+                                self.workbench.panel_rects.insert(format!("shortcut.command.{id}"), response.rect);
+                                if response.clicked() {
+                                    self.workbench.shortcut_selected = id.clone();
+                                    self.workbench.shortcut_candidate = None;
+                                    self.workbench.shortcut_recording = None;
+                                    self.workbench.shortcut_key_selected = None;
+                                    self.workbench.configuration_error.clear();
+                                }
+                            }
+                            if ids.is_empty() { ui.label(lang.translate("No matching commands")); }
+                        });
+                    let ui = &mut columns[1];
+                    let id = self.workbench.shortcut_selected.clone();
+                    if id.is_empty() { return; }
+                    let command = CommandRegistry::resolve(&id);
+                    let label = command.map(|c| lang.translate(c.label())).unwrap_or(&id);
+                    ui.heading(label);
+                    ui.label(&id);
+                    ui.label(lang.translate(if command.is_some_and(WorkbenchCommand::is_coordinate_input) {
+                        "Context: active coordinate input"
+                    } else { "Context: canvas commands" }));
+                    if command.is_none() { ui.label(lang.translate("Command provider is unavailable; saved ID retained")); }
+                    ui.separator();
+                    ui.label(lang.translate("Assigned shortcuts"));
+                    let keys = shortcuts::keys(&profile.shortcuts, &id);
+                    for (index, chord) in keys.iter().enumerate() {
+                        if ui.selectable_label(self.workbench.shortcut_key_selected == Some(index), chord.hint()).clicked() {
+                            self.workbench.shortcut_key_selected = Some(index);
+                        }
+                    }
+                    if keys.is_empty() { ui.label(lang.translate("Unassigned")); }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add_enabled(self.workbench.shortcut_key_selected.is_some_and(|i| i < keys.len()), Button::new(lang.translate("Detach selected"))).clicked() {
+                            let mut next = keys.clone();
+                            next.remove(self.workbench.shortcut_key_selected.unwrap());
+                            self.workbench.configuration_error = shortcuts::assign(&mut profile.shortcuts, &id, Some(next)).err().unwrap_or_default();
+                            self.workbench.shortcut_key_selected = None;
+                        }
+                        if ui.button(lang.translate("Default shortcut")).clicked() {
+                            self.workbench.configuration_error = shortcuts::assign(&mut profile.shortcuts, &id, None).err().unwrap_or_default();
+                            self.workbench.shortcut_key_selected = None;
+                            self.workbench.shortcut_candidate = None;
+                        }
+                    });
+                    ui.separator();
+                    ui.label(lang.translate("New shortcut"));
+                    ui.label(lang.translate("Supported keys: A–Z, 0–9 and F1–F12 with modifiers."));
+                    if let Some((chord, _)) = &self.workbench.shortcut_candidate {
+                        ui.monospace(chord.hint());
+                    }
+                    if self.workbench.shortcut_recording.is_some() {
+                        ui.label(lang.translate("Press shortcut"));
+                        if ui.button(lang.translate("Cancel recording")).clicked() { self.workbench.shortcut_recording = None; }
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            for (key, append) in [("Record shortcut", false), ("Add shortcut", true)] {
+                                let response = ui.button(format!("{} · {}", lang.translate(key), label));
+                                if response.clicked() {
+                                    response.request_focus();
+                                    self.workbench.shortcut_recording = Some((id.clone(), append));
+                                    self.workbench.shortcut_candidate = None;
+                                    self.workbench.configuration_error.clear();
+                                }
+                            }
+                        });
+                    }
+                    if let Some((chord, append)) = self.workbench.shortcut_candidate.clone() {
+                        let mut next = if append { keys } else { vec![] };
+                        next.push(chord);
+                        let mut draft = profile.shortcuts.clone();
+                        let valid = shortcuts::assign(&mut draft, &id, Some(next));
+                        ui.label(lang.translate("Currently assigned to"));
+                        match &valid {
+                            Ok(()) => { ui.label(lang.translate("Available")); }
+                            Err(error) => { ui.colored_label(Color32::from_rgb(224,125,105), self.localized_shortcut_error(error)); }
+                        }
+                        if ui.add_enabled(valid.is_ok(), Button::new(lang.translate("Assign"))).clicked() {
+                            profile.shortcuts = draft;
+                            self.workbench.shortcut_candidate = None;
+                            self.workbench.configuration_error.clear();
+                        }
+                    }
+                });
+                ui.separator();
+                if !self.workbench.configuration_error.is_empty() {
+                    ui.colored_label(Color32::from_rgb(224,125,105), self.localized_shortcut_error(&self.workbench.configuration_error));
+                }
+                ui.label(lang.translate("Personal settings are separate from the model and model Undo."));
+                ui.horizontal(|ui| {
+                    if ui.button(lang.translate("OK")).clicked() { save = true; }
+                    if ui.button(lang.translate("Cancel")).clicked() { cancel = true; }
+                });
+            });
+        self.workbench.configuration_draft = Some((configuration, profile));
+        if save {
+            match self.save_environment_draft() {
+                Ok(()) => {
+                    cancel = true;
+                }
+                Err(error) => self.workbench.configuration_error = error,
+            }
+        }
+        if cancel || !open {
+            self.workbench.configuration_open = false;
+            self.workbench.configuration_draft = None;
+            self.workbench.shortcut_page = false;
+            self.workbench.shortcut_candidate = None;
+            self.workbench.shortcut_recording = None;
+        }
     }
 }

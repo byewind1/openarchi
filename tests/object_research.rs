@@ -258,6 +258,8 @@ fn related_discussions_share_explicit_source_result_filter_and_keep_unfiltered_p
             Material::Plaster,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: vec![

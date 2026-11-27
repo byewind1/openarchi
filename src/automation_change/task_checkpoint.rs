@@ -4,6 +4,7 @@ use super::*;
 
 const INTENT_KIND: &str = "trusted_design_task_proposal_v1";
 const FIGURE_INTENT_KIND: &str = "trusted_native_figure_proposal_v1";
+const PUBLICATION_INTENT_KIND: &str = "trusted_native_publication_proposal_v1";
 // Linked figures and bound report metadata only. This must never admit arbitrary
 // drawings, source assets, task state or model geometry through a native shortcut.
 fn only_native_figure_change(before: &Project, after: &Project) -> bool {
@@ -97,11 +98,14 @@ impl ChangeService {
             native_confirmation && task_id.is_empty() && candidate.only_constraint_commands();
         let native_discussion =
             native_confirmation && task_id.is_empty() && candidate.only_object_discussion_command();
+        let native_publication =
+            native_confirmation && task_id.is_empty() && candidate.only_publication_command();
         let native_standalone = native_figure
             || native_mass_space
             || native_conditions
             || native_checks
             || native_discussion
+            || native_publication
             || native_surfaces;
         let switching = before.is_some_and(|t| t.id != task_id);
         let changing_task = !native_standalone && before.is_none_or(|t| t.id != task_id);
@@ -165,7 +169,7 @@ impl ChangeService {
             _ => return error("INVALID_TASK_INTENT"),
         };
         let mut intent_payload = json!({
-            "kind": if native_surfaces {"trusted_native_zone_surfaces_proposal_v1"} else if native_discussion {"trusted_native_object_discussion_proposal_v1"} else if native_conditions {"trusted_native_project_conditions_proposal_v1"} else if native_checks {"trusted_native_quantified_checks_proposal_v1"} else if native_mass_space {"trusted_native_mass_space_proposal_v1"} else if native_figure {FIGURE_INTENT_KIND} else {INTENT_KIND}, "task_id": (!native_standalone).then_some(task_id), "label": label,
+            "kind": if native_publication {PUBLICATION_INTENT_KIND} else if native_surfaces {"trusted_native_zone_surfaces_proposal_v1"} else if native_discussion {"trusted_native_object_discussion_proposal_v1"} else if native_conditions {"trusted_native_project_conditions_proposal_v1"} else if native_checks {"trusted_native_quantified_checks_proposal_v1"} else if native_mass_space {"trusted_native_mass_space_proposal_v1"} else if native_figure {FIGURE_INTENT_KIND} else {INTENT_KIND}, "task_id": (!native_standalone).then_some(task_id), "label": label,
             "origin": if native_confirmation { "native_confirmation" } else { "trusted_shared_host_library" },
             "native_confirmation": native_confirmation, "original_target": target,
             "expected_revision": candidate.base_revision(),
@@ -219,19 +223,26 @@ impl ChangeService {
         if !candidate.matches_baseline(editor) {
             return error("REVISION_CONFLICT");
         }
-        let task_id = match candidate.project().design_process.task() {
-            Some(task) => task.id.clone(),
-            None if candidate.only_zone_surface_commands()
-                || candidate.only_object_discussion_command()
-                || candidate.only_constraint_commands()
-                || candidate.verified_conditions_command()
-                || only_native_figure_change(&editor.project, candidate.project())
-                || (editor.project.design_process.task().is_none()
-                    && candidate.only_mass_space_command()) =>
-            {
-                String::new()
+        // Output metadata belongs to the document even while a design task is
+        // active. Keep it in the shared durable coordinator without inventing
+        // a task or associating the ordinary document edit with the current one.
+        let task_id = if candidate.only_publication_command() {
+            String::new()
+        } else {
+            match candidate.project().design_process.task() {
+                Some(task) => task.id.clone(),
+                None if candidate.only_zone_surface_commands()
+                    || candidate.only_object_discussion_command()
+                    || candidate.only_constraint_commands()
+                    || candidate.verified_conditions_command()
+                    || only_native_figure_change(&editor.project, candidate.project())
+                    || (editor.project.design_process.task().is_none()
+                        && candidate.only_mass_space_command()) =>
+                {
+                    String::new()
+                }
+                None => return error("DESIGN_TASK_MISMATCH"),
             }
-            None => return error("DESIGN_TASK_MISMATCH"),
         };
         // Never re-admit a request with an existing durable outcome. Inspect
         // its original identity, even if the caller still holds the preview.

@@ -71,6 +71,21 @@ impl ChangeService {
         });
     }
     pub fn write_authorization(&self, editor: &Editor) -> Result<(), Value> {
+        self.write_authorization_inner(editor, false)
+    }
+    /// Only the host-verified continuation of a remote Object settings draft.
+    /// It does not waive grants, native takeover, model input or task scope.
+    pub(crate) fn object_tool_continuation_authorization(
+        &self,
+        editor: &Editor,
+    ) -> Result<(), Value> {
+        self.write_authorization_inner(editor, true)?;
+        if self.object_task_scope.is_some() {
+            return Err(error("OBJECT_TASK_SCOPE_MISMATCH"));
+        }
+        Ok(())
+    }
+    fn write_authorization_inner(&self, editor: &Editor, owned_modal: bool) -> Result<(), Value> {
         if self.remote_paused {
             return Err(error("REMOTE_WRITES_PAUSED"));
         }
@@ -87,7 +102,7 @@ impl ChangeService {
             return Err(error("WRITE_AUTHORIZATION_SUSPENDED"));
         }
         self.object_scope_authorization(editor)?;
-        if self.remote_interaction_blocked || editor.model_input_active() {
+        if (self.remote_interaction_blocked && !owned_modal) || editor.model_input_active() {
             return Err(error("USER_INTERACTION_ACTIVE"));
         }
         Ok(())
@@ -125,6 +140,33 @@ impl ChangeService {
                 grant.target = self.read.target(editor);
                 grant.revision = editor.revision;
             }
+        }
+    }
+    /// Synchronous, host-validated Object settings confirmation. Follow only
+    /// this already granted transition; never revive a suspension or grant.
+    pub(crate) fn finish_owned_object_settings(
+        &mut self,
+        before: &Target,
+        revision: u64,
+        editor: &Editor,
+        result: &Value,
+    ) {
+        if !self.remote_paused
+            && self.enabled
+            && self.object_task_scope.is_none()
+            && result.get("result").is_some_and(|r| {
+                r["status"] == "completed"
+                    && r["model_changed"] == true
+                    && r["revision_after"].as_u64() == Some(editor.revision)
+            })
+            && editor.revision == revision.saturating_add(1)
+            && &self.read.target(editor) == before
+            && self
+                .write_grant
+                .as_ref()
+                .is_some_and(|g| !g.suspended && &g.target == before && g.revision == revision)
+        {
+            self.advance_owned_write(editor);
         }
     }
     /// File reopen is an owned document transition only when its pre-dispatch grant still matches.

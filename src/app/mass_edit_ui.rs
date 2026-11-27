@@ -9,14 +9,157 @@ pub(super) struct MassParameters {
     popup_at: Pos2,
     popup_rect: Option<Rect>,
     focused: bool,
+    values: [String; 2],
+    edited: bool,
+    valid: bool,
+}
+#[derive(Default)]
+pub(super) struct MassPanelInput {
+    pub(super) outside_confirmation: bool,
+    pub(super) suppress_primary_until_release: bool,
 }
 impl AtelierApp {
+    pub(super) fn mass_parameter_editing(&self) -> bool {
+        self.mass_parameters
+            .as_ref()
+            .is_some_and(|s| s.edited || s.focused)
+    }
+    pub(super) fn cancel_mass_parameters(&mut self, ctx: &Context) {
+        self.mass_parameters = None;
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+    /// Route one outside click to the active mass panel before background UI
+    /// receives either half. Geometry validation/commit remains in each adapter.
+    pub(super) fn mass_panel_raw_input(&mut self, raw: &mut egui::RawInput) {
+        self.mass_panel_input.outside_confirmation = false;
+        let rect = self
+            .mass_surface_confirmation_rect()
+            .or_else(|| self.mass_push_pull_confirmation_rect())
+            .or_else(|| {
+                self.mass_parameters
+                    .as_ref()
+                    .filter(|s| s.edited || s.focused)
+                    .and_then(|s| s.popup_rect)
+            })
+            .or_else(|| self.mass_edge_confirmation_rect());
+        raw.events.retain(|event| {
+            let Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            } = event
+            else {
+                return true;
+            };
+            if *pressed
+                && raw.focused
+                && !modifiers.any()
+                && rect.is_some_and(|r| !r.contains(*pos))
+            {
+                self.mass_panel_input.outside_confirmation = true;
+                self.mass_panel_input.suppress_primary_until_release = true;
+            }
+            if self.mass_panel_input.suppress_primary_until_release {
+                if !pressed {
+                    self.mass_panel_input.suppress_primary_until_release = false;
+                }
+                false
+            } else {
+                true
+            }
+        });
+    }
     pub(super) fn mass_parameter_draft_active(&self) -> bool {
-        self.mass_push_pull_active()
+        self.mass_surface_active()
+            || self.mass_push_pull_active()
             || self
                 .mass_parameters
                 .as_ref()
-                .is_some_and(|s| s.draft != s.source)
+                .is_some_and(|s| s.edited || s.draft != s.source)
+    }
+    pub(super) fn mass_model_point_visible(&self, r: Rect, p: glam::DVec3, id: u64) -> bool {
+        let q = self
+            .camera
+            .matrix(r.aspect_ratio().into())
+            .project_point3(p);
+        let tolerance = (self.camera.span / f64::from(r.height()) * 2.).max(1e-5);
+        let mut any = false;
+        // Adjacent faces meet exactly on the edge; sample a half-pixel band so
+        // floating-point ray misses on that common boundary cannot pick its back face.
+        for delta in [
+            [0., 0.],
+            [1. / f64::from(r.width()), 0.],
+            [-1. / f64::from(r.width()), 0.],
+            [0., 1. / f64::from(r.height())],
+            [0., -1. / f64::from(r.height())],
+        ] {
+            if let Some(hit) = self
+                .host
+                .document
+                .editor
+                .model_surface_hit(
+                    &self.camera,
+                    [q.x + delta[0], q.y + delta[1]],
+                    r.aspect_ratio().into(),
+                    self.model_view_filter(&self.host.document.editor.selection_ids()),
+                )
+                .ok()
+                .flatten()
+            {
+                any = true;
+                if hit.element_id == id && hit.position_m.distance(p) < tolerance {
+                    return true;
+                }
+            }
+        }
+        !any
+    }
+    pub(super) fn mass_edge_anchor(
+        &self,
+        r: Rect,
+        id: u64,
+        edge: crate::concept_mass::MassEdge,
+        pos: Pos2,
+    ) -> Option<glam::DVec3> {
+        let e = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == id)?;
+        let Shape::ConceptMass { spec } = &e.shape else {
+            return None;
+        };
+        crate::concept_mass::deformation::edge_segments(
+            spec,
+            self.host.document.editor.project.elevation(e.story),
+        )
+        .into_iter()
+        .filter(|(candidate, _)| *candidate == edge)
+        .filter_map(|(_, [a, b])| {
+            let pa = self.wall_project_point(r, Point::new(a.x, a.y), a.z)?;
+            let pb = self.wall_project_point(r, Point::new(b.x, b.y), b.z)?;
+            let (distance, _) = crate::reshape::distance_segment(
+                Point::new(pos.x.into(), pos.y.into()),
+                Point::new(pa.x.into(), pa.y.into()),
+                Point::new(pb.x.into(), pb.y.into()),
+            );
+            let direction = (b - a).normalize();
+            let q = a + direction
+                * self
+                    .mass_normal_pointer_distance(r, a, direction, pa, pos)
+                    .clamp(0., a.distance(b));
+            (distance <= 8. && self.mass_model_point_visible(r, q, id)).then_some((distance, q))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p)
     }
     pub(super) fn selected_mass_model_hit(
         &self,
@@ -50,50 +193,53 @@ impl AtelierApp {
             let Shape::ConceptMass { spec } = &element.shape else {
                 continue;
             };
-            let base =
-                self.host.document.editor.project.elevation(element.story) + spec.bottom_offset;
-            for z in [base + spec.height, base] {
-                let mut index = 0;
-                for ring in crate::slab_geometry::rings(element) {
-                    for (i, point) in ring.points.iter().enumerate() {
-                        if filter.contains_anchor(*point, z)
-                            && let Some(at) = self.wall_project_point(r, *point, z)
-                            && pos.distance(at) <= 8.
-                        {
-                            nodes.push((pos.distance(at), element.id, index + i, *point, z));
-                        }
-                        let end = ring.points[(i + 1) % ring.points.len()];
-                        let path = ring
-                            .arcs
-                            .get(i)
-                            .and_then(|a| *a)
-                            .and_then(|arc| geometry::arc_points(*point, end, arc))
-                            .unwrap_or_else(|| vec![*point, end]);
-                        for pair in path.windows(2) {
-                            for [a, b] in filter.reference_segments(pair[0], pair[1], z) {
-                                let (Some(pa), Some(pb)) = (
-                                    self.wall_project_point(r, a, z),
-                                    self.wall_project_point(r, b, z),
-                                ) else {
-                                    continue;
-                                };
-                                let (d, t) = crate::reshape::distance_segment(
-                                    Point::new(pos.x.into(), pos.y.into()),
-                                    Point::new(pa.x.into(), pa.y.into()),
-                                    Point::new(pb.x.into(), pb.y.into()),
-                                );
-                                if d <= 8. {
-                                    let q = Self::screen_to_ground(&self.camera, r, pos, z)
-                                        .unwrap_or(Point::new(
-                                            a.x + (b.x - a.x) * t,
-                                            a.y + (b.y - a.y) * t,
-                                        ));
-                                    edges.push((d, element.id, index + i, q, z));
-                                }
-                            }
-                        }
+            let base = self.host.document.editor.project.elevation(element.story);
+            let controls = crate::concept_mass::deformation::control_points(spec, base);
+            for (index, pair) in controls.iter().enumerate() {
+                for &p in pair {
+                    if self.mass_model_point_visible(r, p, element.id)
+                        && filter.contains_anchor(Point::new(p.x, p.y), p.z)
+                        && let Some(at) = self.wall_project_point(r, Point::new(p.x, p.y), p.z)
+                        && pos.distance(at) <= 8.
+                    {
+                        nodes.push((
+                            pos.distance(at),
+                            element.id,
+                            index,
+                            Point::new(p.x, p.y),
+                            p.z,
+                        ));
                     }
-                    index += ring.points.len();
+                }
+            }
+            for (edge, [a, b]) in crate::concept_mass::deformation::edge_segments(spec, base) {
+                let (Some(pa), Some(pb)) = (
+                    self.wall_project_point(r, Point::new(a.x, a.y), a.z),
+                    self.wall_project_point(r, Point::new(b.x, b.y), b.z),
+                ) else {
+                    continue;
+                };
+                let (d, _) = crate::reshape::distance_segment(
+                    Point::new(pos.x.into(), pos.y.into()),
+                    Point::new(pa.x.into(), pa.y.into()),
+                    Point::new(pb.x.into(), pb.y.into()),
+                );
+                let direction = (b - a).normalize();
+                let q = a + direction
+                    * self
+                        .mass_normal_pointer_distance(r, a, direction, pa, pos)
+                        .clamp(0., a.distance(b));
+                if d <= 8.
+                    && filter.contains_anchor(Point::new(q.x, q.y), q.z)
+                    && self.mass_model_point_visible(r, q, element.id)
+                {
+                    edges.push((
+                        d,
+                        element.id,
+                        crate::concept_mass::deformation::edge_id(spec, edge),
+                        Point::new(q.x, q.y),
+                        q.z,
+                    ));
                 }
             }
         }
@@ -112,9 +258,52 @@ impl AtelierApp {
         dragging: bool,
     ) {
         let (id, node, edge, q, z) = hit;
+        let source = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == id);
+        let mass_edge = source.and_then(|e| {
+            if let Shape::ConceptMass { spec } = &e.shape {
+                edge.and_then(|id| crate::concept_mass::deformation::edge_from_id(spec, id))
+            } else {
+                None
+            }
+        });
+        let deformed = source.is_some_and(
+            |e| matches!(&e.shape,Shape::ConceptMass{spec} if spec.is_locally_edited()),
+        );
+        let upper = source.and_then(|e| {
+            if let Shape::ConceptMass { spec } = &e.shape {
+                node.map(|i| {
+                    let points = crate::concept_mass::deformation::control_points(
+                        spec,
+                        self.host.document.editor.project.elevation(e.story),
+                    );
+                    (points[i][1].z - z).abs() < (points[i][0].z - z).abs()
+                })
+            } else {
+                None
+            }
+        });
+        let edge = mass_edge.map(|e| e.index).or(edge);
         self.start_polyline_pet(id, node, edge, at, q, false);
         if let Some(edit) = &mut self.wall_insert {
             edit.set_model_plane(z, dragging);
+            edit.set_mass_deformed(deformed);
+            if let Some(upper) = upper {
+                edit.set_mass_local_node(upper, q, deformed);
+            }
+            if let Some(edge) = mass_edge {
+                edit.set_mass_edge(edge, q);
+                if dragging || edge.kind == crate::concept_mass::EdgeKind::Vertical {
+                    edit.choose_mass_edge(super::wall_node_ui::WallPetCommand::MassEdgeHorizontal);
+                }
+            }
+            self.host.document.editor.status = edit.command.label().into();
         }
     }
     pub(super) fn paint_mass_model_handles(&self, ui: &Ui, r: Rect) {
@@ -143,6 +332,25 @@ impl AtelierApp {
             let Shape::ConceptMass { spec } = &e.shape else {
                 continue;
             };
+            if spec.is_locally_edited() {
+                for pair in crate::concept_mass::deformation::control_points(
+                    spec,
+                    self.host.document.editor.project.elevation(e.story),
+                ) {
+                    for q in pair {
+                        if filter.contains_anchor(Point::new(q.x, q.y), q.z)
+                            && let Some(at) = self.wall_project_point(r, Point::new(q.x, q.y), q.z)
+                        {
+                            painter.rect_filled(
+                                Rect::from_center_size(at, vec2(5., 5.)),
+                                0.,
+                                ACCENT,
+                            );
+                        }
+                    }
+                }
+                continue;
+            }
             let base = self.host.document.editor.project.elevation(e.story) + spec.bottom_offset;
             for z in [base, base + spec.height] {
                 for ring in crate::slab_geometry::rings(e) {
@@ -176,7 +384,7 @@ impl AtelierApp {
     }
     pub(super) fn mass_parameters_preview(&self) -> Option<Project> {
         let state = self.mass_parameters.as_ref()?;
-        if state.draft == state.source {
+        if !state.valid || state.draft == state.source {
             return None;
         }
         let Shape::ConceptMass { spec } = &state.draft.shape else {
@@ -188,10 +396,10 @@ impl AtelierApp {
         *e = state.draft.clone();
         Some(project)
     }
-    /// Returns the actual overlay rectangle so canvas selection/navigation cannot
-    /// consume its mouse events. Drafts never enter the project before Apply.
+    /// Returns the overlay rectangle; fields remain transient until confirmation.
     pub(super) fn mass_model_parameters(&mut self, ui: &mut Ui, r: Rect) -> Option<Rect> {
-        if self.mass_push_pull_active() {
+        if self.mass_surface_active() || self.mass_push_pull_active() || self.wall_insert.is_some()
+        {
             return None;
         }
         let ids = self.host.document.editor.selection_ids();
@@ -248,7 +456,7 @@ impl AtelierApp {
                 })
             })
         });
-        let editing = retained.is_some_and(|s| s.draft != s.source || s.focused);
+        let editing = retained.is_some_and(|s| s.edited || s.draft != s.source || s.focused);
         if !hovering_face && !reaching_popup && !editing {
             self.mass_parameters = None;
             return None;
@@ -264,14 +472,23 @@ impl AtelierApp {
                 popup_at,
                 popup_rect: None,
                 focused: false,
+                values: match &source.shape {
+                    Shape::ConceptMass { spec } => [
+                        spec.envelope_height().to_string(),
+                        spec.envelope_bottom().to_string(),
+                    ],
+                    _ => unreachable!(),
+                },
+                edited: false,
+                valid: true,
             });
         let language = self.language;
         let locked = self.host.document.editor.locked_element(source.id);
-        let mut apply = false;
-        let mut cancel = false;
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        let outside = std::mem::take(&mut self.mass_panel_input.outside_confirmation);
         let mut controls_focused = false;
         let area = Area::new(Id::new("mass_model_parameters"))
-            .default_size(vec2(240., 176.))
+            .default_size(vec2(240., 150.))
             .order(Order::Foreground)
             .fixed_pos(state.popup_at)
             .constrain_to(r)
@@ -285,7 +502,7 @@ impl AtelierApp {
                     ));
                     ui.add_enabled_ui(!locked, |ui| {
                         let toggle = ui.add_enabled(
-                            state.draft == state.source,
+                            !state.edited && state.draft == state.source,
                             Button::new(language.translate("Push/Pull face")),
                         );
                         ui.ctx().data_mut(|d| {
@@ -294,87 +511,102 @@ impl AtelierApp {
                         if toggle.clicked() {
                             self.mass_push_pull.enabled = !self.mass_push_pull.enabled;
                         }
+                        let cut = ui.button(language.translate("Split face with line"));
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(Id::new("mass_surface_draw"), cut.rect));
+                        if cut.clicked() {
+                            self.start_mass_surface(source.clone(), None);
+                        }
                         Grid::new("mass_model_values")
                             .num_columns(2)
                             .show(ui, |ui| {
-                                if let Shape::ConceptMass { spec } = &mut state.draft.shape {
-                                    for (label, n) in [
-                                        ("Height", &mut spec.height),
-                                        ("Bottom offset", &mut spec.bottom_offset),
-                                    ] {
-                                        let response = Self::number_input(ui, language, label, n);
-                                        controls_focused |= response.has_focus()
-                                            || response.is_pointer_button_down_on();
-                                        ui.ctx().data_mut(|d| {
-                                            d.insert_temp(
-                                                Id::new(("mass_model_value", label)),
-                                                response.rect,
-                                            )
-                                        });
-                                        ui.end_row();
-                                    }
+                                for (label, text) in ["Height", "Bottom offset"]
+                                    .into_iter()
+                                    .zip(&mut state.values)
+                                {
+                                    ui.label(language.translate(label));
+                                    let response = ui
+                                        .horizontal(|ui| {
+                                            let response = ui.add(
+                                                TextEdit::singleline(text)
+                                                    .id(Id::new(("mass_model_numeric", label)))
+                                                    .desired_width(100.),
+                                            );
+                                            response.widget_info(|| {
+                                                WidgetInfo::labeled(
+                                                    WidgetType::TextEdit,
+                                                    true,
+                                                    language.translate(label),
+                                                )
+                                            });
+                                            ui.label("m");
+                                            response
+                                        })
+                                        .inner;
+                                    state.edited |= response.changed();
+                                    controls_focused |= response.has_focus()
+                                        || response.is_pointer_button_down_on();
+                                    ui.ctx().data_mut(|d| {
+                                        d.insert_temp(
+                                            Id::new(("mass_model_value", label)),
+                                            response.rect,
+                                        )
+                                    });
+                                    ui.end_row();
                                 }
                             });
-
-                        let valid = if let Shape::ConceptMass { spec } = &state.draft.shape {
-                            match spec.validate() {
-                                Ok(()) => true,
-                                Err(error) => {
-                                    ui.colored_label(
-                                        ui.visuals().error_fg_color,
-                                        language.translate(&error),
-                                    );
-                                    false
-                                }
-                            }
-                        } else {
-                            false
-                        };
-                        ui.horizontal(|ui| {
-                            let changed = state.draft != state.source;
-                            let a = ui.add_enabled(
-                                changed && valid,
-                                Button::new(language.translate("Apply changes")),
+                        let parsed: Option<Vec<f64>> = state
+                            .values
+                            .iter()
+                            .map(|text| text.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+                            .collect();
+                        let result = parsed
+                            .ok_or_else(|| "Invalid edit parameters".to_owned())
+                            .and_then(|values| {
+                                let Shape::ConceptMass { spec } = &mut state.draft.shape else {
+                                    unreachable!()
+                                };
+                                spec.set_envelope(values[0], values[1])
+                            });
+                        state.valid = result.is_ok();
+                        if let Err(error) = result {
+                            ui.colored_label(
+                                ui.visuals().error_fg_color,
+                                language.translate(&error),
                             );
-                            let c = ui.button(language.translate("Cancel"));
-                            ui.ctx().data_mut(|d| {
-                                d.insert_temp(Id::new("mass_model_apply"), a.rect);
-                                d.insert_temp(Id::new("mass_model_cancel"), c.rect);
-                            });
-                            apply = a.clicked();
-                            cancel = c.clicked();
-                            if changed
-                                && valid
-                                && controls_focused
-                                && ui.input(|i| i.key_pressed(Key::Enter))
-                            {
-                                apply = true;
-                            }
-                        });
+                        }
+                        ui.label(
+                            language.translate("Enter or click outside to confirm · Esc cancels"),
+                        );
                     });
                     if locked {
                         ui.label(language.translate("Selection contains locked elements"));
                     }
                 });
             });
-        if controls_focused && ui.input(|i| i.key_pressed(Key::Escape)) {
-            cancel = true;
-        }
-        if cancel {
-            state.draft = source.clone();
-        }
-        if apply {
-            match self
-                .host
-                .document
-                .editor
-                .apply(crate::command::ModelCommand::UpdateElement {
-                    element: state.draft.clone(),
-                }) {
+        if (outside || (enter && (state.edited || state.focused || controls_focused)))
+            && state.valid
+            && !locked
+        {
+            let result = if state.draft == state.source {
+                Ok(())
+            } else {
+                self.host
+                    .document
+                    .editor
+                    .apply(crate::command::ModelCommand::UpdateElement {
+                        element: state.draft.clone(),
+                    })
+                    .map(|_| ())
+            };
+            match result {
                 Ok(_) => {
-                    self.host.document.editor.status =
-                        "Properties updated · Both views synchronized".into();
-                    self.draft_id = None;
+                    if state.draft != state.source {
+                        self.host.document.editor.status =
+                            "Properties updated · Both views synchronized".into();
+                        self.draft_id = None;
+                    }
+                    self.cancel_mass_parameters(ui.ctx());
                     return Some(area.response.rect);
                 }
                 Err(error) => self.host.document.editor.status = error,

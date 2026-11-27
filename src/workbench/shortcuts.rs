@@ -34,6 +34,9 @@ pub const EDIT_SHORTCUTS: &[EditShortcut] = &[
     binding!("Find & Select…", F, 1, "⌘F"),
     binding!("Group", G, 1, "⌘G"),
     binding!("Ungroup", G, 3, "⌥⌘G"),
+    // The installed AC29 profile uses Option; its official help also documents
+    // Shift. Keep the observed profile binding and accept the documented alias.
+    binding!("Ungroup", G, 5, "⇧⌘G"),
     binding!("Suspend Groups", G, 2, "⌥G"),
     binding!("Drag", D, 1, "⌘D"),
     binding!("Rotate", E, 1, "⌘E"),
@@ -149,6 +152,7 @@ pub fn default_keys(id: &str) -> Vec<Chord> {
     }
     let values: &[(&str, bool, bool, bool)] = match id {
         "tool.select" => &[("V", false, false, false)],
+        "tool.measure" => &[("M", false, false, false), ("M", false, false, true)],
         "tool.wall" => &[("W", false, false, false)],
         "view.plan" => &[("F2", false, false, false), ("1", false, false, false)],
         "view.model" => &[("F3", false, false, false), ("3", false, false, false)],
@@ -240,7 +244,7 @@ fn reserved(id: &str, chord: &Chord) -> Option<&'static str> {
         && !coordinate_input
         && matches!(
             chord.key.as_str(),
-            "M" | "L" | "P" | "S" | "F" | "Q" | "D" | "2" | "F5"
+            "L" | "P" | "S" | "F" | "Q" | "D" | "2" | "F5"
         )
     {
         return Some("Existing canvas command");

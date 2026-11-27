@@ -227,6 +227,19 @@
     ]
   },
   {
+    "name": "arrayref",
+    "version": "0.3.9",
+    "license": "BSD-2-Clause",
+    "authors": [
+      "David Roundy <roundyd@physics.oregonstate.edu>"
+    ],
+    "repository": "https://github.com/droundy/arrayref",
+    "source": "https://crates.io/api/v1/crates/arrayref/0.3.9/download",
+    "texts": [
+      "arrayref-0.3.9/LICENSE"
+    ]
+  },
+  {
     "name": "arrayvec",
     "version": "0.7.8",
     "license": "MIT OR Apache-2.0",
@@ -536,6 +549,20 @@
     "texts": [
       "autocfg-1.5.1/LICENSE-APACHE",
       "autocfg-1.5.1/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "base64",
+    "version": "0.22.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Marshall Pierce <marshall@mpierce.org>"
+    ],
+    "repository": "https://github.com/marshallpierce/rust-base64",
+    "source": "https://crates.io/api/v1/crates/base64/0.22.1/download",
+    "texts": [
+      "base64-0.22.1/LICENSE-APACHE",
+      "base64-0.22.1/LICENSE-MIT"
     ]
   },
   {
@@ -851,6 +878,19 @@
     ]
   },
   {
+    "name": "clipper2-rust",
+    "version": "1.3.0",
+    "license": "BSL-1.0",
+    "authors": [
+      "Lars Brubaker <larsbrubaker@matterhackers.com>"
+    ],
+    "repository": "https://github.com/larsbrubaker/clipper2-rust",
+    "source": "https://crates.io/api/v1/crates/clipper2-rust/1.3.0/download",
+    "texts": [
+      "clipper2-rust-1.3.0/LICENSE"
+    ]
+  },
+  {
     "name": "codepage",
     "version": "0.1.3",
     "license": "Apache-2.0 OR MIT",
@@ -986,6 +1026,19 @@
     "texts": [
       "core_detect-1.0.0/LICENSE-APACHE",
       "core_detect-1.0.0/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "core_maths",
+    "version": "0.1.1",
+    "license": "MIT",
+    "authors": [
+      "Robert Bastian <me@robertbastian.dev"
+    ],
+    "repository": "https://github.com/robertbastian/core_maths",
+    "source": "https://crates.io/api/v1/crates/core_maths/0.1.1/download",
+    "texts": [
+      "core_maths-0.1.1/LICENSE"
     ]
   },
   {
@@ -1125,6 +1178,62 @@
       "cursor-icon-1.2.0/LICENSE-APACHE",
       "cursor-icon-1.2.0/LICENSE-MIT",
       "cursor-icon-1.2.0/LICENSE-ZLIB"
+    ]
+  },
+  {
+    "name": "dashu-base",
+    "version": "0.5.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Jacob Zhong <cmpute@gmail.com>"
+    ],
+    "repository": "https://github.com/cmpute/dashu",
+    "source": "https://crates.io/api/v1/crates/dashu-base/0.5.1/download",
+    "texts": [
+      "dashu-base-0.5.1/LICENSE-APACHE"
+    ],
+    "distribution_license": "Apache-2.0"
+  },
+  {
+    "name": "dashu-int",
+    "version": "0.5.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Jacob Zhong <cmpute@gmail.com>",
+      "Tomek Czajka <tczajka@gmail.com>"
+    ],
+    "repository": "https://github.com/cmpute/dashu",
+    "source": "https://crates.io/api/v1/crates/dashu-int/0.5.1/download",
+    "texts": [
+      "dashu-int-0.5.1/NOTICE.md"
+    ]
+  },
+  {
+    "name": "dashu-ratio",
+    "version": "0.5.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Jacob Zhong <cmpute@gmail.com>"
+    ],
+    "repository": "https://github.com/cmpute/dashu",
+    "source": "https://crates.io/api/v1/crates/dashu-ratio/0.5.1/download",
+    "texts": [
+      "dashu-ratio-0.5.1/LICENSE-APACHE"
+    ],
+    "distribution_license": "Apache-2.0"
+  },
+  {
+    "name": "data-url",
+    "version": "0.3.2",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Simon Sapin <simon.sapin@exyr.org>"
+    ],
+    "repository": "https://github.com/servo/rust-url",
+    "source": "https://crates.io/api/v1/crates/data-url/0.3.2/download",
+    "texts": [
+      "data-url-0.3.2/LICENSE-APACHE",
+      "data-url-0.3.2/LICENSE-MIT"
     ]
   },
   {
@@ -1711,6 +1820,19 @@
     ]
   },
   {
+    "name": "float-cmp",
+    "version": "0.9.0",
+    "license": "MIT",
+    "authors": [
+      "Mike Dilger <mike@mikedilger.com>"
+    ],
+    "repository": "https://github.com/mikedilger/float-cmp",
+    "source": "https://crates.io/api/v1/crates/float-cmp/0.9.0/download",
+    "texts": [
+      "float-cmp-0.9.0/LICENSE"
+    ]
+  },
+  {
     "name": "float_next_after",
     "version": "2.0.0",
     "license": "MIT",
@@ -1738,6 +1860,18 @@
   },
   {
     "name": "font-types",
+    "version": "0.11.3",
+    "license": "MIT OR Apache-2.0",
+    "authors": [],
+    "repository": "https://github.com/googlefonts/fontations",
+    "source": "https://crates.io/api/v1/crates/font-types/0.11.3/download",
+    "texts": [
+      "font-types-0.11.3/LICENSE-APACHE",
+      "font-types-0.11.3/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "font-types",
     "version": "0.12.6",
     "license": "MIT OR Apache-2.0",
     "authors": [],
@@ -1746,6 +1880,31 @@
     "texts": [
       "font-types-0.12.6/LICENSE-APACHE",
       "font-types-0.12.6/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "fontconfig-parser",
+    "version": "0.5.8",
+    "license": "MIT",
+    "authors": [],
+    "repository": "https://github.com/Riey/fontconfig-parser",
+    "source": "https://crates.io/api/v1/crates/fontconfig-parser/0.5.8/download",
+    "texts": [
+      "fontconfig-parser-0.5.8/LICENSE"
+    ]
+  },
+  {
+    "name": "fontdb",
+    "version": "0.23.0",
+    "license": "MIT",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/fontdb",
+    "source": "https://crates.io/api/v1/crates/fontdb/0.23.0/download",
+    "texts": [
+      "fontdb-0.23.0/LICENSE",
+      "fontdb-0.23.0/tests/fonts/LICENSE.txt"
     ]
   },
   {
@@ -2400,6 +2559,19 @@
     ]
   },
   {
+    "name": "imagesize",
+    "version": "0.13.0",
+    "license": "MIT",
+    "authors": [
+      "Maid Dog <maiddogsrl@gmail.com>"
+    ],
+    "repository": "https://github.com/Roughsketch/imagesize",
+    "source": "https://crates.io/api/v1/crates/imagesize/0.13.0/download",
+    "texts": [
+      "imagesize-0.13.0/LICENSE"
+    ]
+  },
+  {
     "name": "indexmap",
     "version": "2.14.2",
     "license": "Apache-2.0 OR MIT",
@@ -2570,6 +2742,20 @@
   },
   {
     "name": "kurbo",
+    "version": "0.11.3",
+    "license": "Apache-2.0 OR MIT",
+    "authors": [
+      "Raph Levien <raph.levien@gmail.com>"
+    ],
+    "repository": "https://github.com/linebender/kurbo",
+    "source": "https://crates.io/api/v1/crates/kurbo/0.11.3/download",
+    "texts": [
+      "kurbo-0.11.3/LICENSE-APACHE",
+      "kurbo-0.11.3/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "kurbo",
     "version": "0.13.1",
     "license": "Apache-2.0 OR MIT",
     "authors": [],
@@ -2648,21 +2834,6 @@
   },
   {
     "name": "linux-raw-sys",
-    "version": "0.4.15",
-    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-    "authors": [
-      "Dan Gohman <dev@sunfishcode.online>"
-    ],
-    "repository": "https://github.com/sunfishcode/linux-raw-sys",
-    "source": "https://crates.io/api/v1/crates/linux-raw-sys/0.4.15/download",
-    "texts": [
-      "linux-raw-sys-0.4.15/LICENSE-APACHE",
-      "linux-raw-sys-0.4.15/LICENSE-Apache-2.0_WITH_LLVM-exception",
-      "linux-raw-sys-0.4.15/LICENSE-MIT"
-    ]
-  },
-  {
-    "name": "linux-raw-sys",
     "version": "0.12.1",
     "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
     "authors": [
@@ -2674,6 +2845,21 @@
       "linux-raw-sys-0.12.1/LICENSE-APACHE",
       "linux-raw-sys-0.12.1/LICENSE-Apache-2.0_WITH_LLVM-exception",
       "linux-raw-sys-0.12.1/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "linux-raw-sys",
+    "version": "0.4.15",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+    "authors": [
+      "Dan Gohman <dev@sunfishcode.online>"
+    ],
+    "repository": "https://github.com/sunfishcode/linux-raw-sys",
+    "source": "https://crates.io/api/v1/crates/linux-raw-sys/0.4.15/download",
+    "texts": [
+      "linux-raw-sys-0.4.15/LICENSE-APACHE",
+      "linux-raw-sys-0.4.15/LICENSE-Apache-2.0_WITH_LLVM-exception",
+      "linux-raw-sys-0.4.15/LICENSE-MIT"
     ]
   },
   {
@@ -2729,6 +2915,19 @@
     "texts": [
       "log-0.4.34/LICENSE-APACHE",
       "log-0.4.34/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "manifold-rust",
+    "version": "0.19.6",
+    "license": "Apache-2.0",
+    "authors": [
+      "Lars Brubaker <larsbrubaker@matterhackers.com>"
+    ],
+    "repository": "https://github.com/larsbrubaker/manifold-rust",
+    "source": "https://crates.io/api/v1/crates/manifold-rust/0.19.6/download",
+    "texts": [
+      "manifold-rust-0.19.6/LICENSE"
     ]
   },
   {
@@ -2950,6 +3149,17 @@
     "texts": [
       "nohash-hasher-0.2.0/LICENSE-APACHE",
       "nohash-hasher-0.2.0/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "num-modular",
+    "version": "0.6.5",
+    "license": "Apache-2.0",
+    "authors": [],
+    "repository": "https://github.com/cmpute/num-modular",
+    "source": "https://crates.io/api/v1/crates/num-modular/0.6.5/download",
+    "texts": [
+      "num-modular-0.6.5/LICENSE"
     ]
   },
   {
@@ -3465,6 +3675,20 @@
     ]
   },
   {
+    "name": "pdf-writer",
+    "version": "0.12.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Laurenz <laurmaedje@gmail.com>"
+    ],
+    "repository": "https://github.com/typst/pdf-writer",
+    "source": "https://crates.io/api/v1/crates/pdf-writer/0.12.1/download",
+    "texts": [
+      "pdf-writer-0.12.1/LICENSE-APACHE",
+      "pdf-writer-0.12.1/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "peniko",
     "version": "0.6.1",
     "license": "Apache-2.0 OR MIT",
@@ -3608,6 +3832,19 @@
     ]
   },
   {
+    "name": "pico-args",
+    "version": "0.5.0",
+    "license": "MIT",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/pico-args",
+    "source": "https://crates.io/api/v1/crates/pico-args/0.5.0/download",
+    "texts": [
+      "pico-args-0.5.0/LICENSE"
+    ]
+  },
+  {
     "name": "pin-project",
     "version": "1.1.13",
     "license": "Apache-2.0 OR MIT",
@@ -3684,6 +3921,20 @@
     "texts": [
       "plain-0.2.3/LICENSE-APACHE",
       "plain-0.2.3/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "png",
+    "version": "0.17.16",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The image-rs Developers"
+    ],
+    "repository": "https://github.com/image-rs/image-png",
+    "source": "https://crates.io/api/v1/crates/png/0.17.16/download",
+    "texts": [
+      "png-0.17.16/LICENSE-APACHE",
+      "png-0.17.16/LICENSE-MIT"
     ]
   },
   {
@@ -3968,21 +4219,6 @@
   },
   {
     "name": "rand",
-    "version": "0.9.5",
-    "license": "MIT OR Apache-2.0",
-    "authors": [
-      "The Rand Project Developers",
-      "The Rust Project Developers"
-    ],
-    "repository": "https://github.com/rust-random/rand",
-    "source": "https://crates.io/api/v1/crates/rand/0.9.5/download",
-    "texts": [
-      "rand-0.9.5/LICENSE-APACHE",
-      "rand-0.9.5/LICENSE-MIT"
-    ]
-  },
-  {
-    "name": "rand",
     "version": "0.10.3",
     "license": "MIT OR Apache-2.0",
     "authors": [
@@ -3994,6 +4230,21 @@
     "texts": [
       "rand-0.10.3/LICENSE-APACHE",
       "rand-0.10.3/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "rand",
+    "version": "0.9.5",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The Rand Project Developers",
+      "The Rust Project Developers"
+    ],
+    "repository": "https://github.com/rust-random/rand",
+    "source": "https://crates.io/api/v1/crates/rand/0.9.5/download",
+    "texts": [
+      "rand-0.9.5/LICENSE-APACHE",
+      "rand-0.9.5/LICENSE-MIT"
     ]
   },
   {
@@ -4014,6 +4265,20 @@
   },
   {
     "name": "rand_core",
+    "version": "0.10.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The Rand Project Developers"
+    ],
+    "repository": "https://github.com/rust-random/rand_core",
+    "source": "https://crates.io/api/v1/crates/rand_core/0.10.1/download",
+    "texts": [
+      "rand_core-0.10.1/LICENSE-APACHE",
+      "rand_core-0.10.1/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "rand_core",
     "version": "0.9.5",
     "license": "MIT OR Apache-2.0",
     "authors": [
@@ -4025,20 +4290,6 @@
     "texts": [
       "rand_core-0.9.5/LICENSE-APACHE",
       "rand_core-0.9.5/LICENSE-MIT"
-    ]
-  },
-  {
-    "name": "rand_core",
-    "version": "0.10.1",
-    "license": "MIT OR Apache-2.0",
-    "authors": [
-      "The Rand Project Developers"
-    ],
-    "repository": "https://github.com/rust-random/rand_core",
-    "source": "https://crates.io/api/v1/crates/rand_core/0.10.1/download",
-    "texts": [
-      "rand_core-0.10.1/LICENSE-APACHE",
-      "rand_core-0.10.1/LICENSE-MIT"
     ]
   },
   {
@@ -4094,6 +4345,18 @@
     "texts": [
       "raw-window-metal-1.1.0/LICENSE-APACHE",
       "raw-window-metal-1.1.0/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "read-fonts",
+    "version": "0.39.2",
+    "license": "MIT OR Apache-2.0",
+    "authors": [],
+    "repository": "https://github.com/googlefonts/fontations",
+    "source": "https://crates.io/api/v1/crates/read-fonts/0.39.2/download",
+    "texts": [
+      "read-fonts-0.39.2/LICENSE-APACHE",
+      "read-fonts-0.39.2/LICENSE-MIT"
     ]
   },
   {
@@ -4190,6 +4453,18 @@
     ]
   },
   {
+    "name": "resvg",
+    "version": "0.45.1",
+    "license": "Apache-2.0 OR MIT",
+    "authors": [],
+    "repository": "https://github.com/linebender/resvg",
+    "source": "https://crates.io/api/v1/crates/resvg/0.45.1/download",
+    "texts": [
+      "resvg-0.45.1/LICENSE-APACHE",
+      "resvg-0.45.1/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "rfd",
     "version": "0.15.4",
     "license": "MIT",
@@ -4200,6 +4475,20 @@
     "source": "https://crates.io/api/v1/crates/rfd/0.15.4/download",
     "texts": [
       "rfd-0.15.4/LICENSE"
+    ]
+  },
+  {
+    "name": "rgb",
+    "version": "0.8.53",
+    "license": "MIT",
+    "authors": [
+      "Kornel Lesi\u0144ski <kornel@geekhood.net>",
+      "James Forster <james.forsterer@gmail.com>"
+    ],
+    "repository": "https://github.com/kornelski/rust-rgb",
+    "source": "https://crates.io/api/v1/crates/rgb/0.8.53/download",
+    "texts": [
+      "rgb-0.8.53/LICENSE"
     ]
   },
   {
@@ -4215,6 +4504,20 @@
     "texts": [
       "robust-1.2.0/LICENSE-APACHE",
       "robust-1.2.0/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "roxmltree",
+    "version": "0.20.0",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/roxmltree",
+    "source": "https://crates.io/api/v1/crates/roxmltree/0.20.0/download",
+    "texts": [
+      "roxmltree-0.20.0/LICENSE-APACHE",
+      "roxmltree-0.20.0/LICENSE-MIT"
     ]
   },
   {
@@ -4330,6 +4633,23 @@
     "texts": [
       "rustversion-1.0.23/LICENSE-APACHE",
       "rustversion-1.0.23/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "rustybuzz",
+    "version": "0.20.1",
+    "license": "MIT",
+    "authors": [
+      "Caleb Maclennan <caleb@alerque.com>",
+      "Laurenz Stampfl <laurenz.stampfl@gmail.com>",
+      "Yevhenii Reizner <razrfalcon@gmail.com>",
+      "\u062e\u0627\u0644\u062f \u062d\u0633\u0646\u064a (Khaled Hosny) <khaled@aliftype.com>"
+    ],
+    "repository": "https://github.com/harfbuzz/rustybuzz",
+    "source": "https://crates.io/api/v1/crates/rustybuzz/0.20.1/download",
+    "texts": [
+      "rustybuzz-0.20.1/LICENSE",
+      "rustybuzz-0.20.1/scripts/ms-use/COPYING"
     ]
   },
   {
@@ -4674,6 +4994,18 @@
     ]
   },
   {
+    "name": "simplecss",
+    "version": "0.2.2",
+    "license": "Apache-2.0 OR MIT",
+    "authors": [],
+    "repository": "https://github.com/linebender/simplecss",
+    "source": "https://crates.io/api/v1/crates/simplecss/0.2.2/download",
+    "texts": [
+      "simplecss-0.2.2/LICENSE-APACHE",
+      "simplecss-0.2.2/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "siphasher",
     "version": "1.0.4",
     "license": "MIT OR Apache-2.0",
@@ -4686,6 +5018,18 @@
       "siphasher-1.0.4/COPYING",
       "siphasher-1.0.4/LICENSE-APACHE",
       "siphasher-1.0.4/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "skrifa",
+    "version": "0.42.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [],
+    "repository": "https://github.com/googlefonts/fontations",
+    "source": "https://crates.io/api/v1/crates/skrifa/0.42.1/download",
+    "texts": [
+      "skrifa-0.42.1/LICENSE-APACHE",
+      "skrifa-0.42.1/LICENSE-MIT"
     ]
   },
   {
@@ -4841,6 +5185,19 @@
     ]
   },
   {
+    "name": "strict-num",
+    "version": "0.1.1",
+    "license": "MIT",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/strict-num",
+    "source": "https://crates.io/api/v1/crates/strict-num/0.1.1/download",
+    "texts": [
+      "strict-num-0.1.1/LICENSE"
+    ]
+  },
+  {
     "name": "string_cache",
     "version": "0.11.0",
     "license": "MIT OR Apache-2.0",
@@ -4866,6 +5223,50 @@
     "texts": [
       "string_cache_codegen-0.11.2/LICENSE-APACHE",
       "string_cache_codegen-0.11.2/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "subsetter",
+    "version": "0.2.6",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Laurenz M\u00e4dje <laurmaedje@gmail.com>",
+      "Laurenz Stampfl <laurenz.stampfl@gmail.com>"
+    ],
+    "repository": "https://github.com/typst/subsetter",
+    "source": "https://crates.io/api/v1/crates/subsetter/0.2.6/download",
+    "texts": [
+      "subsetter-0.2.6/LICENSE-APACHE",
+      "subsetter-0.2.6/LICENSE-MIT",
+      "subsetter-0.2.6/NOTICE"
+    ]
+  },
+  {
+    "name": "svg2pdf",
+    "version": "0.13.0",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Laurenz Stampfl <laurenz.stampfl@gmail.com>",
+      "Martin Haug <mhaug@live.de>"
+    ],
+    "repository": "https://github.com/typst/svg2pdf",
+    "source": "https://crates.io/api/v1/crates/svg2pdf/0.13.0/download",
+    "texts": [
+      "svg2pdf-0.13.0/LICENSE-APACHE",
+      "svg2pdf-0.13.0/LICENSE-MIT",
+      "svg2pdf-0.13.0/NOTICE"
+    ]
+  },
+  {
+    "name": "svgtypes",
+    "version": "0.15.3",
+    "license": "Apache-2.0 OR MIT",
+    "authors": [],
+    "repository": "https://github.com/linebender/svgtypes",
+    "source": "https://crates.io/api/v1/crates/svgtypes/0.15.3/download",
+    "texts": [
+      "svgtypes-0.15.3/LICENSE-APACHE",
+      "svgtypes-0.15.3/LICENSE-MIT"
     ]
   },
   {
@@ -5027,6 +5428,32 @@
     ]
   },
   {
+    "name": "tiny-skia",
+    "version": "0.11.4",
+    "license": "BSD-3-Clause",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/tiny-skia",
+    "source": "https://crates.io/api/v1/crates/tiny-skia/0.11.4/download",
+    "texts": [
+      "tiny-skia-0.11.4/LICENSE"
+    ]
+  },
+  {
+    "name": "tiny-skia-path",
+    "version": "0.11.4",
+    "license": "BSD-3-Clause",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/tiny-skia/tree/master/path",
+    "source": "https://crates.io/api/v1/crates/tiny-skia-path/0.11.4/download",
+    "texts": [
+      "tiny-skia-path-0.11.4/LICENSE"
+    ]
+  },
+  {
     "name": "tinystr",
     "version": "0.8.4",
     "license": "Unicode-3.0",
@@ -5037,6 +5464,21 @@
     "source": "https://crates.io/api/v1/crates/tinystr/0.8.4/download",
     "texts": [
       "tinystr-0.8.4/LICENSE"
+    ]
+  },
+  {
+    "name": "tinyvec",
+    "version": "1.13.3",
+    "license": "Zlib OR Apache-2.0 OR MIT",
+    "authors": [
+      "Lokathor <zefria@gmail.com>"
+    ],
+    "repository": "https://github.com/Lokathor/tinyvec",
+    "source": "https://crates.io/api/v1/crates/tinyvec/1.13.3/download",
+    "texts": [
+      "tinyvec-1.13.3/LICENSE-APACHE.md",
+      "tinyvec-1.13.3/LICENSE-MIT.md",
+      "tinyvec-1.13.3/LICENSE-ZLIB.md"
     ]
   },
   {
@@ -5132,6 +5574,23 @@
     ]
   },
   {
+    "name": "ttf-parser",
+    "version": "0.25.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Caleb Maclennan <caleb@alerque.com>",
+      "Laurenz Stampfl <laurenz.stampfl@gmail.com>",
+      "Yevhenii Reizner <razrfalcon@gmail.com>",
+      "\u062e\u0627\u0644\u062f \u062d\u0633\u0646\u064a (Khaled Hosny) <khaled@aliftype.com>"
+    ],
+    "repository": "https://github.com/harfbuzz/ttf-parser",
+    "source": "https://crates.io/api/v1/crates/ttf-parser/0.25.1/download",
+    "texts": [
+      "ttf-parser-0.25.1/LICENSE-APACHE",
+      "ttf-parser-0.25.1/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "type-map",
     "version": "0.5.1",
     "license": "MIT/Apache-2.0",
@@ -5187,6 +5646,48 @@
     ]
   },
   {
+    "name": "unicode-bidi",
+    "version": "0.3.18",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The Servo Project Developers"
+    ],
+    "repository": "https://github.com/servo/unicode-bidi",
+    "source": "https://crates.io/api/v1/crates/unicode-bidi/0.3.18/download",
+    "texts": [
+      "unicode-bidi-0.3.18/LICENSE-APACHE",
+      "unicode-bidi-0.3.18/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "unicode-bidi-mirroring",
+    "version": "0.4.0",
+    "license": "MIT/Apache-2.0",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/unicode-bidi-mirroring",
+    "source": "https://crates.io/api/v1/crates/unicode-bidi-mirroring/0.4.0/download",
+    "texts": [
+      "unicode-bidi-mirroring-0.4.0/LICENSE-APACHE",
+      "unicode-bidi-mirroring-0.4.0/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "unicode-ccc",
+    "version": "0.4.0",
+    "license": "MIT/Apache-2.0",
+    "authors": [
+      "Yevhenii Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/unicode-ccc",
+    "source": "https://crates.io/api/v1/crates/unicode-ccc/0.4.0/download",
+    "texts": [
+      "unicode-ccc-0.4.0/LICENSE-APACHE",
+      "unicode-ccc-0.4.0/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "unicode-general-category",
     "version": "1.1.0",
     "license": "Apache-2.0",
@@ -5215,6 +5716,36 @@
     ]
   },
   {
+    "name": "unicode-properties",
+    "version": "0.1.5",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "authors": [
+      "Charles Lew <crlf0710@gmail.com>",
+      "Manish Goregaokar <manishsmail@gmail.com>"
+    ],
+    "repository": "https://github.com/unicode-rs/unicode-properties",
+    "source": "https://crates.io/api/v1/crates/unicode-properties/0.1.5/download",
+    "texts": [
+      "unicode-properties-0.1.5/LICENSE-APACHE",
+      "unicode-properties-0.1.5/LICENSE-MIT",
+      "unicode-properties-0.1.5/LICENSE-UNICODE"
+    ]
+  },
+  {
+    "name": "unicode-script",
+    "version": "0.5.9",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "Manish Goregaokar <manishsmail@gmail.com>"
+    ],
+    "repository": "https://github.com/unicode-rs/unicode-script",
+    "source": "https://crates.io/api/v1/crates/unicode-script/0.5.9/download",
+    "texts": [
+      "unicode-script-0.5.9/LICENSE-APACHE",
+      "unicode-script-0.5.9/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "unicode-segmentation",
     "version": "1.13.3",
     "license": "MIT OR Apache-2.0",
@@ -5227,6 +5758,20 @@
     "texts": [
       "unicode-segmentation-1.13.3/LICENSE-APACHE",
       "unicode-segmentation-1.13.3/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "unicode-vo",
+    "version": "0.1.0",
+    "license": "MIT/Apache-2.0",
+    "authors": [
+      "Evgeniy Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/unicode-vo",
+    "source": "https://crates.io/api/v1/crates/unicode-vo/0.1.0/download",
+    "texts": [
+      "unicode-vo-0.1.0/LICENSE-APACHE",
+      "unicode-vo-0.1.0/LICENSE-MIT"
     ]
   },
   {
@@ -5270,6 +5815,18 @@
     "source": "https://crates.io/api/v1/crates/urlencoding/2.1.3/download",
     "texts": [
       "urlencoding-2.1.3/LICENSE"
+    ]
+  },
+  {
+    "name": "usvg",
+    "version": "0.45.1",
+    "license": "Apache-2.0 OR MIT",
+    "authors": [],
+    "repository": "https://github.com/linebender/resvg",
+    "source": "https://crates.io/api/v1/crates/usvg/0.45.1/download",
+    "texts": [
+      "usvg-0.45.1/LICENSE-APACHE",
+      "usvg-0.45.1/LICENSE-MIT"
     ]
   },
   {
@@ -6239,6 +6796,18 @@
     ]
   },
   {
+    "name": "write-fonts",
+    "version": "0.48.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [],
+    "repository": "https://github.com/googlefonts/fontations",
+    "source": "https://crates.io/api/v1/crates/write-fonts/0.48.1/download",
+    "texts": [
+      "write-fonts-0.48.1/LICENSE-APACHE",
+      "write-fonts-0.48.1/LICENSE-MIT"
+    ]
+  },
+  {
     "name": "writeable",
     "version": "0.6.4",
     "license": "Unicode-3.0",
@@ -6350,6 +6919,19 @@
     "source": "https://crates.io/api/v1/crates/xml-rs/0.8.29/download",
     "texts": [
       "xml-rs-0.8.29/LICENSE"
+    ]
+  },
+  {
+    "name": "xmlwriter",
+    "version": "0.1.0",
+    "license": "MIT",
+    "authors": [
+      "Evgeniy Reizner <razrfalcon@gmail.com>"
+    ],
+    "repository": "https://github.com/RazrFalcon/xmlwriter",
+    "source": "https://crates.io/api/v1/crates/xmlwriter/0.1.0/download",
+    "texts": [
+      "xmlwriter-0.1.0/LICENSE"
     ]
   },
   {

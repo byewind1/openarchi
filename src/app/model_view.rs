@@ -50,23 +50,47 @@ impl AtelierApp {
         // bitmap cursor is sticky in egui output, so clear it every frame.
         self.transfer_hover = None;
         self.transfer_cursor = None;
+        // Hover is owned by this frame, including frames where selection,
+        // measurement or another control skips the push/pull input adapter.
+        self.clear_mass_push_pull_hover();
         let response = ui.allocate_rect(r, Sense::click_and_drag());
         response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "3D model canvas"));
+        let cutaway_busy = self.measured_cutaway_input(ui, r, &response, true);
         let selection_owner = Id::new("model_canvas_selection");
-        let mass_controls = self.mass_model_parameters(ui, r);
+        let measuring = self.measurement_scope(crate::measurement::MeasurementSpace::Model);
+        let mass_controls = if cutaway_busy || measuring || self.reshape_session.is_some() {
+            None
+        } else {
+            self.gsm_model_parameters(ui, r)
+                .or_else(|| self.mass_edge_hover_controls(ui, r))
+                .or_else(|| self.mass_model_parameters(ui, r))
+        };
         let over_mass_controls = ui
             .input(|i| i.pointer.hover_pos())
             .is_some_and(|p| mass_controls.is_some_and(|r| r.contains(p)));
-        let strict_selection =
-            self.canvas_pick_strict(ui, selection_owner) || self.canvas_keyboard_blocked(ui);
-        let mass_push_pull_busy = if strict_selection && !self.mass_push_pull_active() {
+        let strict_selection = self.canvas_pick_strict(ui, selection_owner)
+            || self.canvas_keyboard_blocked(ui)
+            || self.reshape_session.is_some();
+        let surface_busy =
+            !cutaway_busy && !self.gsm_placing() && self.mass_surface_input(ui, r, &response);
+        let mass_push_pull_busy = if self.gsm_placing()
+            || cutaway_busy
+            || surface_busy
+            || measuring
+            || (strict_selection && !self.mass_push_pull_active())
+        {
             false
         } else {
             self.mass_push_pull_input(ui, r, &response, over_mass_controls)
         };
-        let navigating = !mass_push_pull_busy
-            && !over_mass_controls
-            && self.navigation_canvas(ui, r, &response, viewport_navigation::Pane::Model);
+        let navigating = cutaway_busy
+            || (!surface_busy
+                && !mass_push_pull_busy
+                && !over_mass_controls
+                && self.navigation_canvas(ui, r, &response, viewport_navigation::Pane::Model));
+        let gsm_busy = !navigating
+            && !measuring
+            && self.gsm_model_input(ui, r, &response, !over_mass_controls && !strict_selection);
         let mut candidate_paths = Vec::new();
         let (
             pointer_drag_active,
@@ -77,26 +101,42 @@ impl AtelierApp {
             orbiting,
         ) = if navigating {
             (false, false, None, false, false, false)
+        } else if gsm_busy {
+            (false, false, None, false, false, false)
+        } else if measuring {
+            self.measurement_model_input(ui, r, &response);
+            (false, false, None, false, false, false)
         } else {
             let opening_edit_active = if strict_selection && self.opening_resize.is_none() {
                 false
             } else {
                 self.opening_model_input(ui, r, &response)
             };
-            let pointer_drag_active =
-                self.pointer_drag.is_some() || opening_edit_active || mass_push_pull_busy;
+            let pointer_drag_active = self.pointer_drag.is_some()
+                || opening_edit_active
+                || mass_push_pull_busy
+                || surface_busy
+                || self.reshape_session.is_some();
             if !over_mass_controls
                 && self.wall_insert.is_none()
                 && !pointer_drag_active
                 && self.host.document.editor.tool == Tool::Select
-                && !ui.input(|i| i.modifiers.shift || i.modifiers.alt)
+                && !ui.input(|i| i.modifiers.shift)
                 && !self.canvas_pick_strict(ui, selection_owner)
                 && !self.trim_modifier_active(ui.ctx())
                 && response.drag_started_by(PointerButton::Primary)
                 && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+                && (!ui.input(|i| i.modifiers.alt)
+                    || self.selected_object_model_hit(r, pos).is_some())
             {
-                if let Some(hit) = self.selected_mass_model_hit(r, pos) {
+                if ui.input(|i| i.modifiers.alt) {
+                    if let Some((id, point, z)) = self.selected_object_model_hit(r, pos) {
+                        self.start_object_pet(id, point, pos, Some(z), true);
+                    }
+                } else if let Some(hit) = self.selected_mass_model_hit(r, pos) {
                     self.start_mass_model_pet(hit, pos, true);
+                } else if let Some((id, point, z)) = self.selected_object_model_hit(r, pos) {
+                    self.start_object_pet(id, point, pos, Some(z), true);
                 } else if let Some((origin, ids, z)) = self.selected_wall_junction_model(r, pos) {
                     self.start_wall_junction(origin, ids, pos, Some(z), true);
                 } else if let Some((id, None, point, z)) = self.selected_wall_model_edge(r, pos) {
@@ -250,6 +290,7 @@ impl AtelierApp {
                 && !self.pick_armed
                 && !self.inject_armed
                 && !ui.input(|i| i.modifiers.alt);
+
             let selection_owner = Id::new("model_canvas_selection");
             if let Some(b) = self.selection_drag(ui, r, &response, selection_owner, box_allowed) {
                 let ndc = |p: Pos2| {
@@ -460,6 +501,11 @@ impl AtelierApp {
                     self.start_mass_model_pet(hit, pos, false);
                 } else if self.host.document.editor.tool == Tool::Select
                     && !ui.input(|i| i.modifiers.shift)
+                    && let Some((id, point, z)) = self.selected_object_model_hit(r, pos)
+                {
+                    self.start_object_pet(id, point, pos, Some(z), false);
+                } else if self.host.document.editor.tool == Tool::Select
+                    && !ui.input(|i| i.modifiers.shift)
                     && let Some((origin, ids, z)) = self.selected_wall_junction_model(r, pos)
                 {
                     self.start_wall_junction(origin, ids, pos, Some(z), false);
@@ -486,41 +532,86 @@ impl AtelierApp {
             )
         };
         let opening_preview = self
-            .opening_preview_project()
+            .mass_surface_preview()
+            .or_else(|| self.opening_preview_project())
+            .or_else(|| self.mass_edge_preview())
             .or_else(|| self.mass_push_pull_preview())
             .or_else(|| self.mass_parameters_preview());
+        let script_candidate = self.script_preview_id.as_ref().and_then(|id| {
+            self.host
+                .operations
+                .borrow()
+                .script_preview(&self.host.document.editor, id)
+        });
         let model_hover = self
             .transfer_hover
             .or_else(|| self.canvas_hover_id(selection_owner));
+        let cutaway_preview = self.cutaway_preview().cloned();
+        let gsm_preview = self.gsm_parameters_preview();
         if let Some(renderer) = &mut self.renderer {
             let scale = ui.ctx().pixels_per_point();
             let selected = self.host.document.editor.selection_ids();
             let selection_only = self.show_marquee_3d
                 && !selected.is_empty()
                 && self.host.document.editor.marquee.is_none();
-            if let Some(project) = opening_preview.as_ref() {
-                renderer.render(
-                    project,
-                    &selected,
-                    model_hover,
-                    &self.camera,
-                    [(r.width() * scale) as u32, (r.height() * scale) as u32],
-                    if self.all_stories {
-                        None
-                    } else {
-                        Some(self.host.document.editor.story)
-                    },
-                    if self.show_marquee_3d && !selection_only {
-                        self.host.document.editor.marquee.as_ref()
-                    } else {
-                        None
-                    },
-                    self.marquee_outside,
-                    selection_only,
-                );
+            if let Some(project) = opening_preview
+                .as_ref()
+                .or_else(|| gsm_preview.as_deref())
+                .or_else(|| script_candidate.as_ref().map(|c| c.project()))
+            {
+                let result =
+                    self.host
+                        .document
+                        .editor
+                        .with_preview_geometry_read(project, |read| {
+                            renderer.render_cached_with_cutaway(
+                                project,
+                                &selected,
+                                model_hover,
+                                &self.camera,
+                                [(r.width() * scale) as u32, (r.height() * scale) as u32],
+                                if self.all_stories {
+                                    None
+                                } else {
+                                    Some(self.host.document.editor.story)
+                                },
+                                if self.show_marquee_3d && !selection_only {
+                                    self.host.document.editor.marquee.as_ref()
+                                } else {
+                                    None
+                                },
+                                self.marquee_outside,
+                                selection_only,
+                                read,
+                                cutaway_preview.as_ref(),
+                            )
+                        });
+                if let Err(diagnostic) = result {
+                    renderer.render_with_cutaway(
+                        project,
+                        &selected,
+                        model_hover,
+                        &self.camera,
+                        [(r.width() * scale) as u32, (r.height() * scale) as u32],
+                        if self.all_stories {
+                            None
+                        } else {
+                            Some(self.host.document.editor.story)
+                        },
+                        if self.show_marquee_3d && !selection_only {
+                            self.host.document.editor.marquee.as_ref()
+                        } else {
+                            None
+                        },
+                        self.marquee_outside,
+                        selection_only,
+                        cutaway_preview.as_ref(),
+                    );
+                    renderer.diagnostics.insert(0, diagnostic);
+                }
             } else {
                 let result = self.host.document.editor.with_geometry_read(|read| {
-                    renderer.render_cached(
+                    renderer.render_cached_with_cutaway(
                         &self.host.document.editor.project,
                         &selected,
                         model_hover,
@@ -539,10 +630,11 @@ impl AtelierApp {
                         self.marquee_outside,
                         selection_only,
                         read,
+                        cutaway_preview.as_ref(),
                     );
                 });
                 if let Err(diagnostic) = result {
-                    renderer.render(
+                    renderer.render_with_cutaway(
                         &self.host.document.editor.project,
                         &selected,
                         model_hover,
@@ -560,6 +652,7 @@ impl AtelierApp {
                         },
                         self.marquee_outside,
                         selection_only,
+                        cutaway_preview.as_ref(),
                     );
                     renderer.diagnostics.insert(0, diagnostic);
                 }
@@ -575,6 +668,10 @@ impl AtelierApp {
             ui.painter().rect_filled(r, 0., LINE);
         }
         let p = ui.painter_at(r);
+        self.gsm_paint_model_preview(&p, r);
+        if !cutaway_busy {
+            self.canvas_context_menu(ui, &response, &candidate_paths, true);
+        }
         self.paint_canvas_candidate(ui, r, selection_owner, &candidate_paths);
         self.paint_opening_handles(ui, r);
         self.paint_mass_model_handles(ui, r);
@@ -665,8 +762,34 @@ impl AtelierApp {
             let (bottom, top) = area.z_range.unwrap_or_else(|| {
                 let mut lo = f64::INFINITY;
                 let mut hi = f64::NEG_INFINITY;
+                let gsm_ids = self
+                    .host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .filter(|e| matches!(e.shape, Shape::GsmObject { .. }))
+                    .map(|e| e.id)
+                    .collect::<Vec<_>>();
+                let cached = self
+                    .host
+                    .document
+                    .editor
+                    .geometry_batch(&gsm_ids, None)
+                    .ok();
                 for element in &self.host.document.editor.project.elements {
-                    for corner in geometry::corners(&self.host.document.editor.project, element) {
+                    let corners = if matches!(element.shape, Shape::GsmObject { .. }) {
+                        cached
+                            .as_ref()
+                            .and_then(|b| b.source(element.id).ok())
+                            .and_then(|h| h.source.display_bounds())
+                            .map(|b| b.to_vec())
+                            .unwrap_or_default()
+                    } else {
+                        geometry::corners(&self.host.document.editor.project, element).to_vec()
+                    };
+                    for corner in corners {
                         lo = lo.min(corner.z);
                         hi = hi.max(corner.z);
                     }
@@ -769,15 +892,33 @@ impl AtelierApp {
                 color,
             );
         }
+        self.paint_cutaway(ui, r, true);
+        if cutaway_busy {
+            return;
+        }
+        if measuring {
+            self.paint_measurement(ui, r, true);
+            if navigating {
+                self.navigation_overlay(ui, r, viewport_navigation::Pane::Model);
+            }
+            return;
+        }
         if navigating {
             self.navigation_overlay(ui, r, viewport_navigation::Pane::Model);
+            return;
+        }
+        if self.reshape_session.is_some() {
+            self.reshape_navigation_input(ui, model_pan || shift_middle_orbit);
+            if !model_pan && !shift_middle_orbit {
+                self.reshape_model_canvas(ui, r, &response);
+            }
             return;
         }
         if self.wall_insert_canvas(ui, r, &response, true) {
             return;
         }
         self.wall_edit_palette(ui.ctx(), true);
-        if !over_mass_controls && !mass_push_pull_busy {
+        if !over_mass_controls && !mass_push_pull_busy && !surface_busy {
             self.pointer_drag_canvas(ui, r, &response, true);
         }
         if !over_mass_controls
@@ -798,6 +939,8 @@ impl AtelierApp {
             ui.ctx().set_cursor_icon(feedback.icon());
         }
         self.paint_mass_push_pull(ui, r);
+        self.paint_mass_surface(ui, r);
+        self.paint_mass_edge_hover(ui, r);
         // Paint last so the navigation cursor wins over generic hover/drag feedback.
         self.paint_selection_box(&p, selection_owner);
         if orbiting

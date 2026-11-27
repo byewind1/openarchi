@@ -430,13 +430,7 @@ impl AtelierApp {
     }
     fn toggle_snap_reference(&mut self, point: Point) {
         let tolerance = 10. / self.plan_scale;
-        let (endpoint, kind) = geometry::snap(
-            &self.host.document.editor.project,
-            self.host.document.editor.story,
-            point,
-            tolerance,
-            true,
-        );
+        let (endpoint, kind) = self.host.document.editor.snap_plan(point, tolerance, true);
         let snap_point = self
             .guide_ui
             .points
@@ -484,6 +478,7 @@ impl AtelierApp {
     fn reference_at(&self, point: Point, tolerance: f64) -> Option<GuidePrimitive> {
         let mut nearest = None;
         let mut distance = tolerance;
+        let batch = self.host.document.editor.gsm_plan_batch();
         for element in self
             .host
             .document
@@ -498,7 +493,11 @@ impl AtelierApp {
                     && e.worksheet == project.plan_options.active_worksheet
             })
         {
-            for path in guides::element_paths(element, DistanceReference::ReferenceLines) {
+            for path in guides::element_paths_with_batch(
+                element,
+                DistanceReference::ReferenceLines,
+                batch.as_ref(),
+            ) {
                 if let Some(hit) = path.project(point)
                     && hit.distance < distance
                 {
@@ -573,9 +572,7 @@ impl AtelierApp {
         shift: bool,
         source_ids: &[u64],
     ) -> (Point, SnapKind) {
-        let base = geometry::snap_filtered(
-            &self.host.document.editor.project,
-            self.host.document.editor.story,
+        let base = self.host.document.editor.snap_plan_filtered(
             raw,
             9. / self.plan_scale,
             self.host.document.editor.snap,
@@ -618,13 +615,11 @@ impl AtelierApp {
             tolerance
         };
         if settings.snap_enabled {
-            let fresh = guides::snap_candidates(
-                &self.host.document.editor.project,
-                self.host.document.editor.story,
-                p,
-                tolerance,
-                settings,
-            );
+            let fresh = self
+                .host
+                .document
+                .editor
+                .guide_snap_candidates(p, tolerance, settings);
             let cached_points = if cache_current {
                 self.guide_ui.points.as_slice()
             } else {
@@ -914,13 +909,11 @@ impl AtelierApp {
         let tolerance = 9. / self.plan_scale;
         if settings.snap_enabled {
             if let Some(raw) = raw {
-                let points = guides::snap_candidates(
-                    &self.host.document.editor.project,
-                    self.host.document.editor.story,
-                    raw,
-                    tolerance,
-                    &settings,
-                );
+                let points = self
+                    .host
+                    .document
+                    .editor
+                    .guide_snap_candidates(raw, tolerance, &settings);
                 if !points.is_empty() {
                     self.guide_ui.points = points;
                     self.guide_ui.points_until = now + 5.;

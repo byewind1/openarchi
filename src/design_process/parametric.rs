@@ -43,6 +43,8 @@ impl Parameters {
         let d = self.court_depth_mm as f64 / 1000.;
         let t = self.wing_depth_mm as f64 / 1000.;
         let rect = |x: f64, y: f64, w: f64, d: f64| ConceptMassSpec {
+            deformation: vec![],
+            polyhedron: None,
             arcs: vec![],
             hole_arcs: vec![],
             outline: vec![

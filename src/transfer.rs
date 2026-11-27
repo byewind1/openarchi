@@ -24,6 +24,10 @@ pub enum TransferType {
     Slab,
     Stair,
     Polyline,
+    DraftingPath,
+    DraftingText,
+    DraftingFill,
+    DraftingPoint,
     Door,
     Window,
 }
@@ -40,6 +44,10 @@ impl TransferType {
             Self::Slab => "Slab",
             Self::Stair => "Stair",
             Self::Polyline => "Polyline",
+            Self::DraftingPath => "Drawing path",
+            Self::DraftingText => "Drawing text",
+            Self::DraftingFill => "Drawing fill",
+            Self::DraftingPoint => "Drawing point",
             Self::Door => "Door",
             Self::Window => "Window",
         }
@@ -48,7 +56,19 @@ impl TransferType {
     pub fn of(element: &Element) -> Option<Self> {
         match &element.shape {
             Shape::ConceptMass { .. } => Some(Self::ConceptMass),
-            Shape::Zone { .. } => None,
+            Shape::Zone { .. }
+            | Shape::GsmObject { .. }
+            | Shape::Railing { .. }
+            | Shape::Morph { .. } => None,
+            Shape::Drafting { spec } => Some(match spec.geometry {
+                crate::drafting::DraftingGeometry::Annotation { .. }
+                | crate::drafting::DraftingGeometry::Spline { .. }
+                | crate::drafting::DraftingGeometry::GridElement { .. } => return None,
+                crate::drafting::DraftingGeometry::Path { .. } => Self::DraftingPath,
+                crate::drafting::DraftingGeometry::Text { .. } => Self::DraftingText,
+                crate::drafting::DraftingGeometry::Fill { .. } => Self::DraftingFill,
+                crate::drafting::DraftingGeometry::Point { .. } => Self::DraftingPoint,
+            }),
             Shape::Roof { .. } => Some(Self::Roof),
             Shape::Beam { .. } => Some(Self::Beam),
             Shape::Column { .. } => Some(Self::Column),
@@ -95,6 +115,15 @@ pub fn groups_for(t: TransferType) -> &'static [&'static str] {
             &[GROUP_GEOMETRY, GROUP_MATERIAL_LAYER]
         }
         TransferType::Polyline => &[GROUP_MATERIAL_LAYER],
+        TransferType::DraftingPath | TransferType::DraftingFill | TransferType::DraftingPoint => {
+            &[GROUP_MATERIAL_LAYER, GROUP_FLOOR_PLAN_DISPLAY]
+        }
+        TransferType::DraftingText => &[
+            GROUP_GEOMETRY,
+            GROUP_MATERIAL_LAYER,
+            GROUP_FLOOR_PLAN_DISPLAY,
+            GROUP_DATA,
+        ],
         TransferType::Slab | TransferType::Stair | TransferType::Door | TransferType::Window => {
             &[GROUP_GEOMETRY, GROUP_MATERIAL_LAYER]
         }
@@ -210,6 +239,55 @@ pub fn apply_transfer(
     if source_type != target_type {
         return Err("Parameters can only be transferred between elements of the same type".into());
     }
+    if let (Shape::Drafting { spec: source_spec }, Shape::Drafting { .. }) =
+        (&source.shape, &target.shape)
+    {
+        let mut candidate = target.clone();
+        let mut applied = Vec::new();
+        if set.allows(GROUP_MATERIAL_LAYER) {
+            candidate.layer = source.layer;
+            candidate.material = source.material;
+            applied.push(GROUP_MATERIAL_LAYER);
+        }
+        let Shape::Drafting { spec } = &mut candidate.shape else {
+            unreachable!()
+        };
+        if set.allows(GROUP_FLOOR_PLAN_DISPLAY) {
+            spec.style = source_spec.style.clone();
+            applied.push(GROUP_FLOOR_PLAN_DISPLAY);
+        }
+        if let (
+            crate::drafting::DraftingGeometry::Text {
+                height,
+                angle_degrees,
+                width_factor,
+                text,
+                ..
+            },
+            crate::drafting::DraftingGeometry::Text {
+                height: source_height,
+                angle_degrees: source_angle,
+                width_factor: source_width,
+                text: source_text,
+                ..
+            },
+        ) = (&mut spec.geometry, &source_spec.geometry)
+        {
+            if set.allows(GROUP_GEOMETRY) {
+                *height = *source_height;
+                *angle_degrees = *source_angle;
+                *width_factor = *source_width;
+                applied.push(GROUP_GEOMETRY);
+            }
+            if set.allows(GROUP_DATA) {
+                *text = source_text.clone();
+                applied.push(GROUP_DATA);
+            }
+        }
+        spec.validate()?;
+        *target = candidate;
+        return Ok(applied);
+    }
     let mut applied = Vec::new();
     if set.allows(GROUP_MATERIAL_LAYER) {
         target.material = source.material;
@@ -219,8 +297,7 @@ pub fn apply_transfer(
     if set.allows(GROUP_GEOMETRY) {
         match (&mut target.shape, &source.shape) {
             (Shape::ConceptMass { spec: target }, Shape::ConceptMass { spec: source }) => {
-                target.height = source.height;
-                target.bottom_offset = source.bottom_offset;
+                target.set_envelope(source.envelope_height(), source.envelope_bottom())?;
                 applied.push(GROUP_GEOMETRY);
             }
             (
@@ -381,10 +458,48 @@ pub fn apply_pick_up_defaults(source: &Element, set: &TransferSettings) -> Picke
         picked.material = Some(source.material);
         picked.layer = Some(source.layer);
     }
+    if let Shape::Drafting { spec } = &source.shape {
+        let text_geometry = if set.allows(GROUP_GEOMETRY) {
+            match &spec.geometry {
+                crate::drafting::DraftingGeometry::Text {
+                    height,
+                    angle_degrees,
+                    width_factor,
+                    ..
+                } => Some(DraftingTextParameters {
+                    height: *height,
+                    angle_degrees: *angle_degrees,
+                    width_factor: *width_factor,
+                }),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let text = if set.allows(GROUP_DATA) {
+            match &spec.geometry {
+                crate::drafting::DraftingGeometry::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        picked.drafting = Some(DraftingParameters {
+            kind: TransferType::of(source).unwrap(),
+            text_geometry,
+            text,
+            style: set
+                .allows(GROUP_FLOOR_PLAN_DISPLAY)
+                .then(|| spec.style.clone()),
+        });
+    }
     if set.allows(GROUP_GEOMETRY) {
         match &source.shape {
             Shape::ConceptMass { .. } => picked.model_shape = Some(source.shape.clone()),
-            Shape::Zone { .. } => {}
+            Shape::Zone { .. }
+            | Shape::GsmObject { .. }
+            | Shape::Railing { .. }
+            | Shape::Morph { .. } => {}
             Shape::Roof { .. } | Shape::Beam { .. } | Shape::Column { .. } => {
                 picked.model_shape = Some(source.shape.clone());
             }
@@ -425,7 +540,7 @@ pub fn apply_pick_up_defaults(source: &Element, set: &TransferSettings) -> Picke
                     },
                 ));
             }
-            Shape::Polyline { .. } => {}
+            Shape::Polyline { .. } | Shape::Drafting { .. } => {}
         }
     }
     if set.allows(GROUP_FLOOR_PLAN_DISPLAY)
@@ -440,6 +555,7 @@ pub fn apply_pick_up_defaults(source: &Element, set: &TransferSettings) -> Picke
 /// present fields to its shared tool state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PickedDefaults {
+    pub drafting: Option<DraftingParameters>,
     /// Geometry parameters only; placement fields in this snapshot are ignored.
     pub model_shape: Option<Shape>,
     pub column_plan: Option<crate::column_plan::ColumnPlanSettings>,
@@ -450,6 +566,20 @@ pub struct PickedDefaults {
     pub wall_settings: Option<WallSettings>,
     pub stair_spec: Option<crate::stairs::StairSpec>,
     pub opening_defaults: Option<(OpeningKind, OpeningDefaults)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DraftingTextParameters {
+    pub height: f64,
+    pub angle_degrees: f64,
+    pub width_factor: f64,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct DraftingParameters {
+    pub kind: TransferType,
+    pub text_geometry: Option<DraftingTextParameters>,
+    pub text: Option<String>,
+    pub style: Option<crate::drafting::DraftingStyle>,
 }
 
 #[cfg(test)]

@@ -121,8 +121,7 @@ impl AtelierApp {
             .geometry_method
             != method
         {
-            self.host.document.editor.set_wall_geometry_method(method);
-            self.tracker_locked = false;
+            self.change_drawing_method(crate::drawing_input::DrawingMethod::Wall(method));
         }
         self.host.document.editor.wall_settings = draft.settings.clone();
         self.host.document.editor.thickness = draft.thickness;

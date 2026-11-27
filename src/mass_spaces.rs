@@ -134,6 +134,9 @@ fn check_stamp(actual: String, expected: &str) -> Result<(), String> {
     }
 }
 fn fits(m: &crate::concept_mass::ConceptMassSpec, z: &ZoneSpec) -> Result<(), String> {
+    if m.is_locally_edited() {
+        return Err("Linked spaces require an undeformed concept mass".into());
+    }
     z.validate()?;
     let policy = crate::precision::TolerancePolicy::default();
     let eps = policy.length_m.absolute;
@@ -409,7 +412,7 @@ fn info(p: &Project, id: u64, is_mass: bool) -> Result<serde_json::Value, String
         return Err("Requested mass-space object has another type".into());
     }
     let (height, bottom) = match &e.shape {
-        Shape::ConceptMass { spec } => (spec.height, spec.bottom_offset),
+        Shape::ConceptMass { spec } => (spec.envelope_height(), spec.envelope_bottom()),
         Shape::Zone { spec } => (spec.height, spec.bottom_offset),
         _ => unreachable!(),
     };

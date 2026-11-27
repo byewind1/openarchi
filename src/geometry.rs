@@ -125,13 +125,17 @@ pub fn wall_reference_line(e: &Element) -> Option<(Point, Point)> {
     match e.shape {
         Shape::Wall { start, end, .. } => Some((start, end)),
         Shape::ConceptMass { .. }
+        | Shape::GsmObject { .. }
         | Shape::Zone { .. }
         | Shape::Roof { .. }
         | Shape::Beam { .. }
         | Shape::Column { .. }
         | Shape::Slab { .. }
         | Shape::Stair { .. }
+        | Shape::Railing { .. }
+        | Shape::Morph { .. }
         | Shape::Polyline { .. }
+        | Shape::Drafting { .. }
         | Shape::Opening { .. } => None,
     }
 }
@@ -248,6 +252,28 @@ pub fn footprint(e: &Element) -> [Point; 4] {
         return contour_bounds(e, 0., crate::wall_geometry::reference_length(e));
     }
     match e.shape {
+        Shape::GsmObject { ref spec } => {
+            let bounds = spec.bounds(0.).unwrap_or([DVec3::splat(f64::NAN); 2]);
+            let [a, b] = bounds;
+            [
+                Point::new(a.x, a.y),
+                Point::new(b.x, a.y),
+                Point::new(b.x, b.y),
+                Point::new(a.x, b.y),
+            ]
+        }
+        Shape::Drafting { ref spec } => spec
+            .snapshot(0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([Point::new(f64::NAN, f64::NAN); 4]),
         Shape::ConceptMass { ref spec } => {
             let (a, b) = crate::slab_geometry::bounds(&spec.paths()[0]);
             [a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)]
@@ -307,6 +333,32 @@ pub fn footprint(e: &Element) -> [Point; 4] {
                 .map_or(0., |settings| settings.body_offset(t)),
         ),
         Shape::Slab { min: a, max: b, .. } => [a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)],
+        Shape::Morph { ref spec } => {
+            let lo = spec
+                .vertices
+                .iter()
+                .fold(Point::new(f64::INFINITY, f64::INFINITY), |a, p| {
+                    Point::new(a.x.min(p[0]), a.y.min(p[1]))
+                });
+            let hi = spec
+                .vertices
+                .iter()
+                .fold(Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY), |a, p| {
+                    Point::new(a.x.max(p[0]), a.y.max(p[1]))
+                });
+            [lo, Point::new(hi.x, lo.y), hi, Point::new(lo.x, hi.y)]
+        }
+        Shape::Railing { ref spec } => crate::railing::snapshot(spec, 0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([Point::new(f64::NAN, f64::NAN); 4]),
         Shape::Stair { ref spec } => crate::stairs::generate(spec, 0.0)
             .map(|geometry| geometry.footprint)
             .unwrap_or([spec.start; 4]),
@@ -577,6 +629,16 @@ pub fn element_plan_outline_on_story(
     element: &Element,
     story: u32,
 ) -> Vec<Point> {
+    // A railing has disconnected member outlines, never one invented hull.
+    if matches!(element.shape, Shape::Railing { .. } | Shape::Morph { .. }) {
+        return Vec::new();
+    }
+    if matches!(element.shape, Shape::Drafting { .. }) {
+        return crate::drafting::derive(project, element)
+            .map(|g| g.geometry.plan_outline)
+            .unwrap_or_default();
+    }
+
     if let Some(result) = crate::column_plan::for_element(project, element, story) {
         return result.map(|g| g.visible_outline()).unwrap_or_default();
     }
@@ -629,6 +691,22 @@ pub fn element_plan_paths_on_story(
     element: &Element,
     story: u32,
 ) -> Vec<Vec<Point>> {
+    if matches!(element.shape, Shape::Morph { .. }) {
+        return crate::morph::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Railing { .. }) {
+        return crate::railing::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Drafting { .. }) {
+        return crate::drafting::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+
     if let Shape::Polyline { points, arcs } = &element.shape {
         return vec![polyline_path(points, arcs)];
     }
@@ -1257,12 +1335,18 @@ pub(crate) fn segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool
 /// These are model edit nodes, rather than CAD snap points or tessellated outlines.
 pub fn element_edit_nodes(project: &Project, e: &Element) -> Vec<Point> {
     match e.shape {
-        Shape::ConceptMass { ref spec } => spec
-            .outline
-            .iter()
-            .chain(spec.holes.iter().flatten())
-            .copied()
-            .collect(),
+        Shape::GsmObject { ref spec } => spec
+            .snapshot(e.id, project.elevation(e.story))
+            .map(|g| {
+                let mut nodes: Vec<_> = g.hotspots.iter().map(|p| Point::new(p.x, p.y)).collect();
+                nodes.push(spec.position);
+                nodes
+            })
+            .unwrap_or_default(),
+        Shape::Drafting { .. } => crate::drafting::derive(project, e)
+            .map(|g| g.geometry.edit_nodes)
+            .unwrap_or_default(),
+        Shape::ConceptMass { ref spec } => spec.plan_edit_nodes(),
         Shape::Zone { ref spec } => spec
             .outline
             .iter()
@@ -1279,10 +1363,42 @@ pub fn element_edit_nodes(project: &Project, e: &Element) -> Vec<Point> {
             .copied()
             .collect(),
         Shape::Column { .. } => crate::column::edit_nodes(e),
+        Shape::Morph { ref spec } => spec
+            .vertices
+            .iter()
+            .map(|p| Point::new(p[0], p[1]))
+            .collect(),
+        Shape::Railing { ref spec } => vec![spec.start, spec.end],
         Shape::Stair { .. } => footprint(e).into_iter().collect(),
         Shape::Polyline { ref points, .. } => points.clone(),
         Shape::Opening { .. } => element_footprint(project, e).into_iter().collect(),
     }
+}
+
+/// Same nodes from the authoritative editor's current derived read. An invalid
+/// cached GSM stays invalid instead of executing its script again on hover.
+pub fn element_edit_nodes_with_batch(
+    project: &Project,
+    e: &Element,
+    batch: &crate::derivation_cache::GeometryBatch,
+) -> Vec<Point> {
+    if let Shape::GsmObject { spec } = &e.shape {
+        return batch
+            .source(e.id)
+            .ok()
+            .and_then(|h| match h.source.as_ref() {
+                crate::derivation_cache::GeometrySource::GsmObject(g) => Some(
+                    g.hotspots
+                        .iter()
+                        .map(|p| Point::new(p.x, p.y))
+                        .chain(std::iter::once(spec.position))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default();
+    }
+    element_edit_nodes(project, e)
 }
 
 /// Archicad-style editing selection: an element is included when at least one
@@ -1297,6 +1413,19 @@ pub fn element_has_node_in_polygon(project: &Project, e: &Element, polygon: &[Po
 /// Visibility selection for 3D uses geometric overlap, so a wall segment
 /// crossing the marquee is included even when neither endpoint is inside.
 pub fn element_intersects_polygon(project: &Project, e: &Element, polygon: &[Point]) -> bool {
+    if matches!(e.shape, Shape::Morph { .. }) {
+        return crate::morph::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Railing { .. }) {
+        return crate::railing::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Drafting { .. }) {
+        return polygon.len() >= 3
+            && crate::drafting::derive(project, e)
+                .is_ok_and(|g| g.geometry.intersects_polygon(polygon));
+    }
     if matches!(e.shape, Shape::ConceptMass { .. } | Shape::Zone { .. }) {
         return if matches!(e.shape, Shape::ConceptMass { .. }) {
             crate::concept_mass::derive(e, project.elevation(e.story))
@@ -1434,6 +1563,28 @@ pub(crate) fn path_fully_inside_polygon(points: &[Point], closed: bool, polygon:
 }
 
 pub fn element_fully_inside_polygon(project: &Project, e: &Element, polygon: &[Point]) -> bool {
+    if matches!(e.shape, Shape::Morph { .. }) {
+        return crate::morph::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_triangles
+                .iter()
+                .all(|t| path_fully_inside_polygon(t, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Railing { .. }) {
+        return crate::railing::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|p| path_fully_inside_polygon(p, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Drafting { .. }) {
+        return polygon.len() >= 3
+            && crate::drafting::derive(project, e)
+                .is_ok_and(|g| g.geometry.fully_inside_polygon(polygon));
+    }
+
     if matches!(
         e.shape,
         Shape::Column {
@@ -3202,122 +3353,89 @@ fn hit_plan_impl(
     tolerance: f64,
     batch: Option<&crate::derivation_cache::GeometryBatch>,
 ) -> Option<u64> {
-    project
-        .elements
-        .iter()
-        .rev()
-        .filter(|e| project.plan_options.element_visible(e, &project.layers))
-        .find(|e| {
-            e.story == story
-                && e.worksheet == project.plan_options.active_worksheet
-                && matches!(e.shape, Shape::Opening { .. })
-                && if let Some((outline, holes)) = e.authored_prism_rings() {
-                    (contains(p, &outline) && !holes.iter().any(|h| contains(p, h)))
-                        || std::iter::once(&outline)
-                            .chain(holes.iter())
-                            .any(|ring| polygon_edge_distance(p, ring) <= tolerance)
-                } else if matches!(e.shape, Shape::Slab { .. }) {
-                    slab_contains(e, p)
-                        || crate::slab_geometry::outlines(e)
-                            .iter()
-                            .any(|outline| polygon_edge_distance(p, outline) <= tolerance)
-                } else {
-                    contains(p, &plan_hit_outline(project, e, e.story, batch))
-                        || opening_symbol_hit(project, e, p, tolerance, batch)
+    let mut parts = crate::display_order::elements(project)
+        .into_iter()
+        .flat_map(|e| {
+            let body = (
+                crate::display_order::level(project, e),
+                crate::display_order::default_level(e),
+                e,
+                false,
+            );
+            let label = matches!(e.shape, Shape::Zone { .. }).then(|| {
+                (
+                    crate::display_order::zone_label_level(project, e),
+                    5,
+                    e,
+                    true,
+                )
+            });
+            std::iter::once(body).chain(label)
+        })
+        .collect::<Vec<_>>();
+    parts
+        .sort_by_key(|(level, class, _, _)| (std::cmp::Reverse(*level), std::cmp::Reverse(*class)));
+    parts.into_iter().rev()
+        .filter(|(_,_,e,_)| project.plan_options.element_visible(e, &project.layers))
+        .find(|(_,_,e,label)| {
+            if !element_on_plan_story(project, e, story)
+                || e.worksheet != project.plan_options.active_worksheet
+            {
+                return false;
+            }
+            if *label {
+                // World-space callers can hit the stamp anchor. The canvas adds
+                // its actual font-layout rectangle in screen coordinates.
+                return matches!(&e.shape, Shape::Zone { spec } if spec.label_point().distance(p) <= tolerance.max(1e-6));
+            }
+            if let Shape::Roof { spec } = &e.shape {
+                let contour = spec.footprint_contour();
+                return contour.contains(p) || contour.rings().any(|ring| polygon_edge_distance(p,ring) <= tolerance);
+            }
+            if let Shape::Polyline { points, arcs } = &e.shape {
+                return polyline_path(points, arcs)
+                    .windows(2)
+                    .any(|w| segment_distance(p, w[0], w[1]) <= tolerance);
+            }
+            if matches!(e.shape, Shape::Morph { .. }) {
+                let hit=|g:&crate::morph::MorphSnapshot| g.plan_triangles.iter().any(|t|contains(p,t)) || g.plan_paths.iter().any(|path|path.windows(2).any(|w|segment_distance(p,w[0],w[1])<=tolerance));
+                if let Some(batch)=batch {
+                    return batch.source(e.id).is_ok_and(|handle| matches!(handle.source.as_ref(),crate::derivation_cache::GeometrySource::Morph(g) if hit(&g.geometry)));
                 }
+                return crate::morph::derive(project,e).is_ok_and(|g|hit(&g.geometry));
+            }
+            if matches!(e.shape, Shape::Railing { .. }) {
+                return crate::railing::derive(project,e).is_ok_and(|g|g.geometry.plan_paths.iter().any(|path|contains(p,path)||polygon_edge_distance(p,path)<=tolerance));
+            }
+            if matches!(e.shape, Shape::Drafting { .. }) {
+                return crate::drafting::derive(project, e)
+                    .is_ok_and(|g| g.geometry.hit(p, tolerance));
+            }
+            if matches!(e.shape,Shape::GsmObject{..}){
+                if let Some(Ok(handle))=batch.map(|b|b.source(e.id)){if let crate::derivation_cache::GeometrySource::GsmObject(g)=handle.source.as_ref(){return g.plan_hit(p,tolerance);}}
+                return crate::gsm::instance::derive(e,project.elevation(e.story)).is_ok_and(|g|g.plan_hit(p,tolerance));
+            }
+            if let Some((outline, holes)) = e.authored_prism_rings() {
+                return (contains(p, &outline) && !holes.iter().any(|h| contains(p, h)))
+                    || std::iter::once(&outline)
+                        .chain(holes.iter())
+                        .any(|ring| polygon_edge_distance(p, ring) <= tolerance);
+            }
+            if matches!(e.shape, Shape::Slab { .. }) {
+                return slab_contains(e, p)
+                    || crate::slab_geometry::outlines(e)
+                        .iter()
+                        .any(|outline| polygon_edge_distance(p, outline) <= tolerance);
+            }
+            let outline = plan_hit_outline(project, e, story, batch);
+            contains(p, &outline)
+                || polygon_edge_distance(p, &outline) <= tolerance
+                || (matches!(e.shape, Shape::Opening { .. })
+                    && opening_symbol_hit(project, e, p, tolerance, batch))
+                || (matches!(e.shape, Shape::Wall { .. })
+                    && crate::wall_geometry::project_station(e, p).1 <= tolerance)
         })
-        .map(|e| e.id)
-        .or_else(|| {
-            project
-                .elements
-                .iter()
-                .rev()
-                .filter(|e| project.plan_options.element_visible(e, &project.layers))
-                .filter(|e| {
-                    e.story == story
-                        && e.worksheet == project.plan_options.active_worksheet
-                        && matches!(e.shape, Shape::Wall { .. })
-                })
-                .find(|e| {
-                    let outline = plan_hit_outline(project, e, e.story, batch);
-                    contains(p, &outline)
-                        || polygon_edge_distance(p, &outline) <= tolerance
-                        || crate::wall_geometry::project_station(e, p).1 <= tolerance
-                })
-                .map(|e| e.id)
-        })
-        .or_else(|| {
-            project
-                .elements
-                .iter()
-                .rev()
-                .filter(|e| project.plan_options.element_visible(e, &project.layers))
-                .find(|e| {
-                    if e.story != story || e.worksheet != project.plan_options.active_worksheet {
-                        return false;
-                    }
-                    if let Shape::Polyline {
-                        ref points,
-                        ref arcs,
-                    } = e.shape
-                    {
-                        polyline_path(points, arcs)
-                            .windows(2)
-                            .any(|pair| segment_distance(p, pair[0], pair[1]) <= tolerance)
-                    } else {
-                        false
-                    }
-                })
-                .map(|e| e.id)
-        })
-        .or_else(|| {
-            project
-                .elements
-                .iter()
-                .rev()
-                .filter(|e| project.plan_options.element_visible(e, &project.layers))
-                .find(|e| {
-                    element_on_plan_story(project, e, story)
-                        && e.worksheet == project.plan_options.active_worksheet
-                        && !matches!(e.shape, Shape::Polyline { .. })
-                        && !matches!(e.shape, Shape::Opening { .. } | Shape::Wall { .. })
-                        && if let Some((outline, holes)) = e.authored_prism_rings() {
-                            (contains(p, &outline) && !holes.iter().any(|h| contains(p, h)))
-                                || std::iter::once(&outline)
-                                    .chain(holes.iter())
-                                    .any(|ring| polygon_edge_distance(p, ring) <= tolerance)
-                        } else if matches!(e.shape, Shape::Slab { .. }) {
-                            slab_contains(e, p)
-                                || crate::slab_geometry::outlines(e)
-                                    .iter()
-                                    .any(|outline| polygon_edge_distance(p, outline) <= tolerance)
-                        } else if matches!(
-                            e.shape,
-                            Shape::Column {
-                                inclination: Some(_),
-                                ..
-                            }
-                        ) {
-                            let outline = element_plan_outline_on_story(project, e, story);
-                            contains(p, &outline) || polygon_edge_distance(p, &outline) <= tolerance
-                        } else if let Shape::Column {
-                            center,
-                            section: crate::column::ColumnSection::Circular { diameter },
-                            ..
-                        } = e.shape
-                        {
-                            center.distance(p) <= diameter / 2.
-                        } else if let Shape::Roof { ref spec } = e.shape {
-                            let c = spec.footprint_contour();
-                            c.contains(p)
-                                || c.rings()
-                                    .any(|ring| polygon_edge_distance(p, ring) <= tolerance)
-                        } else {
-                            contains(p, &element_plan_outline(project, e))
-                        }
-                })
-                .map(|e| e.id)
-        })
+        .map(|(_,_,e,_)| e.id)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3378,7 +3496,10 @@ fn plan_hover_kind_impl(
 
     let mut nearest_node = f64::INFINITY;
     for element in &elements {
-        let nodes = element_edit_nodes(project, element);
+        let nodes = match batch {
+            Some(batch) => element_edit_nodes_with_batch(project, element, batch),
+            None => element_edit_nodes(project, element),
+        };
         for node in nodes {
             nearest_node = nearest_node.min(p.distance(node));
         }
@@ -3390,6 +3511,31 @@ fn plan_hover_kind_impl(
     let mut nearest_edge = f64::INFINITY;
     for element in &elements {
         match element.shape {
+            Shape::GsmObject { ref spec } => {
+                if let Some(batch) = batch {
+                    if let Ok(h) = batch.source(element.id)
+                        && let crate::derivation_cache::GeometrySource::GsmObject(g) =
+                            h.source.as_ref()
+                    {
+                        for [a, b] in &g.plan_lines {
+                            nearest_edge = nearest_edge.min(segment_distance(p, *a, *b));
+                        }
+                    }
+                } else if let Ok(g) = spec.snapshot(element.id, project.elevation(element.story)) {
+                    for [a, b] in g.plan_lines {
+                        nearest_edge = nearest_edge.min(segment_distance(p, a, b));
+                    }
+                }
+            }
+            Shape::Drafting { .. } => {
+                if let Ok(g) = crate::drafting::derive(project, element) {
+                    for path in g.geometry.plan_paths {
+                        for w in path.windows(2) {
+                            nearest_edge = nearest_edge.min(segment_distance(p, w[0], w[1]));
+                        }
+                    }
+                }
+            }
             Shape::ConceptMass { ref spec } => {
                 for ring in &spec.paths() {
                     nearest_edge = nearest_edge.min(polygon_edge_distance(p, ring));
@@ -3421,6 +3567,11 @@ fn plan_hover_kind_impl(
             Shape::Roof { ref spec } => {
                 for ring in spec.footprint_contour().rings() {
                     nearest_edge = nearest_edge.min(polygon_edge_distance(p, ring));
+                }
+            }
+            Shape::Railing { .. } | Shape::Morph { .. } => {
+                for path in element_plan_paths(project, element) {
+                    nearest_edge = nearest_edge.min(polygon_edge_distance(p, &path));
                 }
             }
             Shape::Beam { .. } | Shape::Column { .. } | Shape::Stair { .. } => {
@@ -3490,6 +3641,36 @@ pub fn snap_filtered(
     p: Point,
     tolerance: f64,
     enabled: bool,
+    allow_candidate: impl FnMut(&Element, Point, SnapKind) -> bool,
+) -> (Point, SnapKind) {
+    snap_filtered_impl(project, story, p, tolerance, enabled, None, allow_candidate)
+}
+pub fn snap_filtered_with_batch(
+    project: &Project,
+    story: u32,
+    p: Point,
+    tolerance: f64,
+    enabled: bool,
+    batch: &crate::derivation_cache::GeometryBatch,
+    allow_candidate: impl FnMut(&Element, Point, SnapKind) -> bool,
+) -> (Point, SnapKind) {
+    snap_filtered_impl(
+        project,
+        story,
+        p,
+        tolerance,
+        enabled,
+        Some(batch),
+        allow_candidate,
+    )
+}
+fn snap_filtered_impl(
+    project: &Project,
+    story: u32,
+    p: Point,
+    tolerance: f64,
+    enabled: bool,
+    batch: Option<&crate::derivation_cache::GeometryBatch>,
     mut allow_candidate: impl FnMut(&Element, Point, SnapKind) -> bool,
 ) -> (Point, SnapKind) {
     if !enabled {
@@ -3504,7 +3685,7 @@ pub fn snap_filtered(
         if matches!(e.shape, Shape::Opening { .. }) {
             continue;
         }
-        let pts = element_snap_points(project, e, story);
+        let pts = element_snap_points_impl(project, e, story, batch);
         for (q, k) in pts {
             if !allow_candidate(e, q, k) {
                 continue;
@@ -3535,7 +3716,59 @@ pub fn snap_filtered(
 /// Shared model snap candidates for the active view and transformed references.
 /// Reference callers supply their displayed story and scope without mutating a Project.
 pub fn element_snap_points(project: &Project, e: &Element, story: u32) -> Vec<(Point, SnapKind)> {
+    element_snap_points_impl(project, e, story, None)
+}
+fn element_snap_points_impl(
+    project: &Project,
+    e: &Element,
+    story: u32,
+    batch: Option<&crate::derivation_cache::GeometryBatch>,
+) -> Vec<(Point, SnapKind)> {
+    if let (Shape::GsmObject { spec }, Some(batch)) = (&e.shape, batch) {
+        return batch
+            .source(e.id)
+            .ok()
+            .and_then(|h| match h.source.as_ref() {
+                crate::derivation_cache::GeometrySource::GsmObject(g) => Some(
+                    g.plan_lines
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .chain(g.hotspots.iter().map(|p| Point::new(p.x, p.y)))
+                        .chain(std::iter::once(spec.position))
+                        .map(|p| (p, SnapKind::SnapPoint))
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default();
+    }
     let mut pts: Vec<(Point, SnapKind)> = match &e.shape {
+        Shape::Morph { spec } => spec
+            .vertices
+            .iter()
+            .map(|p| (Point::new(p[0], p[1]), SnapKind::SnapPoint))
+            .collect(),
+        Shape::Railing { spec } => vec![
+            (spec.start, SnapKind::SnapPoint),
+            (spec.end, SnapKind::SnapPoint),
+        ],
+        Shape::GsmObject { spec } => spec
+            .snapshot(e.id, project.elevation(e.story))
+            .map(|g| {
+                g.plan_lines
+                    .into_iter()
+                    .flatten()
+                    .chain(g.hotspots.into_iter().map(|p| Point::new(p.x, p.y)))
+                    .chain(std::iter::once(spec.position))
+                    .map(|p| (p, SnapKind::SnapPoint))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Shape::Drafting { .. } => element_edit_nodes(project, e)
+            .into_iter()
+            .map(|p| (p, SnapKind::Endpoint))
+            .collect(),
         Shape::Slab { .. } => slab_snap_points(e),
         Shape::Column {
             inclination: Some(_),
@@ -3658,20 +3891,34 @@ pub fn polyline_snap_target(
         element.story == story && element.worksheet == project.plan_options.active_worksheet
     }) {
         let (nodes, segments): (Vec<Point>, Vec<(Point, Point)>) = match &element.shape {
-            Shape::ConceptMass { spec } => {
-                let nodes = spec
-                    .outline
-                    .iter()
-                    .chain(spec.holes.iter().flatten())
-                    .copied()
-                    .collect();
-                let segments = spec
-                    .paths()
-                    .iter()
-                    .flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])))
-                    .collect();
-                (nodes, segments)
-            }
+            Shape::Morph { .. } => (
+                element_edit_nodes(project, element),
+                element_plan_paths(project, element)
+                    .into_iter()
+                    .flat_map(|path| path.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+                    .collect(),
+            ),
+            Shape::Railing { spec } => (vec![spec.start, spec.end], vec![(spec.start, spec.end)]),
+            Shape::GsmObject { spec } => (
+                element_edit_nodes(project, element),
+                spec.snapshot(element.id, project.elevation(element.story))
+                    .map(|g| g.plan_lines.into_iter().map(|[a, b]| (a, b)).collect())
+                    .unwrap_or_default(),
+            ),
+            Shape::Drafting { spec } => (
+                element_edit_nodes(project, element),
+                spec.path()
+                    .map(|(points, arcs)| {
+                        points
+                            .windows(2)
+                            .enumerate()
+                            .filter(|(i, _)| arcs.get(*i).copied().flatten().is_none())
+                            .map(|(_, w)| (w[0], w[1]))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+            Shape::ConceptMass { spec } => (spec.plan_edit_nodes(), spec.plan_edit_segments()),
             Shape::Zone { spec } => {
                 let nodes = spec.outline.clone();
                 let segments = std::iter::once(&spec.outline)
@@ -3872,6 +4119,23 @@ pub fn corners(project: &Project, e: &Element) -> [DVec3; 8] {
             .unwrap_or([DVec3::ZERO; 8]);
     }
 
+    if let Shape::ConceptMass { ref spec } = e.shape
+        && spec.is_locally_edited()
+    {
+        if let Ok(g) = crate::concept_mass::derive(e, project.elevation(e.story)) {
+            let [a, b] = g.bounds;
+            return [
+                DVec3::new(a.x, a.y, a.z),
+                DVec3::new(b.x, a.y, a.z),
+                DVec3::new(b.x, b.y, a.z),
+                DVec3::new(a.x, b.y, a.z),
+                DVec3::new(a.x, a.y, b.z),
+                DVec3::new(b.x, a.y, b.z),
+                DVec3::new(b.x, b.y, b.z),
+                DVec3::new(a.x, b.y, b.z),
+            ];
+        }
+    }
     let base = project.elevation(e.story);
     if matches!(e.shape, Shape::Roof { .. }) {
         return crate::roof_geometry::derive(e, base)
@@ -3879,6 +4143,10 @@ pub fn corners(project: &Project, e: &Element) -> [DVec3; 8] {
             .unwrap_or([DVec3::ZERO; 8]);
     }
     let (bottom, top) = match e.shape {
+        Shape::GsmObject { ref spec } => spec
+            .bounds(base)
+            .map(|[a, b]| (a.z, b.z))
+            .unwrap_or((base, base)),
         Shape::ConceptMass { ref spec } => (
             base + spec.bottom_offset,
             base + spec.bottom_offset + spec.height,
@@ -3907,8 +4175,24 @@ pub fn corners(project: &Project, e: &Element) -> [DVec3; 8] {
             let top = base + e.slab_contour.as_ref().map_or(0., |c| c.elevation);
             (top - thickness, top)
         }
+        Shape::Morph { ref spec } => (
+            base + spec
+                .vertices
+                .iter()
+                .map(|p| p[2])
+                .fold(f64::INFINITY, f64::min),
+            base + spec
+                .vertices
+                .iter()
+                .map(|p| p[2])
+                .fold(f64::NEG_INFINITY, f64::max),
+        ),
+        Shape::Railing { ref spec } => (
+            base + spec.bottom_offset,
+            base + spec.bottom_offset + spec.height,
+        ),
         Shape::Stair { ref spec } => (base, base + spec.total_rise),
-        Shape::Polyline { .. } => (base, base),
+        Shape::Polyline { .. } | Shape::Drafting { .. } => (base, base),
         Shape::Opening { sill, height, .. } => (base + sill, base + sill + height),
     };
     let p = element_footprint(project, e);
@@ -3928,6 +4212,21 @@ pub struct Camera {
     pub pitch: f64,
     pub span: f64,
     pub target: DVec3,
+}
+
+/// Exact nearest hit on the shared model geometry, in model metres. This is a
+/// surface query; projected selection tolerance is not a substitute for depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelSurfaceHit {
+    pub element_id: u64,
+    pub position_m: DVec3,
+    pub ray_distance_m: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelInputHit {
+    pub element_id: u64,
+    pub position_m: DVec3,
+    pub endpoint: bool,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -3952,6 +4251,11 @@ fn clipped_pick_triangles(
         .map_err(|m| GeometryDiagnostic::error(e.id, "INVALID_VIEW_CLIP", "clipping", m))?;
     let clip_error = |code, m| GeometryDiagnostic::error(e.id, code, "clipping", m);
     Ok(match &e.shape {
+        Shape::GsmObject { .. } => {
+            crate::gsm::instance::derive(e, project.elevation(e.story))?
+                .clipped(clip, z)?
+                .triangles
+        }
         Shape::ConceptMass { .. } => crate::concept_mass::derive(e, project.elevation(e.story))?
             .clipped(&area.vertices, z)?
             .triangles()
@@ -3996,6 +4300,36 @@ fn clipped_pick_triangles(
                 .mesh
                 .triangles
         }
+        Shape::Morph { .. } => {
+            crate::cutaway_view::clip_morph_mesh(
+                &crate::morph::derive(project, e)?.geometry,
+                clip,
+                z,
+            )
+            .map_err(|message| {
+                crate::derived_geometry::GeometryDiagnostic::error(
+                    e.id,
+                    "MORPH_CLIP_FAILED",
+                    "solid",
+                    message,
+                )
+            })?
+            .triangles
+        }
+        Shape::Railing { .. } => {
+            crate::railing::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "RAILING_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
         Shape::Stair { .. } => {
             crate::stair_geometry::derive(project, e)?
                 .clipped(clip, z)?
@@ -4003,7 +4337,7 @@ fn clipped_pick_triangles(
                 .mesh
                 .triangles
         }
-        Shape::Polyline { .. } => Vec::new(),
+        Shape::Polyline { .. } | Shape::Drafting { .. } => Vec::new(),
     })
 }
 
@@ -4187,6 +4521,19 @@ impl Camera {
         aspect: f64,
         filter: ModelViewFilter<'_>,
     ) -> Result<Option<u64>, crate::derived_geometry::GeometryDiagnostic> {
+        self.surface_hit_in_view_cached(read, ndc, aspect, filter)
+            .map(|hit| hit.map(|hit| hit.element_id))
+    }
+
+    /// Share the existing visibility, clipping, analytic surfaces and nearest
+    /// ordering with selection while retaining the actual world hit for tools.
+    pub fn surface_hit_in_view_cached(
+        &self,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        ndc: [f64; 2],
+        aspect: f64,
+        filter: ModelViewFilter<'_>,
+    ) -> Result<Option<ModelSurfaceHit>, crate::derived_geometry::GeometryDiagnostic> {
         crate::geometry_validation::validate_clip_context(
             filter.marquee.map(|a| a.vertices.as_slice()),
             filter.marquee.and_then(|a| a.z_range),
@@ -4213,19 +4560,124 @@ impl Camera {
                 continue;
             }
             let handle = read.source(e.id)?;
-            if let Some(t) = handle.source.ray_hit(
-                origin,
-                dir,
-                area.map(|a| a.vertices.as_slice()),
-                area.and_then(|a| a.z_range),
-            )? {
+            let planes = project.plan_options.cutaway.active_planes();
+            let distance = if planes.is_empty() {
+                handle.source.ray_hit(
+                    origin,
+                    dir,
+                    area.map(|a| a.vertices.as_slice()),
+                    area.and_then(|a| a.z_range),
+                )?
+            } else {
+                let Ok(mesh) = read.cutaway_mesh(
+                    e.id,
+                    area.map(|a| a.vertices.as_slice()),
+                    area.and_then(|a| a.z_range),
+                    planes,
+                ) else {
+                    // The scene reports and omits an invalid clipped object.
+                    // It must not block picking every other visible object.
+                    continue;
+                };
+                mesh.triangles
+                    .iter()
+                    .filter_map(|t| {
+                        let [a, b, c] = t.points;
+                        ray_triangle(origin, dir, a, b, c)
+                    })
+                    .min_by(f64::total_cmp)
+            };
+            if let Some(t) = distance {
                 if t < nearest {
                     nearest = t;
-                    hit = Some(e.id);
+                    hit = Some(ModelSurfaceHit {
+                        element_id: e.id,
+                        position_m: origin + dir * t,
+                        ray_distance_m: t,
+                    });
                 }
             }
         }
         Ok(hit)
+    }
+    /// Screen tolerance chooses an authored world vertex; it never supplies
+    /// depth. Test visibility at the vertex's own ray, including occluders.
+    pub fn input_hit_in_view_cached(
+        &self,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        ndc: [f64; 2],
+        viewport: [f64; 2],
+        tolerance: f64,
+        filter: ModelViewFilter<'_>,
+    ) -> Result<Option<ModelInputHit>, crate::derived_geometry::GeometryDiagnostic> {
+        if viewport.iter().any(|v| !v.is_finite() || *v <= 0.) {
+            return Err(crate::derived_geometry::GeometryDiagnostic::error(
+                0,
+                "INVALID_INPUT_VIEWPORT",
+                "query",
+                "Input viewport must have finite positive dimensions",
+            ));
+        }
+        let aspect = viewport[0] / viewport[1];
+        let surface = self.surface_hit_in_view_cached(read, ndc, aspect, filter)?;
+        let fallback = surface.map(|hit| ModelInputHit {
+            element_id: hit.element_id,
+            position_m: hit.position_m,
+            endpoint: false,
+        });
+        if tolerance <= 0. || !tolerance.is_finite() {
+            return Ok(fallback);
+        }
+        let matrix = self.matrix(aspect);
+        let mut candidates = Vec::new();
+        let project = read.project();
+        for e in &project.elements {
+            if !read.model_includes_valid_clip(e.id, filter)? {
+                continue;
+            }
+            for point in read.source(e.id)?.source.model_input_vertices() {
+                if let Some(area) = filter.clip_area() {
+                    if !contains(Point::new(point.x, point.y), &area.vertices)
+                        || area
+                            .z_range
+                            .is_some_and(|(a, b)| point.z < a.min(b) || point.z > a.max(b))
+                    {
+                        continue;
+                    }
+                }
+                let clip = matrix * point.extend(1.);
+                if !clip.is_finite() || clip.w <= 0. {
+                    continue;
+                }
+                let q = clip.truncate() / clip.w;
+                if !(0. ..=1.).contains(&q.z) {
+                    continue;
+                }
+                let distance =
+                    ((q.x - ndc[0]) * viewport[0] * 0.5).hypot((q.y - ndc[1]) * viewport[1] * 0.5);
+                if distance <= tolerance {
+                    candidates.push((distance, e.id, point, [q.x, q.y]));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let eye = self.eye(aspect);
+        for (_, id, point, projected) in candidates {
+            let depth = point.distance(eye);
+            let epsilon = (depth * 1e-9).max(1e-6);
+            if self
+                .surface_hit_in_view_cached(read, projected, aspect, filter)?
+                .is_some_and(|hit| hit.position_m.distance(eye) + epsilon < depth)
+            {
+                continue;
+            }
+            return Ok(Some(ModelInputHit {
+                element_id: id,
+                position_m: point,
+                endpoint: true,
+            }));
+        }
+        Ok(fallback)
     }
     pub fn pick_in_view(
         &self,
@@ -4234,6 +4686,14 @@ impl Camera {
         aspect: f64,
         filter: ModelViewFilter<'_>,
     ) -> Option<u64> {
+        if !project.plan_options.cutaway.active_planes().is_empty() {
+            let mut cache = crate::derivation_cache::DerivationCache::default();
+            let mut read = cache.read(project, 0, 0).ok()?;
+            return self
+                .pick_in_view_cached(&mut read, ndc, aspect, filter)
+                .ok()
+                .flatten();
+        }
         if crate::geometry_validation::validate_clip_context(
             filter.marquee.map(|a| a.vertices.as_slice()),
             filter.marquee.and_then(|a| a.z_range),
@@ -4248,11 +4708,10 @@ impl Camera {
         let mut hit = None;
         let mut nearest = f64::INFINITY;
         let mut wall_queries = crate::wall_solid::WallQuery::new(project);
-        for e in project
-            .elements
-            .iter()
-            .filter(|e| !matches!(e.shape, Shape::Polyline { .. }) && filter.includes(project, e))
-        {
+        for e in project.elements.iter().filter(|e| {
+            !matches!(e.shape, Shape::Polyline { .. } | Shape::Drafting { .. })
+                && filter.includes(project, e)
+        }) {
             if matches!(e.shape, Shape::Wall { .. } | Shape::Opening { .. }) {
                 let clip = if !filter.outside_marquee && !filter.selection_only {
                     filter.marquee
@@ -4293,6 +4752,28 @@ impl Camera {
                     .flatten()
                 {
                     if let Some(t) = ray_triangle(origin, dir, a, b, c)
+                        && t < nearest
+                    {
+                        nearest = t;
+                        hit = Some(e.id);
+                    }
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Morph { .. }) {
+                if let Ok(g) = crate::morph::derive(project, e) {
+                    if let Ok(Some(t)) = g.geometry.ray_hit(origin, dir) {
+                        if t < nearest {
+                            nearest = t;
+                            hit = Some(e.id);
+                        }
+                    }
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Railing { .. }) {
+                if let Ok(g) = crate::railing::derive(project, e) {
+                    if let Some(t) = g.geometry.ray_hit(origin, dir)
                         && t < nearest
                     {
                         nearest = t;

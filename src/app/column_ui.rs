@@ -108,29 +108,19 @@ impl AtelierApp {
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
         )
         .ui(ui, |ui| {
-            ui.add_enabled_ui(self.host.document.editor.anchor.is_none(), |ui| {
-                ui.horizontal(|ui| {
-                    let before = self.host.document.editor.column_two_click;
-                    ui.selectable_value(
-                        &mut self.host.document.editor.column_two_click,
-                        false,
-                        self.language.translate("Single-click column"),
-                    );
-                    ui.selectable_value(
-                        &mut self.host.document.editor.column_two_click,
-                        true,
-                        self.language.translate("Two-click column"),
-                    );
-                    if before != self.host.document.editor.column_two_click {
-                        self.host.document.editor.status =
-                            if self.host.document.editor.column_two_click {
-                                "Column · Click the base axis point"
-                            } else {
-                                "Column · Click to place a centered column"
-                            }
-                            .into();
-                    }
-                });
+            ui.horizontal(|ui| {
+                let mut two_click = self.host.document.editor.column_two_click;
+                ui.selectable_value(
+                    &mut two_click,
+                    false,
+                    self.language.translate("Single-click column"),
+                );
+                ui.selectable_value(
+                    &mut two_click,
+                    true,
+                    self.language.translate("Two-click column"),
+                );
+                self.change_drawing_method(crate::drawing_input::DrawingMethod::Column(two_click));
             });
             ui.add_enabled_ui(!self.host.document.editor.column_two_click, |ui| {
                 ui.horizontal(|ui| {

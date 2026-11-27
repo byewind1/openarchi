@@ -261,7 +261,7 @@ impl AtelierApp {
             ui.strong(format!("{}. {}", index + 1, section.heading));
             if let Some(figure) = report.figure(p, index) {
                 ui.label(l.translate(figure.status(p).label()));
-                Self::paint_figure(ui, figure, l, 460.);
+                Self::paint_figure(ui, figure, l, 460., &p.surfaces);
             } else {
                 ui.label(l.translate("Figure is missing"));
             }

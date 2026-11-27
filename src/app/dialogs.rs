@@ -24,8 +24,17 @@ impl AtelierApp {
                     ))
                     .color(MUTED),
                 );
+                self.selection_settings_notice(ui);
                 ui.separator();
-                Self::element_fields(ui, &mut element, &stories, "dialog", self.language);
+                Self::element_fields(
+                    ui,
+                    &mut element,
+                    &stories,
+                    "dialog",
+                    self.language,
+                    &self.host.document.editor.project.surfaces,
+                    None,
+                );
                 if !self.element_settings_error.is_empty() {
                     ui.colored_label(
                         Color32::from_rgb(224, 125, 105),
@@ -58,7 +67,7 @@ impl AtelierApp {
             match self.apply_element_settings() {
                 Ok(()) if accept => self.element_settings = None,
                 Ok(()) => {}
-                Err(error) => self.element_settings_error = error,
+                Err(error) => self.element_settings_error = self.language.translate(&error).into(),
             }
         }
         if cancel || modal.should_close() {
@@ -72,7 +81,10 @@ impl AtelierApp {
         };
         let stories = self.host.document.editor.project.stories.clone();
         let layers = self.host.document.editor.project.layers.clone();
-        let action = dialog.show(ctx, self.language, &stories, &layers);
+        let surfaces = self.host.document.editor.project.surfaces.clone();
+        dialog.selection_total = self.host.document.editor.selection_ids().len();
+        dialog.selection_count = self.selection_settings.as_ref().map_or(1, |s| s.count());
+        let action = dialog.show(ctx, self.language, &stories, &layers, &surfaces);
         if action == WallDialogAction::None {
             self.wall_settings_dialog = Some(dialog);
             return;
@@ -100,10 +112,13 @@ impl AtelierApp {
                         .into();
                     return;
                 };
-                dialog
-                    .draft
-                    .apply_to_element(&mut element)
-                    .and_then(|()| self.host.document.editor.replace_element(element))
+                dialog.draft.apply_to_element(&mut element).and_then(|()| {
+                    if let Some(settings) = &mut self.selection_settings {
+                        settings.apply(&mut self.host.document.editor, &element)
+                    } else {
+                        self.host.document.editor.replace_element(element)
+                    }
+                })
             }
             crate::wall_ui::WallSettingsMode::Default => dialog
                 .draft
@@ -128,7 +143,7 @@ impl AtelierApp {
                 }
             }
             Err(error) => {
-                dialog.error = error;
+                dialog.error = self.language.translate(&error).into();
                 self.wall_settings_dialog = Some(dialog);
             }
         }

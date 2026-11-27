@@ -28,19 +28,224 @@ impl ModelAdapter for JsonAdapter {
             return Err("Project exceeds 32 MB demo limit".into());
         }
         let mut p: Project = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if needs_morph_format(&p) || p.schema_version == 52 {
+            if p.schema_version != 52 || !needs_morph_format(&p) {
+                return Err("Native Morph meshes require document version 52".into());
+            }
+            p.schema_version = if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_grid_element_format(&p) || p.schema_version == 51 {
+            if p.schema_version != 51 || !needs_grid_element_format(&p) {
+                return Err("Native grid elements require document version 51".into());
+            }
+            p.schema_version = if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_spline_format(&p) || p.schema_version == 50 {
+            if p.schema_version != 50 || !needs_spline_format(&p) {
+                return Err("Native cubic Bezier splines require document version 50".into());
+            }
+            p.schema_version = if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_annotation_format(&p) || p.schema_version == 49 {
+            if p.schema_version != 49 || !needs_annotation_format(&p) {
+                return Err("Native static annotations require document version 49".into());
+            }
+            p.schema_version = if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_railing_format(&p) || p.schema_version == 48 {
+            if p.schema_version != 48 || !needs_railing_format(&p) {
+                return Err("Native railings require document version 48".into());
+            }
+            p.schema_version = if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if !p.drawings.publication.is_empty() || p.schema_version == 47 {
+            if p.schema_version != 47 || p.drawings.publication.is_empty() {
+                return Err(
+                    "Saved views, layouts and publisher sets require document version 47".into(),
+                );
+            }
+            p.schema_version = if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_imported_surface_format(&p) || p.schema_version == 46 {
+            if p.schema_version != 46 || !needs_imported_surface_format(&p) {
+                return Err(
+                    "GSM surface bindings and imported surfaces require document version 46".into(),
+                );
+            }
+            p.schema_version = if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_gsm_format(&p) || p.schema_version == 45 {
+            if p.schema_version != 45 || !needs_gsm_format(&p) {
+                return Err("Parametric GSM objects require document version 45".into());
+            }
+            p.schema_version = native_version_without_gsm(&p);
+        }
+        if !p.script_records.is_empty() || p.schema_version == 44 {
+            if p.schema_version != 44 || p.script_records.is_empty() {
+                return Err("Script provenance requires document version 44".into());
+            }
+            p.schema_version = if needs_mass_surface_format(&p) {
+                43
+            } else if needs_mass_deformation_format(&p) {
+                42
+            } else if needs_cad_frame_format(&p) {
+                41
+            } else if needs_image_resize_format(&p) {
+                40
+            } else if needs_drafting_format(&p) {
+                39
+            } else if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
+
+        if needs_mass_surface_format(&p) || p.schema_version == 43 {
+            if p.schema_version != 43 || !needs_mass_surface_format(&p) {
+                return Err("Editable concept mass faces require document version 43".into());
+            }
+            p.schema_version = if needs_mass_deformation_format(&p) {
+                42
+            } else if needs_cad_frame_format(&p) {
+                41
+            } else if needs_image_resize_format(&p) {
+                40
+            } else if needs_drafting_format(&p) {
+                39
+            } else if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
+        if needs_mass_deformation_format(&p) || p.schema_version == 42 {
+            if p.schema_version != 42 || !needs_mass_deformation_format(&p) {
+                return Err("Local concept mass edits require document version 42".into());
+            }
+            p.schema_version = if needs_cad_frame_format(&p) {
+                41
+            } else if needs_image_resize_format(&p) {
+                40
+            } else if needs_drafting_format(&p) {
+                39
+            } else if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
+        if needs_cad_frame_format(&p) || p.schema_version == 41 {
+            if p.schema_version != 41 || !needs_cad_frame_format(&p) {
+                return Err("CAD visibility frames require document version 41".into());
+            }
+            p.schema_version = if needs_image_resize_format(&p) {
+                40
+            } else if needs_drafting_format(&p) {
+                39
+            } else if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
+        if needs_image_resize_format(&p) || p.schema_version == 40 {
+            if p.schema_version != 40 || !needs_image_resize_format(&p) {
+                return Err("Image display scaling requires document version 40".into());
+            }
+            p.schema_version = if needs_drafting_format(&p) {
+                39
+            } else if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
+        if needs_drafting_format(&p) || p.schema_version == 39 {
+            if p.schema_version != 39 || !needs_drafting_format(&p) {
+                return Err("Native drafting primitives require document version 39".into());
+            }
+            p.schema_version = if !p.trace.is_empty() {
+                38
+            } else {
+                native_version_without_trace(&p)
+            };
+        }
         if !p.trace.is_empty() || p.schema_version == 38 {
             if p.schema_version != 38 || p.trace.is_empty() {
                 return Err("Trace settings require native document version 38".into());
             }
-            let mut underlying = p.clone();
-            underlying.trace = Default::default();
-            underlying.schema_version = crate::precision::MODEL_SCHEMA_VERSION;
-            let bytes = self.export(&underlying)?;
-            let value: serde_json::Value =
-                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            p.schema_version = value["schema_version"]
-                .as_u64()
-                .ok_or("Invalid native document version")? as u32;
+            p.schema_version = native_version_without_trace(&p);
         }
         if needs_mass_arc_format(&p) || p.schema_version == 37 {
             if p.schema_version != 37 || !needs_mass_arc_format(&p) {
@@ -418,6 +623,7 @@ impl ModelAdapter for JsonAdapter {
         if legacy_parameters {
             crate::design_process::parametric::migrate_legacy_states(&mut p);
         }
+        p.migrate_legacy_surfaces();
         p.validate()?;
         Ok(p)
     }
@@ -427,7 +633,8 @@ impl ModelAdapter for JsonAdapter {
             || p.elements
                 .iter()
                 .any(|e| matches!(e.shape, crate::model::Shape::ConceptMass { .. }));
-        if p.drawings.diagrams.is_empty()
+        if p.drawings.publication.is_empty()
+            && p.drawings.diagrams.is_empty()
             && p.drawings.reports.is_empty()
             && p.job_archive.is_empty()
             && p.drawings.cad_sources.is_empty()
@@ -439,6 +646,16 @@ impl ModelAdapter for JsonAdapter {
             && p.rules.is_empty()
             && p.design_process.is_empty()
             && p.trace.is_empty()
+            && !needs_drafting_format(p)
+            && !needs_image_resize_format(p)
+            && p.script_records.is_empty()
+            && !needs_gsm_format(p)
+            && !needs_imported_surface_format(p)
+            && !needs_railing_format(p)
+            && !needs_annotation_format(p)
+            && !needs_spline_format(p)
+            && !needs_grid_element_format(p)
+            && !needs_morph_format(p)
         {
             return bounded_project_bytes(serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?);
         }
@@ -446,7 +663,35 @@ impl ModelAdapter for JsonAdapter {
         if let Some(id) = p.job_archive.project_id() {
             value["_openarchi_document_id"] = serde_json::json!(id);
         }
-        value["schema_version"] = serde_json::json!(if !p.trace.is_empty() {
+        value["schema_version"] = serde_json::json!(if needs_morph_format(p) {
+            52
+        } else if needs_grid_element_format(p) {
+            51
+        } else if needs_spline_format(p) {
+            50
+        } else if needs_annotation_format(p) {
+            49
+        } else if needs_railing_format(p) {
+            48
+        } else if !p.drawings.publication.is_empty() {
+            47
+        } else if needs_imported_surface_format(p) {
+            46
+        } else if needs_gsm_format(p) {
+            45
+        } else if !p.script_records.is_empty() {
+            44
+        } else if needs_mass_surface_format(p) {
+            43
+        } else if needs_mass_deformation_format(p) {
+            42
+        } else if needs_cad_frame_format(p) {
+            41
+        } else if needs_image_resize_format(p) {
+            40
+        } else if needs_drafting_format(p) {
+            39
+        } else if !p.trace.is_empty() {
             38
         } else if needs_mass_arc_format(p) {
             37
@@ -460,6 +705,61 @@ impl ModelAdapter for JsonAdapter {
             previous_native_version(p)
         });
         bounded_project_bytes(serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?)
+    }
+}
+fn needs_morph_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::Morph { .. }))
+}
+fn needs_grid_element_format(p: &Project) -> bool {
+    p.elements.iter().any(|e| {
+        matches!(&e.shape, crate::model::Shape::Drafting {spec}
+        if matches!(spec.geometry, crate::drafting::DraftingGeometry::GridElement {..}))
+    })
+}
+fn needs_spline_format(p: &Project) -> bool {
+    p.elements.iter().any(|e| {
+        matches!(&e.shape, crate::model::Shape::Drafting {spec}
+        if matches!(spec.geometry, crate::drafting::DraftingGeometry::Spline {..}))
+    })
+}
+fn needs_annotation_format(p: &Project) -> bool {
+    p.elements.iter().any(|e| {
+        matches!(&e.shape, crate::model::Shape::Drafting {spec}
+        if matches!(spec.geometry, crate::drafting::DraftingGeometry::Annotation {..}))
+    })
+}
+fn needs_railing_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::Railing { .. }))
+}
+fn needs_imported_surface_format(p: &Project) -> bool {
+    p.surfaces.surfaces.iter().any(|s|s.imported.is_some()) || p.elements.iter().any(|e|matches!(&e.shape,crate::model::Shape::GsmObject { spec } if !spec.material_bindings.is_empty()))
+}
+fn needs_gsm_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::GsmObject { .. }))
+}
+fn native_version_without_gsm(p: &Project) -> u32 {
+    if !p.script_records.is_empty() {
+        44
+    } else if needs_mass_surface_format(p) {
+        43
+    } else if needs_mass_deformation_format(p) {
+        42
+    } else if needs_cad_frame_format(p) {
+        41
+    } else if needs_image_resize_format(p) {
+        40
+    } else if needs_drafting_format(p) {
+        39
+    } else if !p.trace.is_empty() {
+        38
+    } else {
+        native_version_without_trace(p)
     }
 }
 /// Use portable separators for asset references written into a document.
@@ -1011,8 +1311,12 @@ fn needs_surface_format(p: &Project) -> bool {
         match v {
             serde_json::Value::Object(m) => {
                 (m.contains_key("outline") && m.contains_key("purpose"))
-                    && m.get("surface")
-                        .is_some_and(|v| v.get("type").and_then(|v| v.as_str()) == Some("solid"))
+                    && m.get("surface").is_some_and(|v| {
+                        matches!(
+                            v.get("type").and_then(|v| v.as_str()),
+                            Some("solid" | "surface")
+                        )
+                    })
                     || m.contains_key("drawing_scale")
                         && m.get("model_3d_style")
                             .is_some_and(|v| v.as_str().is_some_and(|v| v != "shaded_with_edges"))
@@ -1025,9 +1329,73 @@ fn needs_surface_format(p: &Project) -> bool {
     serde_json::to_value(p).is_ok_and(|v| contains(&v))
 }
 
+// Cover stored mass seeds as well as placed elements: older readers must not
+// silently discard authored local edits from either location.
+fn needs_mass_surface_format(p: &Project) -> bool {
+    fn contains(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Object(m) => {
+                (m.contains_key("outline") && m.get("polyhedron").is_some_and(|p| !p.is_null()))
+                    || m.values().any(contains)
+            }
+            serde_json::Value::Array(a) => a.iter().any(contains),
+            _ => false,
+        }
+    }
+    serde_json::to_value(p).is_ok_and(|v| contains(&v))
+}
+fn needs_mass_deformation_format(p: &Project) -> bool {
+    fn contains(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(map) => {
+                (map.contains_key("outline")
+                    && map.contains_key("height")
+                    && map
+                        .get("deformation")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|a| !a.is_empty()))
+                    || map.values().any(contains)
+            }
+            serde_json::Value::Array(values) => values.iter().any(contains),
+            _ => false,
+        }
+    }
+    serde_json::to_value(p).is_ok_and(|v| contains(&v))
+}
 fn needs_mass_arc_format(p: &Project) -> bool {
     p.elements.iter().any(|e| {
         matches!(&e.shape, crate::model::Shape::ConceptMass { spec }
         if !spec.arcs.is_empty() || !spec.hole_arcs.is_empty())
     })
+}
+
+fn needs_drafting_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::Drafting { .. }))
+}
+
+fn needs_cad_frame_format(p: &Project) -> bool {
+    p.drawings.cad_underlays.iter().any(|u| u.frame.is_some())
+}
+
+fn needs_image_resize_format(p: &Project) -> bool {
+    p.drawings
+        .pages
+        .iter()
+        .any(|page| page.display_scale != [1., 1.])
+}
+
+fn native_version_without_trace(p: &Project) -> u32 {
+    if needs_mass_arc_format(p) {
+        37
+    } else if crate::cad_reference::needs_extended_format(&p.drawings) {
+        36
+    } else if !p.drawings.cad_sources.is_empty() {
+        35
+    } else if needs_surface_format(p) {
+        34
+    } else {
+        previous_native_version(p)
+    }
 }

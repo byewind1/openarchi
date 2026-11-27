@@ -166,6 +166,8 @@ fn selection_figures_map_real_fragments_preserve_holes_and_stale_figures_do_not_
         Material::Concrete,
         Shape::ConceptMass {
             spec: crate::concept_mass::ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: geometry::rectangle_polygon(Point::new(0., 0.), Point::new(10., 10.)),
@@ -199,7 +201,11 @@ fn selection_figures_map_real_fragments_preserve_holes_and_stale_figures_do_not_
         Status::Current
     );
     let layout = diagrams::Layout::new(&figure);
-    let paths = crate::screen_selection::diagram_selection_paths(&figure).unwrap();
+    let paths = crate::screen_selection::diagram_selection_paths(
+        &figure,
+        &app.host.document.editor.project.surfaces,
+    )
+    .unwrap();
     let pp = |x, y| {
         let p = layout.point(Point::new(x, y));
         Point::new(p[0], p[1])

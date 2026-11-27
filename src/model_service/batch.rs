@@ -34,6 +34,22 @@ pub struct NamedElement {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReferencedCommand {
+    Worksheet {
+        edit: crate::worksheet::WorksheetEdit,
+    },
+    ImportSurfaces {
+        candidate_ids: Vec<String>,
+    },
+    SetGsmLibraries {
+        sources: Vec<crate::gsm::catalog::Registration>,
+    },
+    ScriptRecord {
+        record: crate::scripting::Record,
+    },
+    PatchSpatial {
+        target: ElementReference,
+        patch: crate::spatial_edit::SpatialPatch,
+    },
     Constraint {
         edit: crate::constraints::Edit,
     },
@@ -42,6 +58,9 @@ pub enum ReferencedCommand {
     },
     Diagram {
         edit: crate::diagrams::Edit,
+    },
+    Publication {
+        edit: crate::publication::Edit,
     },
     Rules {
         edit: crate::rules::RuleEdit,
@@ -68,6 +87,9 @@ pub enum ReferencedCommand {
     },
     Set3dStyle {
         style: crate::view_settings::Model3dStyle,
+    },
+    Cutaway {
+        edit: crate::cutaway::CutawayEdit,
     },
     SetStoryElevation {
         story: u32,
@@ -209,6 +231,21 @@ impl Editor {
                 "Batch exceeds 100000 creates or edits",
             ));
         }
+        if request
+            .edits
+            .iter()
+            .any(|e| matches!(e, ReferencedCommand::Worksheet { .. }))
+            && (!request.creates.is_empty()
+                || request
+                    .edits
+                    .iter()
+                    .any(|e| !matches!(e, ReferencedCommand::Worksheet { .. })))
+        {
+            return Err(error(
+                "WORKSHEET_REQUIRES_SEPARATE_BATCH",
+                "Worksheet edits cannot share a batch with element or other settings edits",
+            ));
+        }
         let existing: HashSet<_> = self.project.elements.iter().map(|e| e.id).collect();
         let mut names = BTreeMap::new();
         let mut next_id = self.project.next_id;
@@ -249,17 +286,59 @@ impl Editor {
                 group: false,
             });
         }
+        // Settings edits compose in request order, before the disposable Editor
+        // executes them. A fresh clone of the original Project for each edit
+        // would overwrite earlier settings in this same atomic batch.
+        let mut plan = self.project.plan_options.clone();
+        let mut surface_library = self.project.surfaces.clone();
+        let mut worksheet_document = None;
         for edit in &request.edits {
             commands.push(match edit {
+                ReferencedCommand::Worksheet { edit } => {
+                    let baseline = worksheet_document
+                        .as_ref()
+                        .unwrap_or(&self.project.drawings);
+                    let (document, _) =
+                        crate::worksheet::plan_document(&self.project, baseline, edit)
+                            .map_err(|message| error("INVALID_WORKSHEET", message))?;
+                    worksheet_document = Some(document.clone());
+                    ModelCommand::SetDrawings { document }
+                }
+                ReferencedCommand::ImportSurfaces { candidate_ids } => {
+                    if candidate_ids.is_empty() || candidate_ids.len() > 32 {
+                        return Err(error("VALIDATION_FAILED", "Import 1–32 surfaces at a time"));
+                    }
+                    for id in candidate_ids {
+                        crate::gsm::surface_catalog::resolve(id)
+                            .map_err(|e| error("VALIDATION_FAILED", e))?
+                            .add_to(&mut surface_library)
+                            .map_err(|e| error("VALIDATION_FAILED", e))?;
+                    }
+                    ModelCommand::SetSurfaces {
+                        library: surface_library.clone(),
+                    }
+                }
+                ReferencedCommand::PatchSpatial { target, patch } => {
+                    ModelCommand::PatchSpatialElement {
+                        id: resolve(target, &names, &existing)?,
+                        patch: patch.clone(),
+                    }
+                }
                 ReferencedCommand::MassSpaces { edit } => {
                     ModelCommand::MassSpaces { edit: edit.clone() }
                 }
                 ReferencedCommand::Diagram { edit } => ModelCommand::Diagram { edit: edit.clone() },
+                ReferencedCommand::Publication { edit } => {
+                    ModelCommand::Publication { edit: edit.clone() }
+                }
                 ReferencedCommand::Terrain { edit } => ModelCommand::Terrain { edit: edit.clone() },
                 ReferencedCommand::Constraint { edit } => {
                     ModelCommand::Constraint { edit: edit.clone() }
                 }
                 ReferencedCommand::Rules { edit } => ModelCommand::Rules { edit: edit.clone() },
+                ReferencedCommand::ScriptRecord { record } => ModelCommand::ScriptRecord {
+                    record: record.clone(),
+                },
                 ReferencedCommand::Evidence { edit } => {
                     ModelCommand::Evidence { edit: edit.clone() }
                 }
@@ -276,10 +355,43 @@ impl Editor {
                     }
                 }
                 ReferencedCommand::DetachSiteControlRegion => ModelCommand::DetachSiteControlRegion,
+                ReferencedCommand::SetGsmLibraries { sources } => ModelCommand::SetGsmLibraries {
+                    sources: sources.clone(),
+                },
                 ReferencedCommand::SetSiteContext { context } => ModelCommand::SetSiteContext {
                     context: context.clone(),
                 },
-                ReferencedCommand::Set3dStyle { style } => style.command(&self.project),
+                ReferencedCommand::Set3dStyle { style } => {
+                    plan.model_3d_style = *style;
+                    ModelCommand::SetOptions {
+                        plan: Some(plan.clone()),
+                        design: None,
+                        guide: None,
+                        grid: None,
+                    }
+                }
+                ReferencedCommand::Cutaway { edit } => {
+                    plan.cutaway = edit
+                        .apply(&plan.cutaway)
+                        .map_err(|message| error("INVALID_CUTAWAY", message))?;
+                    if self
+                        .project
+                        .surfaces
+                        .surface(plan.cutaway.attributes.surface)
+                        .is_none()
+                    {
+                        return Err(error(
+                            "INVALID_CUTAWAY",
+                            "Cut surface is missing from the project surface library",
+                        ));
+                    }
+                    ModelCommand::SetOptions {
+                        plan: Some(plan.clone()),
+                        design: None,
+                        guide: None,
+                        grid: None,
+                    }
+                }
                 ReferencedCommand::SetStoryElevation { story, elevation } => {
                     ModelCommand::SetStoryElevation {
                         story: *story,

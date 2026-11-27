@@ -1,5 +1,83 @@
 //! Presentation controls beside the existing canvas; no independent model state.
 use super::*;
+use std::hash::Hash;
+
+/// One shared picker for every element-level surface field.
+pub(crate) fn surface_combo(
+    ui: &mut Ui,
+    language: UiLanguage,
+    library: &crate::surfaces::SurfaceLibrary,
+    value: &mut crate::surfaces::SurfaceId,
+    salt: impl Hash + std::fmt::Debug,
+) -> Response {
+    super::surface_picker_ui::picker(ui, language, library, value, salt)
+}
+
+/// Wall face picker: `None` inherits the element surface.
+pub(crate) fn wall_face_surface_combo(
+    ui: &mut Ui,
+    language: UiLanguage,
+    library: &crate::surfaces::SurfaceLibrary,
+    value: &mut crate::surfaces::SurfaceRef,
+    salt: impl Hash + std::fmt::Debug,
+) -> Response {
+    let mut selected = value.id().unwrap_or(crate::surfaces::SurfaceId(0));
+    let label = language.translate("Use element surface");
+    let response = super::surface_picker_ui::picker_label(
+        ui,
+        language,
+        library,
+        &mut selected,
+        salt,
+        if value.id().is_none() {
+            Some(label)
+        } else {
+            None
+        },
+        Some(label),
+    );
+    if response.changed() {
+        *value = if selected.0 == 0 {
+            crate::surfaces::SurfaceRef::Inherit
+        } else {
+            crate::surfaces::SurfaceRef::Id(selected)
+        };
+    }
+    response
+}
+
+/// Space picker: inherit the element surface or reference one library entry.
+pub(crate) fn zone_surface_combo(
+    ui: &mut Ui,
+    language: UiLanguage,
+    library: &crate::surfaces::SurfaceLibrary,
+    value: &mut crate::zones::surfaces::ZoneSurface,
+    salt: impl Hash + std::fmt::Debug,
+) -> Response {
+    let mut selected = match value {
+        crate::zones::surfaces::ZoneSurface::Surface { id } => *id,
+        _ => crate::surfaces::SurfaceId(0),
+    };
+    let label = language.translate("Inherit element surface");
+    let inherited = selected.0 == 0;
+    let response = super::surface_picker_ui::picker_label(
+        ui,
+        language,
+        library,
+        &mut selected,
+        salt,
+        if inherited { Some(label) } else { None },
+        Some(label),
+    );
+    if response.changed() {
+        *value = if selected.0 == 0 {
+            crate::zones::surfaces::ZoneSurface::Inherit
+        } else {
+            crate::zones::surfaces::ZoneSurface::Surface { id: selected }
+        };
+    }
+    response
+}
 impl AtelierApp {
     pub(super) fn preview_space_surfaces(&mut self, ids: Vec<u64>, seed: String) {
         if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
@@ -44,6 +122,7 @@ impl AtelierApp {
         }
     }
     pub(super) fn model_surfaces_ui(&mut self, ui: &mut Ui) {
+        self.sync_trace_context();
         use crate::view_settings::Model3dStyle;
         let language = self.language;
         let gated = self.menu_gated()
@@ -96,6 +175,20 @@ impl AtelierApp {
                     )
                     .clicked();
                 ui.label(format!("{}: {}", language.translate(scope), ids.len()));
+                ui.separator();
+                if ui
+                    .button(format!(
+                        "{} · {}",
+                        language.translate("Trace Reference"),
+                        self.trace_reference_label()
+                    ))
+                    .on_hover_text(
+                        language.translate("3D CAD reference follows the model plan Trace."),
+                    )
+                    .clicked()
+                {
+                    self.open_trace_palette();
+                }
             })
         });
         if old != style {

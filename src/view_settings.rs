@@ -443,14 +443,20 @@ pub enum PlanPart {
 impl Element {
     pub fn plan_part(&self) -> PlanPart {
         match self.shape {
-            crate::model::Shape::Beam { .. } | crate::model::Shape::Column { .. } => PlanPart::Wall,
+            crate::model::Shape::Beam { .. }
+            | crate::model::Shape::Column { .. }
+            | crate::model::Shape::Railing { .. }
+            | crate::model::Shape::Morph { .. } => PlanPart::Wall,
             crate::model::Shape::Wall { .. } => PlanPart::Wall,
-            crate::model::Shape::ConceptMass { .. }
+            crate::model::Shape::GsmObject { .. }
+            | crate::model::Shape::ConceptMass { .. }
             | crate::model::Shape::Zone { .. }
             | crate::model::Shape::Roof { .. }
             | crate::model::Shape::Slab { .. } => PlanPart::Slab,
             crate::model::Shape::Stair { .. } => PlanPart::Stair,
-            crate::model::Shape::Polyline { .. } => PlanPart::Polyline,
+            crate::model::Shape::Polyline { .. } | crate::model::Shape::Drafting { .. } => {
+                PlanPart::Polyline
+            }
             crate::model::Shape::Opening { .. } => PlanPart::Opening,
         }
     }
@@ -499,6 +505,12 @@ impl Model3dStyle {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanOptions {
+    /// Confirmed three-dimensional view cuts; interaction drafts are not saved.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::cutaway::CutawayDocument::is_default"
+    )]
+    pub cutaway: crate::cutaway::CutawayDocument,
     /// A coordinate reference only. Geometry and the grid retain project coordinates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_origin: Option<crate::model::Point>,
@@ -541,6 +553,7 @@ const fn default_drawing_scale() -> u32 {
 impl Default for PlanOptions {
     fn default() -> Self {
         Self {
+            cutaway: Default::default(),
             user_origin: None,
             model_3d_style: Default::default(),
             floor_plan_cut: Default::default(),
@@ -566,6 +579,7 @@ pub const ZOOM_PRESETS: [u32; 7] = [1000, 500, 200, 100, 50, 20, 10];
 
 impl PlanOptions {
     pub fn validate(&self) -> Result<(), String> {
+        self.cutaway.validate()?;
         if self
             .user_origin
             .is_some_and(|point| !crate::precision::GeometryContext::point_in_range(point))
@@ -803,7 +817,7 @@ mod tests {
         let options = PlanOptions::default();
         let layers = LayerDocument::template();
         let pen = PenSet::default().palette();
-        for material in Material::ALL {
+        for material in crate::surfaces::SurfaceLibrary::template().ids() {
             let mut element = wall(ARCHICAD_LAYER, RenovationStatus::Existing);
             element.material = material;
             let style = options

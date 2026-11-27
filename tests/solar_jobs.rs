@@ -291,6 +291,8 @@ fn measure_actual_bounded_job_query_validation_chain_without_changing_solver_sem
             Material::Plaster,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: vec![

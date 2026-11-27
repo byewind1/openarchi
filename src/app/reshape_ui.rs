@@ -1,5 +1,8 @@
 use super::*;
 use crate::reshape::{self, ReshapeCommand};
+include!("resize_targets_ui.rs");
+#[cfg(test)]
+mod resize_target_ui_tests;
 pub(super) const COMMANDS: &[&str] = &[
     "Trim",
     "Magic Wand",
@@ -20,9 +23,19 @@ pub(super) struct ReshapeSession {
     graphical: bool,
     scale: f64,
     thickness: bool,
+    text: bool,
     radius: f64,
     chamfer: bool,
     error: String,
+    target: Option<ResizeTarget>,
+    scope: (u32, Option<u64>),
+    navigation_press: bool,
+    model_space: Option<bool>,
+}
+#[derive(Clone, Debug, PartialEq)]
+enum ResizeTarget {
+    Image(crate::drawings::SourcePage, f64),
+    Cad(crate::cad_reference::Underlay),
 }
 impl ReshapeSession {
     fn new(name: &str, ids: Vec<u64>, revision: u64) -> Self {
@@ -36,13 +49,25 @@ impl ReshapeSession {
             graphical: true,
             scale: 1.,
             thickness: true,
+            text: true,
             radius: 0.25,
             chamfer: false,
             error: String::new(),
+            target: None,
+            scope: (0, None),
+            navigation_press: false,
+            model_space: None,
         }
     }
 }
 impl AtelierApp {
+    pub(super) fn reshape_navigation_input(&mut self, ui: &Ui, pan: bool) {
+        if ui.input(|i| i.pointer.primary_down() && (pan || i.key_down(Key::Space))) {
+            if let Some(session) = self.reshape_session.as_mut() {
+                session.navigation_press = true;
+            }
+        }
+    }
     fn trim_command_down(ctx: &Context) -> bool {
         ctx.input(|i| {
             i.modifiers.mac_cmd && !i.modifiers.alt && !i.modifiers.shift && !i.modifiers.ctrl
@@ -61,7 +86,8 @@ impl AtelierApp {
             && !self.inject_armed
     }
     pub(super) fn reshape_enabled(&self, name: &str) -> bool {
-        if name == "Trim Elements to Roof/Shell" || self.view == View::Model {
+        if name == "Trim Elements to Roof/Shell" || (self.view == View::Model && name != "Resize…")
+        {
             return false;
         }
         if self.reshape_session.is_some()
@@ -69,6 +95,9 @@ impl AtelierApp {
             || self.pointer_drag.is_some()
         {
             return false;
+        }
+        if name == "Resize…" && self.selected_resize_target().is_some() {
+            return !self.cad_canvas_edit_active() && self.drawings_ui.mode.is_none();
         }
         if name == "Trim" {
             return true;
@@ -218,11 +247,26 @@ impl AtelierApp {
             }
             return;
         }
-        self.reshape_session = Some(ReshapeSession::new(
+        let mut session = ReshapeSession::new(
             name,
             self.host.document.editor.selection_ids(),
             self.host.document.editor.revision,
-        ));
+        );
+        session.scope = (
+            self.host.document.editor.story,
+            self.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .active_worksheet,
+        );
+        if name == "Resize…" {
+            session.target = self.selected_resize_target();
+            self.drawings_ui.settings = false;
+            self.drawings_ui.manager = false;
+        }
+        self.reshape_session = Some(session);
         self.host.document.editor.status = match name {
             "Trim" => "Click the segment to trim · Escape cancels",
             "Magic Wand" => "Hover an edge or enclosed region, then click · Escape cancels",
@@ -271,11 +315,20 @@ impl AtelierApp {
                         ui.label(format!("{:.1}%", s.scale * 100.));
                     });
                 });
-                ui.checkbox(
-                    &mut s.thickness,
-                    lang.translate("Resize wall thickness and height"),
+                if s.target.is_none() {
+                    ui.checkbox(
+                        &mut s.thickness,
+                        lang.translate("Resize wall thickness/height and beam/column sections"),
+                    );
+                    ui.checkbox(&mut s.text, lang.translate("Resize text entities"));
+                }
+                ui.label(
+                    lang.translate(if matches!(self.view, View::Model | View::Split) {
+                        "Pick resize points on the active floor plane"
+                    } else {
+                        "After OK, click the fixed point in the plan"
+                    }),
                 );
-                ui.label(lang.translate("After OK, click the fixed point in the plan"));
             } else {
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!wall, |ui| {
@@ -299,7 +352,11 @@ impl AtelierApp {
             }
             ui.separator();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ok = ui.button(lang.translate("OK")).clicked();
+                let response = ui.button(lang.translate("OK"));
+                #[cfg(test)]
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(Id::new("reshape_ok"), response.rect));
+                ok = response.clicked();
                 cancel = ui.button(lang.translate("Cancel")).clicked();
             });
         });
@@ -330,14 +387,27 @@ impl AtelierApp {
         }
         self.reshape_session = Some(s);
     }
-    pub(super) fn reshape_canvas(
+    pub(super) fn reshape_canvas(&mut self, ui: &mut Ui, r: Rect, response: &Response) -> bool {
+        self.reshape_canvas_in_space(ui, r, response, false)
+    }
+    pub(super) fn reshape_model_canvas(
         &mut self,
         ui: &mut Ui,
         r: Rect,
-        response: &egui::Response,
+        response: &Response,
     ) -> bool {
-        let cmd_trim = self.trim_modifier_active(ui.ctx());
-        let magic_transient = !cmd_trim
+        self.reshape_canvas_in_space(ui, r, response, true)
+    }
+    fn reshape_canvas_in_space(
+        &mut self,
+        ui: &mut Ui,
+        r: Rect,
+        response: &Response,
+        model: bool,
+    ) -> bool {
+        let cmd_trim = !model && self.trim_modifier_active(ui.ctx());
+        let magic_transient = !model
+            && !cmd_trim
             && !self.canvas_editing_owns_input()
             && !self.canvas_keyboard_blocked(ui)
             && self.canvas_pick_idle()
@@ -383,6 +453,11 @@ impl AtelierApp {
         let Some(mut s) = session else {
             return false;
         };
+        if s.navigation_press && ui.input(|i| i.pointer.primary_released()) {
+            s.navigation_press = false;
+            self.reshape_session = Some(s);
+            return true;
+        }
         if s.dialog {
             self.reshape_session = Some(s);
             return true;
@@ -395,13 +470,63 @@ impl AtelierApp {
             self.host.document.editor.status = "Project changed; reopen this command".into();
             return true;
         }
+        if s.name == "Resize…"
+            && s.scope
+                != (
+                    self.host.document.editor.story,
+                    self.host
+                        .document
+                        .editor
+                        .project
+                        .plan_options
+                        .active_worksheet,
+                )
+        {
+            self.host.document.editor.status = "Project changed; reopen this command".into();
+            return true;
+        }
         let Some(pos) = response.hover_pos().filter(|p| r.contains(*p)) else {
             if !transient {
                 self.reshape_session = Some(s);
             }
             return true;
         };
-        let point = self.world(r, pos);
+        if s.model_space.is_some_and(|space| space != model) || (model && s.target.is_some()) {
+            self.reshape_session = Some(s);
+            return true;
+        }
+        let elevation = self
+            .host
+            .document
+            .editor
+            .project
+            .elevation(self.host.document.editor.story);
+        let point = if model {
+            let Some(point) = Self::screen_to_ground(&self.camera, r, pos, elevation) else {
+                self.reshape_session = Some(s);
+                return true;
+            };
+            point
+        } else {
+            self.world(r, pos)
+        };
+        let screen = |point: Point| {
+            if model {
+                let q = self
+                    .camera
+                    .matrix(r.aspect_ratio().into())
+                    .project_point3(glam::DVec3::new(point.x, point.y, elevation));
+                pos2(
+                    f64::from(r.left()) + (q.x + 1.) * f64::from(r.width()) * 0.5,
+                    f64::from(r.top()) + (1. - q.y) * f64::from(r.height()) * 0.5,
+                )
+            } else {
+                self.screen(r, point)
+            }
+        };
+        if s.target.is_some() {
+            return self.resize_target_canvas(ui, r, response, s, point, pos);
+        }
         let tolerance = 7. / self.plan_scale;
         if matches!(s.name.as_str(), "Trim" | "Magic Wand") {
             ui.ctx().set_cursor_icon(CursorIcon::None);
@@ -445,10 +570,8 @@ impl AtelierApp {
                         a,
                         b,
                     });
-                    ui.painter_at(r).line_segment(
-                        [self.screen(r, a), self.screen(r, b)],
-                        Stroke::new(2., ACCENT),
-                    );
+                    ui.painter_at(r)
+                        .line_segment([screen(a), screen(b)], Stroke::new(2., ACCENT));
                 }
             }
             "Resize…" => {
@@ -466,16 +589,18 @@ impl AtelierApp {
                             origin,
                             scale,
                             thickness: s.thickness,
+                            text: s.text,
                         });
                     }
                     ui.painter_at(r)
-                        .line_segment([self.screen(r, origin), pos], Stroke::new(1.5, ACCENT));
+                        .line_segment([screen(origin), pos], Stroke::new(1.5, ACCENT));
                 } else if !s.graphical {
                     command = Some(ReshapeCommand::Resize {
                         ids: s.ids.clone(),
                         origin: point,
                         scale: s.scale,
                         thickness: s.thickness,
+                        text: s.text,
                     });
                 }
             }
@@ -494,32 +619,27 @@ impl AtelierApp {
             _ => {}
         }
         if let Some(c) = &command {
-            match reshape::candidate(&self.host.document.editor.project, c) {
-                Ok((p, ids)) => {
-                    preview = Some(
-                        p.elements
-                            .iter()
-                            .filter(|e| ids.contains(&e.id))
-                            .flat_map(|e| {
-                                geometry::element_plan_paths_on_story(
-                                    &p,
-                                    e,
-                                    self.host.document.editor.story,
-                                )
-                            })
-                            .collect(),
-                    );
-                }
+            match self
+                .host
+                .document
+                .editor
+                .preview_reshape(c)
+                .and_then(|(p, ids)| {
+                    self.host.document.editor.preview_plan_paths(
+                        &p,
+                        &ids,
+                        self.host.document.editor.story,
+                    )
+                }) {
+                Ok(paths) => preview = Some(paths),
                 Err(e) => error = Some(e),
             }
         }
         if let Some(paths) = preview {
             for path in paths {
                 for w in path.windows(2) {
-                    ui.painter_at(r).line_segment(
-                        [self.screen(r, w[0]), self.screen(r, w[1])],
-                        Stroke::new(2.5, ACCENT),
-                    );
+                    ui.painter_at(r)
+                        .line_segment([screen(w[0]), screen(w[1])], Stroke::new(2.5, ACCENT));
                 }
             }
         }
@@ -535,6 +655,7 @@ impl AtelierApp {
                     "Click the second boundary point · Escape cancels".into();
             } else if s.name == "Resize…" && s.graphical && s.anchor.is_none() {
                 s.anchor = Some(point);
+                s.model_space = Some(model);
                 self.host.document.editor.status =
                     "Click the reference distance point · Escape cancels".into();
             } else if s.name == "Resize…" && s.graphical && s.reference.is_none() {

@@ -346,7 +346,7 @@ impl Diagram {
         );
         write!(s,"<metadata>{}</metadata>",xml(&serde_json::json!({"name":self.name,"source_names":self.snapshot.elements.iter().map(|e|serde_json::json!({"id":e.id,"name":e.name})).collect::<Vec<_>>(),"figure":self.id,"generation":self.generation,"source_sha256":self.source_sha256,"definition":self.definition,"context":self.snapshot.context,"function_groups":self.function_groups(),"units":"m,m2,m3","interpretation":"Authored concept quantities; overlaps counted separately, not net floor area or compliance"}).to_string())).unwrap();
         if self.definition.presentation.is_axon() {
-            axon::append_svg(self, &mut s)?;
+            axon::append_svg(self, &mut s, &project.surfaces)?;
             s.push_str("</svg>");
             return Ok(s);
         }
@@ -372,7 +372,7 @@ impl Diagram {
                 }
                 path.push_str("Z ");
             }
-            let c = self.element_color(e);
+            let c = self.element_color(e, &project.surfaces);
             write!(s,r##"<path data-element-id="{}" d="{}" fill="rgb({},{},{})" fill-opacity="0.6" fill-rule="evenodd" stroke="#303b46" stroke-width="1.5"/>"##,e.id,path,c[0],c[1],c[2]).unwrap();
             if !self.definition.presentation.is_default()
                 && let Shape::Zone { spec } = &e.shape

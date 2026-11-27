@@ -161,6 +161,8 @@ impl MassDraft {
                         name: s.name,
                         material: s.material.into(),
                         spec: crate::concept_mass::ConceptMassSpec {
+                            deformation: vec![],
+                            polyhedron: None,
                             arcs: vec![],
                             hole_arcs: vec![],
                             outline: s.spec.outline.into_iter().map(Into::into).collect(),
@@ -232,9 +234,16 @@ impl UpdateDraft {
                     .find(|e| e.id == update.id)
                     .cloned()
                     .ok_or("Task update element is missing")?;
+                if matches!(&element.shape,Shape::ConceptMass{spec} if spec.is_locally_edited()) {
+                    return Err(
+                        "This contour operation cannot preserve the local edge edits".into(),
+                    );
+                }
                 element.shape = match update.geometry {
                     UpdateGeometry::Mass { spec } => Shape::ConceptMass {
                         spec: crate::concept_mass::ConceptMassSpec {
+                            deformation: vec![],
+                            polyhedron: None,
                             arcs: vec![],
                             hole_arcs: vec![],
                             outline: spec.outline.into_iter().map(Into::into).collect(),

@@ -115,17 +115,29 @@ pub struct OpeningSnapshot {
     top: f64,
 }
 impl OpeningSnapshot {
-    pub fn clipped_proxy(
+    /// The selectable void alone. Joinery is a separate set of closed display
+    /// pieces and must not be treated as one overlapping solid when capped.
+    pub fn clipped_void_proxy(
         &self,
         clip: Option<&[Point]>,
         range: Option<(f64, f64)>,
     ) -> Result<SurfaceMesh, String> {
         crate::geometry_validation::validate_clip_context(clip, range)?;
-        let mut mesh = if clip.is_none() && range.is_none() {
-            self.selectable_proxy.clone()
+        if clip.is_none() && range.is_none() {
+            Ok(self.selectable_proxy.clone())
         } else {
-            wall_solid::selection_surface(&self.cells, self.bottom, self.top, clip, range)?.mesh
-        };
+            Ok(
+                wall_solid::selection_surface(&self.cells, self.bottom, self.top, clip, range)?
+                    .mesh,
+            )
+        }
+    }
+    pub fn clipped_proxy(
+        &self,
+        clip: Option<&[Point]>,
+        range: Option<(f64, f64)>,
+    ) -> Result<SurfaceMesh, String> {
+        let mut mesh = self.clipped_void_proxy(clip, range)?;
         for (_, part) in &self.joinery {
             let other = part.clipped(clip, range)?;
             mesh.triangles.extend(other.triangles);

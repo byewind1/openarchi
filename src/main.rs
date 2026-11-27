@@ -18,7 +18,7 @@ fn main() -> eframe::Result {
             .with_title("OpenArchi")
             .with_icon(icon)
             .with_inner_size([1512., 960.])
-            .with_min_inner_size([1050., 700.]),
+            .with_min_inner_size([320., 240.]),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

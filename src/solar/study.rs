@@ -311,6 +311,8 @@ mod tests {
             Material::Plaster,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: rect(2.),

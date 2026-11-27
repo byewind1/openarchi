@@ -282,6 +282,8 @@ mod mass_space_product_path {
                     Material::Plaster,
                     Shape::ConceptMass {
                         spec: crate::concept_mass::ConceptMassSpec {
+                            deformation: vec![],
+                            polyhedron: None,
                             arcs: vec![],
                             hole_arcs: vec![],
                             outline: vec![

@@ -21,6 +21,8 @@ fn manual_drawn_mass_candidates_need_no_image_and_preserve_shared_history() {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: vec![

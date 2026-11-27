@@ -2,7 +2,7 @@
 use crate::{
     command::{ModelCommand, ProjectDelta},
     editor::Editor,
-    model::{Project, Shape},
+    model::{Element, Point, Project, Shape},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -152,6 +152,11 @@ impl PreparedChange {
     pub(crate) fn only_mass_space_command(&self) -> bool {
         self.commands.len() == 1 && matches!(self.commands[0], ModelCommand::MassSpaces { .. })
     }
+    /// Native document-output metadata is admitted by its typed command, never
+    /// by a modal label or an arbitrary replacement of DrawingDocument.
+    pub(crate) fn only_publication_command(&self) -> bool {
+        self.commands.len() == 1 && matches!(self.commands[0], ModelCommand::Publication { .. })
+    }
     pub(crate) fn only_object_discussion_command(&self) -> bool {
         self.commands.len() == 1
             && matches!(
@@ -271,9 +276,103 @@ pub struct ChangeReceipt {
 }
 
 impl Editor {
+    pub(crate) fn clear_preview_geometry(&self) {
+        self.preview_geometry.borrow_mut().take();
+    }
     /// Diagnostic/reference execution control; not a project preference.
     pub fn set_source_cache_enabled(&mut self, enabled: bool) {
         self.derivation_cache.get_mut().set_enabled(enabled);
+        self.preview_geometry.get_mut().take();
+    }
+    fn with_preview_cache<T>(
+        &self,
+        read: impl FnOnce(&mut crate::derivation_cache::DerivationCache) -> T,
+    ) -> Result<T, crate::derived_geometry::GeometryDiagnostic> {
+        let busy = || {
+            crate::derived_geometry::GeometryDiagnostic::error(
+                0,
+                "GEOMETRY_READ_BUSY",
+                "cache",
+                "Close the active preview geometry read before starting another",
+            )
+        };
+        let mut cache = self.preview_geometry.try_borrow_mut().map_err(|_| busy())?;
+        let session = self.document_session();
+        if cache
+            .as_ref()
+            .is_none_or(|(s, r, _)| *s != session || *r != self.revision)
+        {
+            let source = self.derivation_cache.try_borrow().map_err(|_| busy())?;
+            *cache = Some((session, self.revision, source.fork_for_preview(session)));
+        }
+        Ok(read(&mut cache.as_mut().unwrap().2))
+    }
+    /// A finite read over a derived candidate, sharing only immutable source
+    /// payloads. The preview cache owns neither this Project nor any history.
+    pub(crate) fn with_preview_geometry_read<T>(
+        &self,
+        project: &Project,
+        read: impl FnOnce(&mut crate::derivation_cache::GeometryRead<'_>) -> T,
+    ) -> Result<T, crate::derived_geometry::GeometryDiagnostic> {
+        self.with_preview_cache(|cache| {
+            let mut scope = cache.read(project, self.revision, self.document_session())?;
+            Ok(read(&mut scope))
+        })?
+    }
+    pub(crate) fn validate_preview_geometry(&self, project: &Project) -> Result<(), String> {
+        self.validate_preview_geometry_report(project).into_result()
+    }
+    pub(crate) fn validate_preview_geometry_report(
+        &self,
+        project: &Project,
+    ) -> crate::geometry_validation::GeometryReport {
+        self.with_preview_cache(|cache| {
+            crate::geometry_validation::validate_cached(
+                project,
+                cache,
+                self.revision,
+                self.document_session(),
+            )
+        })
+        .unwrap_or_else(|d| crate::geometry_validation::GeometryReport {
+            diagnostics: vec![d],
+            ..Default::default()
+        })
+    }
+    pub(crate) fn preview_geometry_batch(
+        &self,
+        project: &Project,
+        ids: &[u64],
+    ) -> Result<crate::derivation_cache::GeometryBatch, String> {
+        self.with_preview_geometry_read(project, |read| read.batch(ids, None))
+            .map_err(|d| crate::geometry_validation::compatibility_message(&d))
+    }
+    pub(crate) fn preview_plan_paths(
+        &self,
+        project: &Project,
+        ids: &[u64],
+        story: u32,
+    ) -> Result<Vec<Vec<crate::model::Point>>, String> {
+        self.with_preview_geometry_read(project, |read| {
+            let mut paths = Vec::new();
+            for e in project.elements.iter().filter(|e| ids.contains(&e.id)) {
+                if matches!(e.shape, crate::model::Shape::GsmObject { .. }) {
+                    let source = read.source(e.id)?;
+                    if let crate::derivation_cache::GeometrySource::GsmObject(g) =
+                        source.source.as_ref()
+                    {
+                        paths.extend(g.plan_lines.iter().map(|line| line.to_vec()));
+                    }
+                } else {
+                    paths.extend(crate::geometry::element_plan_paths_on_story(
+                        project, e, story,
+                    ));
+                }
+            }
+            Ok(paths)
+        })
+        .map_err(|d| crate::geometry_validation::compatibility_message(&d))?
+        .map_err(|d| crate::geometry_validation::compatibility_message(&d))
     }
     /// A finite read scope over this Editor's single authoritative Project.
     pub fn with_geometry_read<T>(
@@ -299,6 +398,78 @@ impl Editor {
         self.with_geometry_read(|scope| scope.source(id))?
     }
 
+    /// Read GSMs through the one editor derivation cache for pointer consumers.
+    /// The finite handle batch owns neither a Project nor an evaluation engine.
+    pub(crate) fn gsm_plan_batch(&self) -> Option<crate::derivation_cache::GeometryBatch> {
+        let ids = self
+            .project
+            .elements
+            .iter()
+            .filter(|e| {
+                matches!(e.shape, Shape::GsmObject { .. })
+                    && e.story == self.story
+                    && e.worksheet == self.project.plan_options.active_worksheet
+                    && self
+                        .project
+                        .plan_options
+                        .element_visible(e, &self.project.layers)
+            })
+            .map(|e| e.id)
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return None;
+        }
+        self.geometry_batch(&ids, None).ok()
+    }
+    pub fn snap_plan(
+        &self,
+        p: Point,
+        tolerance: f64,
+        enabled: bool,
+    ) -> (Point, crate::geometry::SnapKind) {
+        self.snap_plan_filtered(p, tolerance, enabled, |_, _, _| true)
+    }
+    pub fn snap_plan_filtered(
+        &self,
+        p: Point,
+        tolerance: f64,
+        enabled: bool,
+        allow: impl FnMut(&Element, Point, crate::geometry::SnapKind) -> bool,
+    ) -> (Point, crate::geometry::SnapKind) {
+        if enabled && let Some(batch) = self.gsm_plan_batch() {
+            return crate::geometry::snap_filtered_with_batch(
+                &self.project,
+                self.story,
+                p,
+                tolerance,
+                enabled,
+                &batch,
+                allow,
+            );
+        }
+        crate::geometry::snap_filtered(&self.project, self.story, p, tolerance, enabled, allow)
+    }
+    pub fn guide_snap_candidates(
+        &self,
+        p: Point,
+        tolerance: f64,
+        settings: &crate::guides::GuideSettings,
+    ) -> Vec<Point> {
+        if settings.snap_enabled
+            && let Some(batch) = self.gsm_plan_batch()
+        {
+            return crate::guides::snap_candidates_with_batch(
+                &self.project,
+                self.story,
+                p,
+                tolerance,
+                settings,
+                &batch,
+            );
+        }
+        crate::guides::snap_candidates(&self.project, self.story, p, tolerance, settings)
+    }
+
     pub fn geometry_batch(
         &self,
         ids: &[u64],
@@ -315,6 +486,32 @@ impl Editor {
         filter: crate::geometry::ModelViewFilter<'_>,
     ) -> Result<Option<u64>, crate::derived_geometry::GeometryDiagnostic> {
         self.with_geometry_read(|read| camera.pick_in_view_cached(read, ndc, aspect, filter))?
+    }
+
+    pub fn model_surface_hit(
+        &self,
+        camera: &crate::geometry::Camera,
+        ndc: [f64; 2],
+        aspect: f64,
+        filter: crate::geometry::ModelViewFilter<'_>,
+    ) -> Result<Option<crate::geometry::ModelSurfaceHit>, crate::derived_geometry::GeometryDiagnostic>
+    {
+        self.with_geometry_read(|read| {
+            camera.surface_hit_in_view_cached(read, ndc, aspect, filter)
+        })?
+    }
+    pub fn model_input_hit(
+        &self,
+        camera: &crate::geometry::Camera,
+        ndc: [f64; 2],
+        viewport: [f64; 2],
+        tolerance: f64,
+        filter: crate::geometry::ModelViewFilter<'_>,
+    ) -> Result<Option<crate::geometry::ModelInputHit>, crate::derived_geometry::GeometryDiagnostic>
+    {
+        self.with_geometry_read(|read| {
+            camera.input_hit_in_view_cached(read, ndc, viewport, tolerance, filter)
+        })?
     }
     pub(crate) fn validate_geometry_snapshot(
         &self,
@@ -714,6 +911,9 @@ impl Editor {
     pub(crate) fn bind_file_path(&mut self, path: Option<std::path::PathBuf>) {
         self.model_service.baseline_path = path;
     }
+    pub fn bound_file_path(&self) -> Option<&std::path::Path> {
+        self.model_service.baseline_path.as_deref()
+    }
     pub(crate) fn file_generation_matches_disk(&self) -> bool {
         match (&self.model_service.baseline_path, self.file_generation()) {
             (Some(path), Some(generation)) => {
@@ -741,6 +941,8 @@ impl Editor {
         if expected_revision != self.revision {
             return Err(error("REVISION_CONFLICT", "Model changed before recovery"));
         }
+        // Restoring an operation's model must not rewind a later camera pose.
+        after.trace.viewport = self.project.trace.viewport;
         after
             .job_archive
             .check_project(self.project_identity())
@@ -874,6 +1076,10 @@ impl Editor {
         if commands.is_empty() {
             return Err(error("NO_CHANGE", "Empty command batch"));
         }
+        let commands = self
+            .surface_choices
+            .resolve(&self.project.surfaces, commands)
+            .map_err(|message| error("VALIDATION_FAILED", message))?;
         let cited = crate::project_repository::constraints::cited_run_citations(
             &self.project.rules,
             &commands,
@@ -886,6 +1092,11 @@ impl Editor {
             ));
         }
         let mut candidate = Editor::new(self.project.clone());
+        candidate.gsm_creation_context = Some(
+            self.gsm_creation_context
+                .clone()
+                .unwrap_or_else(|| self.project_identity().to_owned()),
+        );
         if let Ok(cache) = self.derivation_cache.try_borrow() {
             let session = candidate.document_session();
             *candidate.derivation_cache.get_mut() = cache.fork_for_session(session);
@@ -903,15 +1114,22 @@ impl Editor {
                     | ModelCommand::Terrain { .. }
                     | ModelCommand::Program { .. }
                     | ModelCommand::Evidence { .. }
+                    | ModelCommand::ScriptRecord { .. }
                     | ModelCommand::Rules { .. }
                     | ModelCommand::Diagram { .. }
+                    | ModelCommand::Publication { .. }
+                    | ModelCommand::SetGsmLibraries { .. }
+                    | ModelCommand::SetSurfaces { .. }
+                    | ModelCommand::SetLayers { .. }
                     | ModelCommand::SetDrawings { .. }
+                    | ModelCommand::CadEdit { .. }
                     | ModelCommand::ApplySiteBoundary { .. }
                     | ModelCommand::DetachSiteBoundary
                     | ModelCommand::ApplySiteControlRegion { .. }
                     | ModelCommand::DetachSiteControlRegion
                     | ModelCommand::AddElements { .. }
                     | ModelCommand::UpdateElement { .. }
+                    | ModelCommand::PatchSpatialElement { .. }
                     | ModelCommand::MoveElements { .. }
                     | ModelCommand::RemoveElements { .. }
             ) {
@@ -1018,6 +1236,10 @@ impl Editor {
         let old_status = self.status.clone();
         let before = self.project.clone();
         let mut after = prepared.after.clone();
+        if prepared.before.trace.viewport == prepared.after.trace.viewport {
+            // A model-only preview never owns subsequent pure navigation.
+            after.trace.viewport = before.trace.viewport;
+        }
         after
             .job_archive
             .check_project(self.project_identity())

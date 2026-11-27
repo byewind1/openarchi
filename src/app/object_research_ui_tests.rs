@@ -110,6 +110,8 @@ mod object_research_product_path {
                     Material::Plaster,
                     Shape::ConceptMass {
                         spec: crate::concept_mass::ConceptMassSpec {
+                            deformation: vec![],
+                            polyhedron: None,
                             arcs: vec![],
                             hole_arcs: vec![],
                             outline: vec![

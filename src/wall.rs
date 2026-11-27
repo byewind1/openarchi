@@ -1,3 +1,4 @@
+use crate::surfaces::{SurfaceId, SurfaceRef};
 use serde::{Deserialize, Serialize};
 
 pub trait WallChoice: Copy + PartialEq + 'static {
@@ -228,9 +229,9 @@ impl Default for WallFloorPlanSettings {
 #[serde(default)]
 pub struct WallModelSettings {
     pub override_surfaces: bool,
-    pub left_surface: String,
-    pub right_surface: String,
-    pub end_surface: String,
+    pub left_surface: SurfaceRef,
+    pub right_surface: SurfaceRef,
+    pub end_surface: SurfaceRef,
     pub junction_order: u16,
     pub end_surfaces_override_using_adjoining_walls: bool,
     pub align_texture_to_wall_edges: bool,
@@ -244,9 +245,9 @@ impl Default for WallModelSettings {
     fn default() -> Self {
         Self {
             override_surfaces: false,
-            left_surface: "Stucco - Yellow Rough".into(),
-            right_surface: "Stucco - Yellow Rough".into(),
-            end_surface: "Stucco - White Rough".into(),
+            left_surface: SurfaceRef::Id(SurfaceId::Plaster),
+            right_surface: SurfaceRef::Id(SurfaceId::Plaster),
+            end_surface: SurfaceRef::Id(SurfaceId::WhitePlaster),
             junction_order: 8,
             end_surfaces_override_using_adjoining_walls: false,
             align_texture_to_wall_edges: false,
@@ -533,9 +534,6 @@ impl WallSettings {
         for (value, label) in [
             (&self.profile.name, "profile name"),
             (&self.floor_plan.cut_fill_pen, "cut fill pen"),
-            (&self.model.left_surface, "left surface"),
-            (&self.model.right_surface, "right surface"),
-            (&self.model.end_surface, "end surface"),
             (&self.classification.property_id, "property ID"),
             (
                 &self.classification.fire_resistance_rating,

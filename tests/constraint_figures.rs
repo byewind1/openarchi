@@ -25,6 +25,8 @@ fn fixture() -> (Editor, u64, u64) {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(0., 0., 8., 6.),
@@ -39,6 +41,8 @@ fn fixture() -> (Editor, u64, u64) {
         Material::Concrete,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(10., 0., 2., 3.),

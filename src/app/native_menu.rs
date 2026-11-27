@@ -66,7 +66,10 @@ pub(super) enum MenuAction {
     GridOptions,
     ToggleAllStories,
     ToggleCutaway,
-    ToggleMarqueeFilter,
+    ShowCutawayPlanes,
+    CreateCustomCutaway,
+    DeleteCutawayPlanes,
+    CutawayAttributes,
     ShowSelection3D,
     HideSelection3D,
     ShowAll3D,
@@ -252,6 +255,8 @@ impl MenuBuilder<'_> {
             MenuAction::Model => Some("view.model"),
             MenuAction::Tool("Arrow") => Some("tool.select"),
             MenuAction::Tool("Wall") => Some("tool.wall"),
+            MenuAction::Tool("Object") => Some("tool.object"),
+            MenuAction::Command("Library Manager…") => Some("library.manager"),
             MenuAction::Tool("Concept mass") => Some("tool.concept_mass"),
             MenuAction::Tool("Zone") => Some("tool.zone"),
             _ => None,
@@ -525,7 +530,8 @@ const TOOLBAR_NAMES: &[&str] = &[
 
 fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem>> {
     use crate::trace::TraceReference;
-    let plan = app.view == View::Plan && !app.trace_menu_gated();
+    let display = !app.trace_menu_gated();
+    let plan = app.trace_plan_controls_available() && display;
     let has_reference = app.trace_has_reference();
     let item = |key: &str, action, enabled, checked| {
         let i = b.checked(key, MenuAction::Trace(action), checked);
@@ -536,7 +542,7 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
         item(
             "Browse for Trace Reference…",
             TraceAction::Browse,
-            plan && app.trace.enabled,
+            display && app.trace.enabled,
             false,
         ),
         b.separator(),
@@ -550,7 +556,7 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
         choices.push(item(
             key,
             TraceAction::Choose(reference),
-            plan && app.trace_choice_enabled(reference),
+            display && app.trace_choice_enabled(reference),
             app.trace.reference == reference,
         ));
     }
@@ -567,7 +573,7 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
                             MenuAction::Trace(TraceAction::Choose(reference)),
                             app.trace.reference == reference,
                         );
-                        i.setEnabled(plan && app.trace.enabled);
+                        i.setEnabled(display && app.trace.enabled);
                         i
                     })
                     .collect(),
@@ -581,7 +587,7 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
             MenuAction::Trace(TraceAction::Choose(reference)),
             app.trace.reference == reference,
         );
-        i.setEnabled(plan && app.trace.enabled);
+        i.setEnabled(display && app.trace.enabled);
         choices.push(i);
     }
     vec![
@@ -615,13 +621,13 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
         item(
             "Reset to Default Position",
             TraceAction::Reset,
-            plan && has_reference,
+            display && has_reference,
             false,
         ),
         item(
             "Rebuild Reference",
             TraceAction::Rebuild,
-            plan && has_reference,
+            display && has_reference,
             false,
         ),
         b.separator(),
@@ -640,20 +646,20 @@ fn trace_items(b: &MenuBuilder<'_>, app: &AtelierApp) -> Vec<Retained<NSMenuItem
         item(
             "Reference on Top",
             TraceAction::OnTop,
-            plan && app.trace.enabled,
+            display && app.trace.enabled,
             app.trace.on_top,
         ),
         item(
             "Transparent Fills and Zones",
             TraceAction::Transparent,
-            plan && app.trace.enabled,
+            display && app.trace.enabled,
             app.trace.transparent_fills,
         ),
         b.separator(),
         item(
             "Turn off Trace everywhere",
             TraceAction::OffEverywhere,
-            plan,
+            display,
             false,
         ),
         b.labeled("Trace & Reference", MenuAction::TracePalette),
@@ -832,6 +838,11 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
     }
     view_items.extend([
         b.separator(),
+        b.checked_text(
+            format!("{}  M", b.tr("Measure")),
+            MenuAction::Workbench(crate::workbench::WorkbenchCommand::Measure),
+            app.host.measurement.active(),
+        ),
         b.checked("Trace", MenuAction::ToggleTrace, app.trace.enabled),
         b.submenu_key("Trace Options", trace_items(&b, app)),
         b.separator(),
@@ -897,11 +908,56 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                     app.all_stories,
                 ),
                 b.separator(),
-                b.checked("3D Cutaway", MenuAction::ToggleCutaway, app.cutaway_enabled),
                 b.checked(
-                    "Filter and Cut Elements in 3D",
-                    MenuAction::ToggleMarqueeFilter,
-                    app.show_marquee_3d,
+                    "3D Cutaway",
+                    MenuAction::ToggleCutaway,
+                    project.plan_options.cutaway.enabled,
+                ),
+                b.submenu_key(
+                    "3D Cutting Planes",
+                    vec![
+                        {
+                            let item = b.labeled(
+                                "Create Custom Cutting Plane",
+                                MenuAction::CreateCustomCutaway,
+                            );
+                            item.setEnabled(
+                                project.plan_options.cutaway.enabled
+                                    && project.plan_options.cutaway.planes.len() < 9
+                                    && matches!(app.view, View::Plan | View::Model | View::Split),
+                            );
+                            item
+                        },
+                        {
+                            let item = b.labeled(
+                                "Delete All Cutting Planes",
+                                MenuAction::DeleteCutawayPlanes,
+                            );
+                            item.setEnabled(
+                                project.plan_options.cutaway.enabled
+                                    && !project.plan_options.cutaway.planes.is_empty(),
+                            );
+                            item
+                        },
+                        {
+                            let item = b.checked(
+                                "Show Cutting Planes",
+                                MenuAction::ShowCutawayPlanes,
+                                project.plan_options.cutaway.show_planes,
+                            );
+                            item.setEnabled(project.plan_options.cutaway.enabled);
+                            item
+                        },
+                        b.labeled(
+                            "Filter and Cut Elements in 3D…",
+                            MenuAction::CutawayAttributes,
+                        ),
+                    ],
+                ),
+                b.labeled("Cut Surface Display", MenuAction::CutawayAttributes),
+                b.labeled(
+                    "Filter and Cut Elements in 3D…",
+                    MenuAction::CutawayAttributes,
                 ),
                 b.labeled("Show Selection / Marquee", MenuAction::ShowSelection3D),
                 b.labeled("Hide Selection", MenuAction::HideSelection3D),
@@ -1451,7 +1507,10 @@ impl AtelierApp {
             self.host.document.editor.snap,
             self.host.document.editor.orthogonal,
             self.all_stories,
-            self.cutaway_enabled,
+            format!(
+                "{:?}",
+                self.host.document.editor.project.plan_options.cutaway
+            ),
             self.show_left,
             self.show_right,
             self.quick_options_visible,
@@ -1489,7 +1548,17 @@ impl AtelierApp {
     }
 
     fn perform_trace_action(&mut self, action: TraceAction) {
-        if self.view != View::Plan {
+        if !self.trace_plan_controls_available()
+            && matches!(
+                action,
+                TraceAction::Activate
+                    | TraceAction::Switch
+                    | TraceAction::Drag
+                    | TraceAction::Rotate
+                    | TraceAction::Displace
+                    | TraceAction::Splitter
+            )
+        {
             return;
         }
         if match action {
@@ -1705,8 +1774,13 @@ impl AtelierApp {
                 self.grid_preview_zoom = 25.0;
             }
             MenuAction::ToggleAllStories => self.all_stories = !self.all_stories,
-            MenuAction::ToggleCutaway => self.cutaway_enabled = !self.cutaway_enabled,
-            MenuAction::ToggleMarqueeFilter => self.show_marquee_3d = !self.show_marquee_3d,
+            MenuAction::ToggleCutaway => self.toggle_cutaway(),
+            MenuAction::ShowCutawayPlanes => self.toggle_cutaway_planes(),
+            MenuAction::CreateCustomCutaway => self.start_custom_cutaway(),
+            MenuAction::DeleteCutawayPlanes => {
+                self.apply_cutaway_edit(crate::cutaway::CutawayEdit::DeleteAll);
+            }
+            MenuAction::CutawayAttributes => self.open_cutaway_attributes(),
             MenuAction::ShowSelection3D => {
                 self.show_marquee_3d = true;
                 if self.host.document.editor.marquee.is_some() {
@@ -1797,6 +1871,75 @@ mod tests {
     }
 
     #[test]
+    fn trace_native_menu_model_source_display_and_plan_only_gestures_share_policy() {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let ctx = Context::default();
+            let mut app = app();
+            app.language = language;
+            app.view = View::Model;
+            app.host
+                .document
+                .editor
+                .project
+                .drawings
+                .worksheets
+                .push(crate::drawings::Worksheet {
+                    id: 99,
+                    name: "CAD survey".into(),
+                });
+            let geometry = app.host.document.editor.project.elements.clone();
+            let camera = app.camera.clone();
+            app.perform_menu_action(MenuAction::ToggleTrace, &ctx);
+            app.perform_menu_action(
+                MenuAction::Trace(TraceAction::Choose(
+                    crate::trace::TraceReference::Worksheet(99),
+                )),
+                &ctx,
+            );
+            assert_eq!(
+                app.trace.reference,
+                crate::trace::TraceReference::Worksheet(99)
+            );
+            assert_eq!(app.view, View::Model);
+            assert_eq!(
+                app.host
+                    .document
+                    .editor
+                    .project
+                    .trace
+                    .settings(crate::trace_document::TraceView::FloorPlan)
+                    .unwrap()
+                    .reference,
+                app.trace.reference
+            );
+            for action in [
+                TraceAction::Drag,
+                TraceAction::Rotate,
+                TraceAction::Displace,
+                TraceAction::Splitter,
+                TraceAction::Activate,
+                TraceAction::Switch,
+            ] {
+                let before = app.trace.clone();
+                app.perform_menu_action(MenuAction::Trace(action), &ctx);
+                assert_eq!(app.trace, before);
+                assert_eq!(app.view, View::Model);
+            }
+            app.perform_menu_action(MenuAction::Trace(TraceAction::OffEverywhere), &ctx);
+            assert!(!app.trace.enabled);
+            assert_eq!(app.host.document.editor.project.elements, geometry);
+            assert_eq!(
+                (
+                    app.camera.yaw,
+                    app.camera.pitch,
+                    app.camera.span,
+                    app.camera.target
+                ),
+                (camera.yaw, camera.pitch, camera.span, camera.target)
+            );
+        }
+    }
+    #[test]
     fn trace_native_menu_dispatches_shared_document_actions_bilingual() {
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
             let ctx = Context::default();
@@ -1869,6 +2012,8 @@ mod tests {
         let actions = [
             MenuAction::About,
             MenuAction::Tool("Wall"),
+            MenuAction::Tool("Object"),
+            MenuAction::Command("Library Manager…"),
             MenuAction::Command("Merge…"),
             MenuAction::Language(UiLanguage::SimplifiedChinese),
         ];

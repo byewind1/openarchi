@@ -1,5 +1,106 @@
 mod native_project_open_flow {
     use super::*;
+    #[test]
+    #[ignore = "Explicit private saved project and evidence directory"]
+    fn startup_private_user_save_reads_all_gsm_without_rewriting_source() {
+        let input = PathBuf::from(std::env::var_os("OPENARCHI_RESUME_INPUT").unwrap());
+        let output = PathBuf::from(std::env::var_os("OPENARCHI_RESUME_OUTPUT").unwrap());
+        std::fs::create_dir_all(&output).unwrap();
+        let bytes = std::fs::read(&input).unwrap();
+        let expected = storage::load(&input).unwrap();
+        let mut app = AtelierApp::from_renderer(None, "private saved project".into());
+        app.path = input.display().to_string();
+        app.project_open.initialize(&output.join("profile"));
+        app.resume_saved_project_on_startup();
+        assert_eq!(app.host.document.editor.project, expected);
+        assert!(app.path_confirmed && !app.host.document.editor.dirty());
+        let mut objects = Vec::new();
+        for element in &app.host.document.editor.project.elements {
+            if let Shape::GsmObject { spec } = &element.shape {
+                let evaluation = spec.evaluate();
+                objects.push(serde_json::json!({"id":element.id,"name":element.name,"definition_id":spec.bundle.identity(),"triangles":evaluation.as_ref().ok().map(|e|e.triangles_m.len()),"error":evaluation.as_ref().err()}));
+            }
+        }
+        std::fs::write(output.join("保存项目后台独立回读.json"),serde_json::to_vec_pretty(&serde_json::json!({"input":input,"confirmed_path":app.host.document.editor.bound_file_path(),"elements":expected.elements.len(),"gsm":objects,"source_unchanged":std::fs::read(&input).unwrap()==bytes,"native_window":false})).unwrap()).unwrap();
+        assert!(objects.iter().all(|e| e["error"].is_null()), "{objects:?}");
+        assert_eq!(std::fs::read(input).unwrap(), bytes);
+    }
+    #[test]
+    fn startup_resumes_confirmed_save_and_keeps_recovery_checkpoint() {
+        let (root, _) = fixture();
+        let profile = root.join("profile");
+        let target = root.join("last-saved.openarchi.json");
+        let (_, mut app) = setup();
+        app.project_open.initialize(&profile);
+        app.host.document.editor.project.name = "Saved changes must return".into();
+        app.host
+            .document
+            .editor
+            .place_wall_segments(vec![(Point::new(2., 3.), Point::new(8., 3.))])
+            .unwrap();
+        app.save_project_to(target.to_str().unwrap()).unwrap();
+        let expected = app.host.document.editor.project.clone();
+        assert!(!app.host.document.editor.dirty());
+        let saved = std::fs::read(&target).unwrap();
+        let mut unsaved = expected.clone();
+        unsaved.name = "Newer unsaved recovery".into();
+        let recovery = crate::recovery::RecoverySlot::create(&profile.join("recoveries")).unwrap();
+        recovery.write(&unsaved).unwrap();
+        let checkpoint = recovery.snapshot().to_owned();
+        let checkpoint_bytes = std::fs::read(&checkpoint).unwrap();
+        drop(recovery);
+        let mut next = AtelierApp::from_renderer(None, "restart".into());
+        next.project_open.initialize(&profile);
+        next.resume_saved_project_on_startup();
+        assert_eq!(next.host.document.editor.project, expected);
+        assert_eq!(
+            next.host.document.editor.bound_file_path(),
+            Some(target.as_path())
+        );
+        assert_eq!(next.document_title(), "last-saved");
+        assert!(next.path_confirmed);
+        assert!(!next.host.document.editor.dirty());
+        next.initialize_recovery(&profile);
+        assert!(next.recovery_open);
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), checkpoint_bytes);
+        assert_eq!(std::fs::read(&target).unwrap(), saved);
+        drop(next);
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn startup_migration_opens_exact_default_saved_file_and_failures_are_explicit() {
+        let (root, target) = fixture();
+        let profile = root.join("profile");
+        let mut app = AtelierApp::from_renderer(None, "upgrade".into());
+        app.path = target.display().to_string();
+        app.project_open.initialize(&profile);
+        app.resume_saved_project_on_startup();
+        assert_eq!(app.host.document.editor.project.name, "Selected project");
+        assert!(app.path_confirmed);
+        let pointer = profile.join("last-project.json");
+        let marker = std::fs::read(&pointer).unwrap();
+        std::fs::rename(&target, root.join("moved.openarchi.json")).unwrap();
+        let mut missing = AtelierApp::from_renderer(None, "missing".into());
+        let before = missing.host.document.editor.project.clone();
+        missing.project_open.initialize(&profile);
+        missing.resume_saved_project_on_startup();
+        assert_eq!(missing.host.document.editor.project, before);
+        assert!(missing.file_action == Some(FileAction::Open));
+        assert!(!missing.file_error.is_empty());
+        assert!(!target.exists());
+        assert_eq!(std::fs::read(&pointer).unwrap(), marker);
+        std::fs::write(&pointer, b"damaged path record").unwrap();
+        let mut corrupt = AtelierApp::from_renderer(None, "corrupt pointer".into());
+        corrupt.path = root.join("moved.openarchi.json").display().to_string();
+        let before = corrupt.host.document.editor.project.clone();
+        corrupt.project_open.initialize(&profile);
+        corrupt.resume_saved_project_on_startup();
+        assert_eq!(corrupt.host.document.editor.project, before);
+        assert!(corrupt.file_action == Some(FileAction::Open));
+        assert!(!corrupt.file_error.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     fn button(ctx: &Context, app: &mut AtelierApp, label: &str) {
         for _ in 0..3 {
             layers_frame_output(ctx, app, vec![]);
@@ -147,7 +248,7 @@ mod native_project_open_flow {
     }
     #[test]
     #[ignore = "uses an explicitly supplied private project and evidence destination"]
-    fn open_external_project_roundtrip_preserves_project_and_assets() {
+    fn open_ganxiao_roundtrip_preserves_project_and_assets() {
         let input = PathBuf::from(std::env::var_os("OPENARCHI_OPEN_INPUT").expect("input"));
         let root = PathBuf::from(std::env::var_os("OPENARCHI_OPEN_EVIDENCE").expect("evidence"));
         std::fs::create_dir_all(&root).unwrap();

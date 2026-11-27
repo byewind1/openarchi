@@ -240,6 +240,8 @@ fn normal_open_keeps_fitted_model_camera_without_navigation_bilingual() {
             let mut editor = Editor::new(Project::default());
             editor
                 .place_concept_mass(crate::concept_mass::ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: vec![
@@ -619,6 +621,13 @@ fn slab_rotated_creation_workspace_three_clicks_preview_and_history_bilingual() 
         layers_click(&ctx, &mut app, disabled);
         assert_eq!(
             app.host.document.editor.slab_method,
+            SlabGeometryMethod::Rectangular
+        );
+        let output = layers_frame_output(&ctx, &mut app, vec![]);
+        let rotated = text_center(&output.shapes, language.translate("Rotated Rectangle")).unwrap();
+        layers_click(&ctx, &mut app, rotated);
+        assert_eq!(
+            app.host.document.editor.slab_method,
             SlabGeometryMethod::RotatedRectangle
         );
         assert_eq!(app.host.document.editor.slab_draft, draft);
@@ -739,6 +748,43 @@ fn slab_rotated_workspace_invalid_points_cancel_preserve_nonempty_redo_bilingual
 }
 #[test]
 fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_history_bilingual() {
+    fn settings_button(ctx: &Context, app: &mut AtelierApp, key: &str) {
+        let top_action = matches!(
+            key,
+            "Manual redraw" | "Adjust source scale" | "Adjust redraw area" | "Apply" | "Cancel"
+        );
+        for _ in 0..40 {
+            let out = layers_frame_output(ctx, app, vec![]);
+            let window = ctx
+                .memory(|memory| memory.area_rect(Id::new("worksheet_settings")))
+                .expect("drawing settings window remains open");
+            if let Some(pos) = out.shapes.iter().rev().find_map(|shape| {
+                text_center(std::slice::from_ref(shape), app.language.translate(key))
+                    .filter(|pos| shape.clip_rect.contains(*pos) && window.contains(*pos))
+            }) {
+                layers_click(ctx, app, pos);
+                return;
+            }
+            let hover = pos2(window.max.x - 20., window.center().y);
+            layers_frame_output(
+                ctx,
+                app,
+                vec![
+                    Event::PointerMoved(hover),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        phase: egui::TouchPhase::Move,
+                        delta: vec2(0., if top_action { 300. } else { -300. }),
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        panic!(
+            "visible drawing setting {key} after normal scrolling; error={}",
+            app.drawings_ui.error
+        );
+    }
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         let (ctx, mut app) = setup();
         app.language = language;
@@ -755,11 +801,10 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         app.new_worksheet().unwrap();
         app.drawings_ui.path = source.display().to_string();
         app.drawings_ui.cache_override = Some(root.join("assets"));
+        app.cad_ui.file_choices.push_back(Some(source.clone()));
         app.open_command_preview("Place External Drawing…".into());
         assert!(app.command_dialog.is_none());
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Place drawing"].center();
-        layers_click(&ctx, &mut app, pos);
         assert!(!app.drawings_ui.open);
         assert!(app.host.document.editor.project.drawings.pages.is_empty());
         let viewport = Rect::from_min_size(Pos2::ZERO, vec2(800., 600.));
@@ -809,8 +854,7 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         assert!(app.drawings_ui.settings);
         app.drawings_ui.manager = false;
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Adjust source scale"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Adjust source scale");
         assert_eq!(
             app.drawings_ui.mode,
             Some(super::drawings_ui::Pick::Calibrate)
@@ -820,8 +864,7 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         assert_eq!(app.drawings_ui.points.len(), 2);
         app.drawings_ui.distance = 2000.;
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Apply"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Apply");
         assert!(
             (app.host.document.editor.project.drawings.regions[0]
                 .calibration
@@ -835,21 +878,18 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         );
         assert!(app.host.document.editor.project.elements.is_empty());
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Adjust redraw area"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Adjust redraw area");
         let a = app.screen(viewport, Point::new(1., -1.));
         let b = app.screen(viewport, Point::new(4., -2.));
         click(&ctx, &mut app, a);
         click(&ctx, &mut app, b);
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Apply"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Apply");
         assert_eq!(app.host.document.editor.project.drawings.regions.len(), 2);
         assert!(app.host.document.editor.project.elements.is_empty());
         let before = app.host.document.editor.project.clone();
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Adjust redraw area"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Adjust redraw area");
         click(&ctx, &mut app, a);
         plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
         assert_eq!(app.host.document.editor.project, before);
@@ -882,12 +922,10 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         std::fs::write(&exchange, serde_json::to_vec(&proposal).unwrap()).unwrap();
         app.drawings_ui.exchange_path = exchange.display().to_string();
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Load AI proposal"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Load AI proposal");
         assert_eq!(app.host.document.editor.project, before);
         layers_frame_output(&ctx, &mut app, vec![]);
-        let pos = app.drawings_ui.rects["Accept proposal"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Accept proposal");
         assert_eq!(app.host.document.editor.project.elements.len(), 1);
         assert_eq!(
             app.host.document.editor.project.elements[0].worksheet,
@@ -897,8 +935,7 @@ fn external_drawing_places_on_active_canvas_and_scale_range_manual_ai_share_hist
         assert_eq!(app.host.document.editor.project, before);
         app.host.document.editor.redo();
         let after_ai = app.host.document.editor.project.clone();
-        let pos = app.drawings_ui.rects["Load AI proposal"].center();
-        layers_click(&ctx, &mut app, pos);
+        settings_button(&ctx, &mut app, "Load AI proposal");
         assert_eq!(app.host.document.editor.project, after_ai);
         app.host.document.editor.mark_saved();
         app.host.document.editor.switch_worksheet(None);
@@ -2371,35 +2408,30 @@ fn pointer_polyline_escape_discards_draft_without_model_change() {
     click(&ctx, &mut app, pos2(360., 280.));
     assert_eq!(app.host.document.editor.polyline_points.len(), 1);
     plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
-    assert_eq!(app.host.document.editor.tool, Tool::Select);
+    assert_eq!(app.host.document.editor.tool, Tool::Polyline);
     assert!(app.host.document.editor.polyline_points.is_empty());
     assert_eq!(app.host.document.editor.project, before);
 }
 #[test]
-fn escape_cancels_current_command_returns_to_previous_then_select() {
+fn escape_cancels_draft_then_idle_escape_returns_to_select() {
     let (ctx, mut app) = setup();
     plan_frame(&ctx, &mut app, vec![key(Key::W, Modifiers::NONE)]);
     plan_frame(&ctx, &mut app, vec![key(Key::P, Modifiers::NONE)]);
     app.host.document.editor.polyline_points = vec![Point::new(1., 1.), Point::new(2., 1.)];
-
     plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
-    assert_eq!(
-        app.host.document.editor.tool,
-        Tool::Wall,
-        "first Escape restores the previous command"
-    );
-    assert!(
-        app.host.document.editor.polyline_points.is_empty(),
-        "first Escape cancels the active drawing"
-    );
-
+    assert_eq!(app.host.document.editor.tool, Tool::Polyline);
+    assert!(app.host.document.editor.polyline_points.is_empty());
+    plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
+    assert_eq!(app.host.document.editor.tool, Tool::Select);
+    plan_frame(&ctx, &mut app, vec![key(Key::W, Modifiers::NONE)]);
     plan_frame(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
     assert_eq!(
         app.host.document.editor.tool,
         Tool::Select,
-        "second Escape returns to Select"
+        "idle tool exits immediately"
     );
 }
+
 #[test]
 fn pointer_stair_creation_persists_parametric_settings_and_undoes() {
     let (ctx, mut app) = setup();
@@ -2569,7 +2601,17 @@ fn stair_dynamic_summary_and_step_height_follow_language_without_model_changes()
         assert!(
             text_center(
                 &output.shapes,
-                language.translate(app.host.document.editor.material.name())
+                &format!(
+                    "■ {}",
+                    language.translate(
+                        app.host
+                            .document
+                            .editor
+                            .project
+                            .surfaces
+                            .name(app.host.document.editor.material)
+                    )
+                )
             )
             .is_some(),
             "{language:?}: {rendered:?}"
@@ -2587,7 +2629,17 @@ fn stair_dynamic_summary_and_step_height_follow_language_without_model_changes()
             assert!(
                 text_center(
                     &output.shapes,
-                    language.translate(app.host.document.editor.material.name())
+                    &format!(
+                        "■ {}",
+                        language.translate(
+                            app.host
+                                .document
+                                .editor
+                                .project
+                                .surfaces
+                                .name(app.host.document.editor.material)
+                        )
+                    )
                 )
                 .is_some(),
                 "{tool:?}/{language:?}"
@@ -2692,7 +2744,8 @@ fn stair_shortcut_opens_settings_and_activates_the_real_tool() {
 #[test]
 fn marquee_rectangle_is_created_by_plan_canvas_drag() {
     let (ctx, mut app) = setup();
-    plan_frame(&ctx, &mut app, vec![key(Key::M, Modifiers::NONE)]);
+    app.activate_named_tool("Marquee");
+    plan_frame(&ctx, &mut app, vec![]);
     let a = pos2(340., 260.);
     let b = pos2(460., 340.);
     plan_frame(
@@ -3826,12 +3879,12 @@ fn command_preview_dialog_renders_without_mutating_the_project() {
     assert_eq!(app.host.document.editor.project, initial);
 }
 #[test]
-fn trace_toggle_opens_plan_and_resolves_an_available_story() {
+fn trace_toggle_preserves_model_view_and_resolves_an_available_story() {
     let (_ctx, mut app) = setup();
     app.view = View::Model;
     app.trace.enabled = true;
     app.trace_toggled();
-    assert_eq!(app.view, View::Plan);
+    assert_eq!(app.view, View::Model);
     assert_eq!(app.trace.reference, crate::trace::TraceReference::Story(1));
     assert_eq!(
         app.trace.selection(
@@ -6516,16 +6569,15 @@ fn layers_frame_output(
     events: Vec<Event>,
 ) -> eframe::egui::FullOutput {
     let events = discrete_key_events(ctx, events);
-    let mut output = ctx.run_ui(
-        RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
-            events,
-            ..Default::default()
-        },
-        |ui| {
-            app.workspace(ui);
-        },
-    );
+    let mut input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+        events,
+        ..Default::default()
+    };
+    app.mass_panel_raw_input(&mut input);
+    let mut output = ctx.run_ui(input, |ui| {
+        app.workspace(ui);
+    });
     output.textures_delta.clear();
     output
 }
@@ -8089,14 +8141,9 @@ fn active_wall_method_switch_retains_nodes_through_info_box_clicks() {
             app.host.document.editor.click(Point::new(4., 0.), 0.);
         }
     }
-    assert_eq!(
-        app.host.document.editor.wall_points,
-        vec![Point::new(0., 0.), Point::new(4., 0.)]
-    );
-    let expected = vec![
-        (Point::new(0., 0.), Point::new(4., 0.)),
-        (Point::new(4., 0.), Point::new(4., 3.)),
-    ];
+    assert!(app.host.document.editor.wall_points.is_empty());
+    assert_eq!(app.host.document.editor.anchor, Some(Point::new(0., 0.)));
+    let expected = vec![(Point::new(0., 0.), Point::new(4., 3.))];
     assert_eq!(app.wall_preview_segments(Point::new(4., 3.), 0.), expected);
     app.host.document.editor.click(Point::new(4., 3.), 0.);
     let actual: Vec<_> = app
@@ -8112,12 +8159,12 @@ fn active_wall_method_switch_retains_nodes_through_info_box_clicks() {
         })
         .collect();
     assert_eq!(actual, expected);
-    assert_eq!(app.host.document.editor.project.elements.len(), 2);
+    assert_eq!(app.host.document.editor.project.elements.len(), 1);
     assert_eq!(app.host.document.editor.undo.len(), 1);
     app.host.document.editor.undo();
     assert!(app.host.document.editor.project.elements.is_empty());
     app.host.document.editor.redo();
-    assert_eq!(app.host.document.editor.project.elements.len(), 2);
+    assert_eq!(app.host.document.editor.project.elements.len(), 1);
 }
 
 #[test]
@@ -8139,7 +8186,7 @@ fn active_wall_method_switch_rectangle_and_cancel_preserve_transaction_boundary(
         .editor
         .finish_wall(Some(Point::new(7., 3.)))
         .unwrap();
-    assert_eq!(app.host.document.editor.project.elements.len(), 5);
+    assert_eq!(app.host.document.editor.project.elements.len(), 4);
     assert_eq!(app.host.document.editor.undo.len(), 1);
     app.host.document.editor.undo();
     app.host.document.editor.set_tool(Tool::Wall);
@@ -10793,10 +10840,13 @@ fn slab_full_pet_custom_surface_and_scope_apply_real_controls_both_languages() {
             click(&ctx, &mut app, surface.center());
             plan_frame(&ctx, &mut app, vec![]);
             plan_frame(&ctx, &mut app, vec![]);
+            let tab = ctx
+                .data(|d| d.get_temp::<Rect>(Id::new("surface_project_tab")))
+                .unwrap();
+            click(&ctx, &mut app, tab.center());
+            plan_frame(&ctx, &mut app, vec![]);
             let material = ctx
-                .data(|d| {
-                    d.get_temp::<Rect>(Id::new(("slab_edge_material", Material::Timber as u8)))
-                })
+                .data(|d| d.get_temp::<Rect>(Id::new(("surface_choice", Material::Timber.0))))
                 .unwrap();
             click(&ctx, &mut app, material.center());
             let scope_rect = ctx
@@ -10979,6 +11029,7 @@ fn external_menu_places_repeated_images_on_floor_without_creating_worksheets_and
         app.drawings_ui.cache_override = Some(root.join("cache"));
         let viewport = Rect::from_min_size(Pos2::ZERO, vec2(800., 600.));
         for at in [Point::new(-2., 1.), Point::new(1., 1.)] {
+            app.cad_ui.file_choices.push_back(Some(image.clone()));
             #[cfg(target_os = "macos")]
             app.perform_menu_action(
                 super::native_menu::MenuAction::Command("Place External Drawing…"),
@@ -10988,8 +11039,6 @@ fn external_menu_places_repeated_images_on_floor_without_creating_worksheets_and
             app.open_command_preview("Place External Drawing…".into());
             assert!(app.command_dialog.is_none());
             layers_frame_output(&ctx, &mut app, vec![]);
-            let button = app.drawings_ui.rects["Place drawing"].center();
-            layers_click(&ctx, &mut app, button);
             assert!(
                 app.drawings_ui.pending.is_some(),
                 "{}",
@@ -14299,7 +14348,7 @@ fn curved_beam_canvas_continuous_direction_and_large_arc_hollow_preview() {
 }
 
 #[test]
-fn curved_beam_method_buttons_preserve_center_and_restart_radius_bilingual() {
+fn curved_beam_method_buttons_preserve_center_and_restore_radius_bilingual() {
     use crate::beam_creation::BeamGeometryMethod;
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         let (ctx, mut app) = setup();
@@ -14334,18 +14383,9 @@ fn curved_beam_method_buttons_preserve_center_and_restart_radius_bilingual() {
             app.host.document.editor.beam_arc_draft.unwrap().center(),
             center
         );
-        assert!(
-            app.host
-                .document
-                .editor
-                .beam_arc_draft
-                .unwrap()
-                .start()
-                .is_none()
-        );
+        assert_eq!(app.host.document.editor.beam_arc_draft, accepted);
         assert_eq!(app.host.document.editor.project, before);
         assert!(app.host.document.editor.undo.is_empty());
-        layers_click(&ctx, &mut app, pos2(700., 500.));
         layers_click(&ctx, &mut app, pos2(550., 350.));
         assert_eq!(app.host.document.editor.project.elements.len(), 1);
         assert!(matches!(
@@ -17045,6 +17085,14 @@ fn rotated_roof_actual_method_numeric_fields_and_creation_bilingual() {
             );
             assert_eq!(
                 app.host.document.editor.roof_method,
+                crate::roof::RoofGeometryMethod::Rectangular
+            );
+            let output = layers_frame_output(&ctx, &mut app, vec![]);
+            let rotated =
+                text_center(&output.shapes, language.translate("Rotated Rectangle")).unwrap();
+            layers_click(&ctx, &mut app, rotated);
+            assert_eq!(
+                app.host.document.editor.roof_method,
                 crate::roof::RoofGeometryMethod::RotatedRectangle
             );
             let old = format!("{:.3}", app.tracker_a);
@@ -17489,13 +17537,21 @@ fn internal_polygon_draft_nodes_share_preview_click_snap_and_clear_on_cancel() {
 }
 
 #[test]
-fn internal_polygon_methods_stay_locked_until_cancel_bilingual() {
+fn internal_polygon_methods_switch_restore_and_cancel_bilingual() {
+    use crate::drawing_input::DrawingMethod as M;
+    use crate::roof::RoofGeometryMethod as R;
+    use crate::slab_creation::SlabGeometryMethod as S;
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         for tool in [Tool::Slab, Tool::Roof] {
             for populated in [false, true] {
                 let (ctx, mut app) = setup();
                 app.language = language;
                 app.host.document.editor.set_tool(tool);
+                app.change_drawing_method(if tool == Tool::Slab {
+                    M::Slab(S::Polygonal)
+                } else {
+                    M::Roof(R::Polygonal)
+                });
                 if tool == Tool::Roof {
                     for p in [Point::new(-2., 0.), Point::new(8., 0.), Point::new(0., 2.)] {
                         app.host.document.editor.click(p, 0.01);
@@ -17518,39 +17574,33 @@ fn internal_polygon_methods_stay_locked_until_cancel_bilingual() {
                     text_center(&out.shapes, language.translate("Rotated Rectangle")).unwrap();
                 layers_click(&ctx, &mut app, button);
                 assert_eq!(
-                    app.host.document.editor.slab_method,
-                    crate::slab_creation::SlabGeometryMethod::Rectangular
+                    app.host.document.editor.drawing_method(),
+                    Some(if tool == Tool::Slab {
+                        M::Slab(S::RotatedRectangle)
+                    } else {
+                        M::Roof(R::RotatedRectangle)
+                    })
                 );
-                assert_eq!(
-                    app.host.document.editor.roof_method,
-                    crate::roof::RoofGeometryMethod::Rectangular
-                );
+                assert!(app.host.document.editor.slab_polygon_draft().is_none());
+                assert!(app.host.document.editor.roof_polygon_draft().is_none());
+                let out = layers_frame_output(&ctx, &mut app, vec![]);
+                let button = text_center(&out.shapes, language.translate("Polygonal")).unwrap();
+                layers_click(&ctx, &mut app, button);
                 assert_eq!(app.host.document.editor.slab_polygon_draft(), slab.as_ref());
                 assert_eq!(app.host.document.editor.roof_polygon_draft(), roof.as_ref());
                 assert_eq!(app.host.document.editor.project, before);
                 assert!(app.host.document.editor.undo.is_empty());
                 layers_frame_output(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
+                assert_eq!(
+                    app.host.document.editor.tool,
+                    if populated || tool == Tool::Roof {
+                        tool
+                    } else {
+                        Tool::Select
+                    }
+                );
                 assert!(app.host.document.editor.slab_polygon_draft().is_none());
                 assert!(app.host.document.editor.roof_polygon_draft().is_none());
-                // Escape restores the previous tool; re-enter before checking idle methods.
-                app.host.document.editor.set_tool(tool);
-                let out = layers_frame_output(&ctx, &mut app, vec![]);
-                let button =
-                    text_center(&out.shapes, language.translate("Rotated Rectangle")).unwrap();
-                layers_click(&ctx, &mut app, button);
-                if tool == Tool::Slab {
-                    assert_eq!(
-                        app.host.document.editor.slab_method,
-                        crate::slab_creation::SlabGeometryMethod::RotatedRectangle
-                    );
-                } else {
-                    assert_eq!(
-                        app.host.document.editor.roof_method,
-                        crate::roof::RoofGeometryMethod::RotatedRectangle
-                    );
-                }
-                assert_eq!(app.host.document.editor.project, before);
-                assert!(app.host.document.editor.undo.is_empty());
             }
         }
     }
@@ -17790,7 +17840,8 @@ fn stair_marquee_drag_and_f5_preserve_model_history_and_save_data() {
     let history = app.host.document.editor.undo.len();
     let revision = app.host.document.editor.revision;
     let saved = serde_json::to_string(&before).unwrap();
-    plan_frame(&ctx, &mut app, vec![key(Key::M, Modifiers::NONE)]);
+    app.activate_named_tool("Marquee");
+    plan_frame(&ctx, &mut app, vec![]);
     // Plan coordinates x=1..3, y=0.2..0.8 cut both the flight and width.
     let a = pos2(450., 260.);
     let b = pos2(550., 290.);
@@ -18159,6 +18210,10 @@ fn polygon_slab_workspace_method_click_closure_and_history_bilingual() {
             &mut app,
             text_center(&output.shapes, language.translate("Rectangular")).unwrap(),
         );
+        assert!(app.host.document.editor.slab_polygon_draft().is_none());
+        let output = layers_frame_output(&ctx, &mut app, vec![]);
+        let polygon = text_center(&output.shapes, language.translate("Polygonal")).unwrap();
+        layers_click(&ctx, &mut app, polygon);
         assert_eq!(
             app.host.document.editor.slab_polygon_draft(),
             previous.as_ref()
@@ -18626,6 +18681,10 @@ fn polygon_roof_workspace_entry_closure_and_history_bilingual() {
             &mut app,
             text_center(&output.shapes, language.translate("Rectangular")).unwrap(),
         );
+        assert!(app.host.document.editor.roof_polygon_draft().is_none());
+        let output = layers_frame_output(&ctx, &mut app, vec![]);
+        let polygon = text_center(&output.shapes, language.translate("Polygonal")).unwrap();
+        layers_click(&ctx, &mut app, polygon);
         assert_eq!(
             app.host.document.editor.roof_polygon_draft(),
             frozen.as_ref()
@@ -19541,7 +19600,17 @@ fn cached_inspector_quantity_is_bilingual_and_keeps_parameter_draft_measure_curr
             },
             |ui| app.properties(ui),
         );
-        let label = format!("{} · 2.00 m", language.translate(original.material.name()));
+        let label = format!(
+            "{} · 2.00 m",
+            language.translate(
+                app.host
+                    .document
+                    .editor
+                    .project
+                    .surfaces
+                    .name(original.material)
+            )
+        );
         assert!(text_center(&output.shapes, &label).is_some());
         output.textures_delta.clear();
         if let Shape::Polyline { points, .. } = &mut app.draft.as_mut().unwrap().shape {
@@ -19554,7 +19623,17 @@ fn cached_inspector_quantity_is_bilingual_and_keeps_parameter_draft_measure_curr
             },
             |ui| app.properties(ui),
         );
-        let label = format!("{} · 3.00 m", language.translate(original.material.name()));
+        let label = format!(
+            "{} · 3.00 m",
+            language.translate(
+                app.host
+                    .document
+                    .editor
+                    .project
+                    .surfaces
+                    .name(original.material)
+            )
+        );
         assert!(text_center(&output.shapes, &label).is_some());
         output.textures_delta.clear();
         assert_eq!(app.host.document.editor.project, before);
@@ -19892,6 +19971,17 @@ fn automation_operations_window_cancels_and_undoes_through_shared_service_biling
         let inspect = text_center(&out.shapes, language.translate("Inspect operation")).unwrap();
         layers_click(&ctx, &mut app, inspect);
         assert_eq!(app.automation_feedback, "committed");
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let locate = text_center(&out.shapes, language.translate("Locate changes")).unwrap();
+        let model_before_locate = app.host.document.editor.project.clone();
+        let revision_before_locate = app.host.document.editor.revision;
+        let undo_before_locate = app.host.document.editor.undo.len();
+        layers_click(&ctx, &mut app, locate);
+        assert_eq!(app.host.document.editor.selected_ids.len(), 1);
+        assert_eq!(app.view, View::Model);
+        assert_eq!(app.host.document.editor.project, model_before_locate);
+        assert_eq!(app.host.document.editor.revision, revision_before_locate);
+        assert_eq!(app.host.document.editor.undo.len(), undo_before_locate);
         let out = layers_frame_output(&ctx, &mut app, vec![]);
         let undo = text_center(&out.shapes, language.translate("Safe Undo")).unwrap();
         layers_click(&ctx, &mut app, undo);
@@ -22634,10 +22724,15 @@ fn v4_personal_environment_real_controls_save_restart_conflict_and_model_preserv
                 // A control above the current scroll viewport may not be painted.
                 // Return toward the header through the real outer scroll area.
                 let rect = ctx
-                    .memory(|m| {
-                        m.area_rect(Id::new(app.language.translate("Personal work environment")))
-                    })
-                    .expect("open environment window");
+                    .memory(|m| m.area_rect(Id::new("personal_work_environment")))
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "open environment window for {key}; language={:?} open={} draft={}",
+                            app.language,
+                            app.workbench.configuration_open,
+                            app.workbench.configuration_draft.is_some()
+                        )
+                    });
                 let hover = pos2(rect.max.x - 18., rect.center().y);
                 frame(
                     ctx,
@@ -22647,7 +22742,14 @@ fn v4_personal_environment_real_controls_save_restart_conflict_and_model_preserv
                         Event::MouseWheel {
                             unit: egui::MouseWheelUnit::Point,
                             phase: egui::TouchPhase::Move,
-                            delta: vec2(0., 300.),
+                            delta: vec2(
+                                0.,
+                                if key == "Reset draft to bundled defaults" {
+                                    -300.
+                                } else {
+                                    300.
+                                },
+                            ),
                             modifiers: Modifiers::NONE,
                         },
                     ],
@@ -22670,6 +22772,8 @@ fn v4_personal_environment_real_controls_save_restart_conflict_and_model_preserv
             .document
             .editor
             .place_concept_mass(crate::concept_mass::ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: vec![
@@ -23158,14 +23262,19 @@ fn v4_native_workspace_groups_float_drag_resize_save_recover_and_reset_bilingual
         );
         frame(&ctx, &mut app, vec![], vec2(480., 400.));
         frame(&ctx, &mut app, vec![], vec2(480., 400.));
-        let recovered = app.workbench.panel_rects[&floating];
         assert!(
-            recovered.min.x >= 0.
-                && recovered.min.y >= 0.
-                && recovered.max.x <= 481.
-                && recovered.max.y <= 401.,
-            "recovered {recovered:?}"
+            !app.workbench.panel_rects.contains_key(&floating),
+            "compact window folds panels without moving them"
         );
+        assert_eq!(app.workbench.workspace, saved);
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], vec2(1600., 1200.));
+        }
+        assert_eq!(
+            app.workbench.workspace, saved,
+            "expanding restores the saved floating geometry"
+        );
+        assert!(app.workbench.panel_rects.contains_key(&floating));
         let layout = app.workbench.workspace.clone();
         app.host.document.editor.anchor = Some(Point::new(2., 3.));
         app.dispatch_workbench(WorkbenchCommand::ResetWorkspace);
@@ -24551,10 +24660,7 @@ mod environment_proposal_product_path {
                 .workbench
                 .configuration_open
                 .then(|| {
-                    ctx.memory(|memory| {
-                        memory
-                            .area_rect(Id::new(app.language.translate("Personal work environment")))
-                    })
+                    ctx.memory(|memory| memory.area_rect(Id::new("personal_work_environment")))
                 })
                 .flatten();
             if let Some(pos) = out.shapes.iter().rev().find_map(|s| {
@@ -25030,7 +25136,7 @@ mod environment_proposal_product_path {
             button(&ctx, &mut app, "Cancel this configuration proposal");
             button(&ctx, &mut app, "Cancel environment edits");
             assert_eq!(app.workbench.workspace, layout);
-            // Same normal panel menu, saved layout and a real viewport recovery while reviewing.
+            // Same normal panel menu and saved layout while reviewing.
             button(&ctx, &mut app, "Panel placement");
             button(&ctx, &mut app, "Float panel group");
             frame(&ctx, &mut app, vec![]);
@@ -25048,10 +25154,24 @@ mod environment_proposal_product_path {
             frame_size(&ctx, &mut app, vec![], vec2(1000., 700.));
             frame(&ctx, &mut app, vec![]);
             frame(&ctx, &mut app, vec![]);
-            assert_ne!(
+            assert_eq!(
                 app.workbench.workspace, before_resize,
-                "actual viewport recovery must exercise the live-layout guard"
+                "viewport constraints are presentation, not live preference edits"
             );
+            assert_eq!(
+                app.workbench.configuration_draft.as_ref().unwrap(),
+                &proposal
+            );
+            // Inject an independent typed layout change to exercise the race
+            // guard. Resizing the OS window no longer supplies such a change.
+            app.workbench
+                .workspace
+                .place(
+                    "workspace.toolbox",
+                    crate::workbench::workspace::Placement::Left,
+                )
+                .unwrap();
+            assert_ne!(app.workbench.workspace, before_resize);
             let before_confirm = std::fs::read(root.join("profile/work-environment.json")).unwrap();
             button(&ctx, &mut app, "Save and activate mode");
             assert!(
@@ -25138,12 +25258,19 @@ fn personal_shortcuts_normal_settings_record_cancel_save_and_actual_canvas_bilin
         }
     }
     fn open(ctx: &Context, app: &mut AtelierApp) {
-        for label in ["OpenArchi", "Work Environment", "Keyboard Shortcuts…"] {
+        for label in [
+            "OpenArchi",
+            "Work Environment",
+            "Customize work environment…",
+        ] {
             let label = app.language.translate(label).to_string();
             button(ctx, app, &label);
         }
         assert!(app.workbench.configuration_open);
         assert!(app.command_dialog.is_none());
+        if app.workbench.shortcut_filter.is_empty() {
+            button(ctx, app, app.language.translate("Keyboard shortcuts"));
+        }
         // Locate the command through the existing visible filter; registered
         // commands may grow without Select remaining in the first scroll page.
         if app.workbench.shortcut_filter.is_empty() {
@@ -25405,3 +25532,17 @@ include!("drawing_backtrack_ui_tests.rs");
 include!("drawing_preview_ui_tests.rs");
 
 include!("trace_persistence_ui_tests.rs");
+
+include!("keyboard_shortcuts_ui_tests.rs");
+
+include!("display_order_ui_tests.rs");
+
+include!("context_menu_ui_tests.rs");
+
+include!("drawing_lifecycle_ui_tests.rs");
+
+include!("selection_settings_ui_tests.rs");
+
+include!("compact_ui_tests.rs");
+
+include!("script_ui_tests.rs");

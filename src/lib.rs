@@ -1,3 +1,4 @@
+pub mod annotation;
 pub mod app;
 pub mod beam;
 pub mod beam_creation;
@@ -10,22 +11,32 @@ pub mod column_plan;
 pub mod command;
 pub mod creation_input;
 pub mod cursor;
+pub mod cutaway;
+pub mod cutaway_display;
+pub mod cutaway_geometry;
+pub mod cutaway_view;
 pub mod derived_geometry;
+pub mod display_order;
 pub mod drawing_input;
 pub mod editing;
 pub mod editor;
 pub mod fonts;
 pub mod geometry;
+pub mod grid_element;
 pub mod grids;
+pub mod gsm;
 pub mod layers;
 pub mod localization;
+pub mod measurement;
 pub mod model;
 pub mod model_service;
+pub mod morph;
 pub mod opening_geometry;
 mod planar_partition;
 pub mod platform;
 pub mod precision;
 pub mod precision_input;
+pub mod railing;
 pub mod recovery;
 pub mod render;
 pub mod roof;
@@ -35,8 +46,11 @@ pub mod roof_geometry;
 pub mod slab_creation;
 pub mod slab_geometry;
 mod sloped_prism;
+pub mod spatial_edit;
+pub mod spline;
 pub mod stairs;
 pub mod storage;
+pub mod surfaces;
 pub mod trace;
 pub mod trace_document;
 pub mod transfer;
@@ -45,11 +59,17 @@ pub mod view_settings;
 pub mod wall;
 pub mod wall_ui;
 
+pub mod cad_edit;
+pub mod cad_explode;
+pub mod cad_frame;
 pub mod cad_reference;
 pub mod diagrams;
 pub mod distance_guides;
 pub mod drawings;
 pub mod guides;
+pub mod publication;
+pub mod publication_api;
+pub mod worksheet;
 
 pub mod reshape;
 
@@ -60,6 +80,7 @@ pub mod polyline_edit;
 
 pub mod external;
 
+pub mod drafting;
 pub mod dxf;
 
 pub mod stair_geometry;
@@ -107,5 +128,11 @@ pub mod constraints;
 
 pub mod screen_selection;
 pub mod solar;
+
+pub mod element_settings;
+
+pub mod scripting;
+
+pub mod surface_selection;
 
 pub mod samples;

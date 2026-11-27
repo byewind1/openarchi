@@ -52,6 +52,8 @@ fn seed(name: &str, x: f64, height: f64) -> intent::MassSeed {
     intent::MassSeed {
         name: name.into(),
         spec: ConceptMassSpec {
+            deformation: vec![],
+            polyhedron: None,
             arcs: vec![],
             hole_arcs: vec![],
             outline: vec![

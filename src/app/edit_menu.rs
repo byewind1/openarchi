@@ -188,11 +188,35 @@ impl EditDialog {
 }
 impl AtelierApp {
     pub(super) fn edit_command_enabled(&self, name: &str) -> bool {
+        if self.wall_insert.is_some()
+            && matches!(name, "Group" | "Ungroup" | "Suspend Groups" | "Autogroup")
+        {
+            return false;
+        }
         if self.navigation.mode != viewport_navigation::Mode::Edit {
             return false;
         }
         if matches!(self.view, View::Figure(_)) && !matches!(name, "Undo" | "Redo") {
             return false;
+        }
+        if name == "Resize…" {
+            return self.reshape_enabled(name);
+        }
+        if let Some(enabled) = self.external_order_enabled(name) {
+            return enabled;
+        }
+        if super::external_display_order::order_direction(name).is_some() {
+            let ids = self.host.document.editor.selection_ids();
+            return self.edit_dialog.is_none()
+                && self.pointer_drag.is_none()
+                && self.reshape_session.is_none()
+                && !ids.is_empty()
+                && !ids
+                    .iter()
+                    .any(|id| self.host.document.editor.locked_element(*id));
+        }
+        if let Some(enabled) = self.cad_canvas_command_enabled(name) {
+            return enabled;
         }
         if name == "Delete" && self.drawings_ui.canvas_selected && self.drawings_ui.mode.is_none() {
             return true;
@@ -237,7 +261,7 @@ impl AtelierApp {
             }
         }
     }
-    fn edit_menu_items(&mut self, ui: &mut Ui, items: &[&str]) {
+    pub(super) fn edit_menu_items(&mut self, ui: &mut Ui, items: &[&str]) {
         for &name in items {
             let enabled = self.edit_command_enabled(name);
             let checked = match name {
@@ -251,8 +275,23 @@ impl AtelierApp {
             );
             let response = if !implemented(name) {
                 response.on_disabled_hover_text(
-                    self.language
-                        .translate("Unavailable for the current model types"),
+                    if self.language == UiLanguage::SimplifiedChinese {
+                        match name {
+                            "Search & Replace Text…" => "待实现：批量文本查找、替换预览与确认。",
+                            "Special Align" | "Special Distribute" => "待实现：任意参照方向及分布方式的参数与预览。",
+                            "Trim Elements to Roof/Shell" => "待实现：屋顶／壳体裁切关系与求解。",
+                            "Stretch" => "待实现：此菜单的跨类型交互拉伸；选区框拉伸沿用原入口。",
+                            "Fill Consolidation…" => "待实现：重叠填充合并与属性冲突处理。",
+                            "Split into Single-plane Roofs" => "前置缺口：多平面屋顶与可逆分解。",
+                            "Adjust Elements to Slabs…" => "待实现：构件与楼板的关联调整与预览。",
+                            "Merge Beams" | "Merge Columns" => "待实现：兼容截面、连接和属性的构件合并。",
+                            "Modify Slab Reference Plane…" => "待实现：楼板参考面修改与几何位置保护。",
+                            "Edit Selection Set…" => "待实现：混合选择集的统一属性编辑面板。",
+                            _ => "当前对象或状态不支持此操作。",
+                        }
+                    } else {
+                        "Not implemented for this command: see the context-menu capability and prerequisite list."
+                    },
                 )
             } else {
                 response
@@ -264,7 +303,21 @@ impl AtelierApp {
         }
     }
     pub(super) fn dispatch_edit(&mut self, name: &str) {
+        if name == "Delete" && self.cad_canvas_selected().is_some_and(|u| u.locked) {
+            self.host.document.editor.status = "CAD placement is locked".into();
+            return;
+        }
         if !self.edit_command_enabled(name) {
+            return;
+        }
+        if name == "Resize…" {
+            self.start_reshape(name);
+            return;
+        }
+        if self.dispatch_external_order(name) {
+            return;
+        }
+        if self.cad_canvas_dispatch(name) {
             return;
         }
         if super::reshape_ui::COMMANDS.contains(&name) {
@@ -335,34 +388,7 @@ impl AtelierApp {
                 return;
             }
             "Select All" => {
-                if self.host.document.editor.tool == Tool::Marquee
-                    && self.host.document.editor.marquee.is_some()
-                {
-                    let count = self.host.document.editor.select_all_in_marquee();
-                    self.host.document.editor.status =
-                        format!("Selected {count} element(s) in Marquee");
-                    return;
-                }
-                let ids = self
-                    .host
-                    .document
-                    .editor
-                    .project
-                    .elements
-                    .iter()
-                    .filter(|e| {
-                        e.story == self.host.document.editor.story
-                            && self
-                                .host
-                                .document
-                                .editor
-                                .project
-                                .plan_options
-                                .element_visible(e, &self.host.document.editor.project.layers)
-                    })
-                    .map(|e| e.id)
-                    .collect();
-                self.host.document.editor.set_selection(ids);
+                self.select_all_for_tool();
                 return;
             }
             "Tool Settings" => {
@@ -669,25 +695,20 @@ impl AtelierApp {
             return;
         }
         if preview {
-            let mut draft = Editor::new(self.host.document.editor.project.clone());
-            draft.set_selection(d.ids.clone());
-            match draft.edit(d.command()) {
-                Ok(_) => {
-                    let ids = draft.selection_ids();
-                    d.preview = draft
-                        .project
-                        .elements
-                        .iter()
-                        .filter(|e| ids.contains(&e.id))
-                        .take(256)
-                        .flat_map(|e| {
-                            geometry::element_plan_paths_on_story(
-                                &draft.project,
-                                e,
-                                self.host.document.editor.story,
-                            )
-                        })
-                        .collect();
+            match self
+                .host
+                .document
+                .editor
+                .preview_edit(&d.ids, &d.command())
+                .and_then(|(p, ids)| {
+                    self.host.document.editor.preview_plan_paths(
+                        &p,
+                        &ids,
+                        self.host.document.editor.story,
+                    )
+                }) {
+                Ok(paths) => {
+                    d.preview = paths;
                     d.error.clear();
                 }
                 Err(error) => {
@@ -954,9 +975,7 @@ impl AtelierApp {
             mirror: false,
             copies: usize::from(drag.mode != 0),
         };
-        let mut draft = Editor::new(self.host.document.editor.project.clone());
-        draft.set_selection(drag.ids.clone());
-        let preview = draft.edit(command.clone());
+        let preview = self.host.document.editor.preview_edit(&drag.ids, &command);
         if let Err(error) = &preview {
             self.host.document.editor.status = error.clone();
         }
@@ -983,20 +1002,17 @@ impl AtelierApp {
             [screen(origin), screen(destination)],
             Stroke::new(1., ACCENT),
         );
-        if preview.is_ok() {
-            let ids = draft.selection_ids();
-            for e in draft
-                .project
-                .elements
-                .iter()
-                .filter(|e| ids.contains(&e.id))
-            {
+        if let Ok((project, ids)) = &preview {
+            let cached = self
+                .host
+                .document
+                .editor
+                .preview_geometry_batch(project, ids)
+                .ok();
+            for e in project.elements.iter().filter(|e| ids.contains(&e.id)) {
                 if !model
-                    && let Some(plan) = crate::column_plan::for_element(
-                        &draft.project,
-                        e,
-                        self.host.document.editor.story,
-                    )
+                    && let Some(plan) =
+                        crate::column_plan::for_element(project, e, self.host.document.editor.story)
                 {
                     if let Ok(plan) = plan {
                         Self::paint_column_plan_geometry_mapped(
@@ -1009,7 +1025,24 @@ impl AtelierApp {
                     }
                     continue;
                 }
-                for path in geometry::element_plan_paths(&draft.project, e) {
+                let paths = if matches!(e.shape, Shape::GsmObject { .. }) {
+                    cached
+                        .as_ref()
+                        .and_then(|b| b.source(e.id).ok())
+                        .and_then(|h| {
+                            if let crate::derivation_cache::GeometrySource::GsmObject(g) =
+                                h.source.as_ref()
+                            {
+                                Some(g.plan_lines.iter().map(|line| line.to_vec()).collect())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_default()
+                } else {
+                    geometry::element_plan_paths(project, e)
+                };
+                for path in paths {
                     if path.len() > 1 {
                         painter.add(egui::Shape::line(
                             path.into_iter().map(screen).collect(),

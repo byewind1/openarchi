@@ -39,6 +39,9 @@ impl Drop for RecoveryWrite {
 pub(super) struct ProjectOpenUi {
     pub(super) directory: Option<PathBuf>,
     pub(super) preference: Option<PathBuf>,
+    pub(super) last_project: Option<PathBuf>,
+    last_project_preference: Option<PathBuf>,
+    startup_error: String,
     selected: Option<PathBuf>,
     confirm_unsaved: bool,
     #[cfg(test)]
@@ -54,6 +57,38 @@ impl ProjectOpenUi {
             .and_then(|bytes| serde_json::from_slice::<PathBuf>(&bytes).ok())
             .filter(|path| path.is_absolute() && path.is_dir());
         self.preference = Some(preference);
+        let preference = config.join("last-project.json");
+        self.startup_error.clear();
+        self.last_project = match std::fs::symlink_metadata(&preference) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                self.startup_error = e.to_string();
+                None
+            }
+            Ok(meta) => {
+                let result = (|| {
+                    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 32768 {
+                        return Err("Invalid saved project location".to_owned());
+                    }
+                    let path: PathBuf = serde_json::from_slice(
+                        &std::fs::read(&preference).map_err(|e| e.to_string())?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if !path.is_absolute() || path.as_os_str().len() > 4096 {
+                        return Err("Invalid saved project location".into());
+                    }
+                    Ok(path)
+                })();
+                match result {
+                    Ok(path) => Some(path),
+                    Err(e) => {
+                        self.startup_error = e;
+                        None
+                    }
+                }
+            }
+        };
+        self.last_project_preference = Some(preference);
     }
 
     fn remember(&mut self, path: &std::path::Path) {
@@ -61,6 +96,8 @@ impl ProjectOpenUi {
             return;
         };
         self.directory = Some(parent.to_owned());
+        self.last_project = Some(path.to_owned());
+        self.startup_error.clear();
         if let Some(preference) = &self.preference {
             // A convenience preference must never turn a successful open into failure.
             if let (Some(parent), Ok(bytes)) = (preference.parent(), serde_json::to_vec(parent)) {
@@ -68,10 +105,66 @@ impl ProjectOpenUi {
                     .and_then(|()| std::fs::write(preference, bytes));
             }
         }
+        if let Some(preference) = &self.last_project_preference {
+            let temporary = preference.with_file_name(format!(
+                ".last-project-{}.pending",
+                storage::new_document_identity()
+            ));
+            let result = (|| {
+                use std::io::Write;
+                let bytes = serde_json::to_vec(path).map_err(std::io::Error::other)?;
+                std::fs::create_dir_all(preference.parent().unwrap())?;
+                let mut file = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .open(&temporary)?;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+                std::fs::rename(&temporary, preference)
+            })();
+            if let Err(error) = result {
+                let _ = std::fs::remove_file(temporary);
+                self.startup_error = error.to_string();
+            }
+        }
     }
 }
 
 impl AtelierApp {
+    /// Startup uses the normal validated open path. This runs before recovery
+    /// discovery, so no previous session's checkpoint is cleared or replaced.
+    pub(super) fn resume_saved_project_on_startup(&mut self) {
+        let candidate = self.project_open.last_project.clone().or_else(|| {
+            // Migration for releases that always opened the embedded example:
+            // only consider their exact default save filename, never scan files.
+            let path = PathBuf::from(&self.path);
+            (self.project_open.startup_error.is_empty() && path.is_file()).then_some(path)
+        });
+        if !self.project_open.startup_error.is_empty() {
+            self.file_error = format!(
+                "{}: {}",
+                self.language
+                    .translate("Last saved project could not be opened"),
+                self.project_open.startup_error
+            );
+            self.file_action = Some(FileAction::Open);
+            return;
+        }
+        let Some(path) = candidate else {
+            return;
+        };
+        self.project_open.selected = Some(path.clone());
+        if let Err(error) = self.finish_project_open() {
+            self.file_error = format!(
+                "{}\n{}\n{}",
+                self.language
+                    .translate("Last saved project could not be opened"),
+                path.display(),
+                error
+            );
+            self.file_action = Some(FileAction::Open);
+        }
+    }
     pub(super) fn browse_project_path(&mut self, action: FileAction, path: &mut String) {
         let current = PathBuf::from(path.trim());
         let mut dialog = rfd::FileDialog::new()
@@ -268,11 +361,21 @@ impl AtelierApp {
             .document
             .editor
             .bind_file_path(Some(target.clone()));
+        self.project_open.remember(&target);
         self.file_baseline = Some((target, version));
         self.path = path.to_owned();
         self.host.document.editor.mark_saved();
         self.path_confirmed = true;
         self.host.document.editor.status = self.language.translate("Project saved").into();
+        if !self.project_open.startup_error.is_empty() {
+            self.host.document.editor.status = format!(
+                "{} · {}: {}",
+                self.language.translate("Project saved"),
+                self.language
+                    .translate("Startup project location could not be remembered"),
+                self.project_open.startup_error
+            );
+        }
         self.discard_recovery_file();
         self.remember_source_connection(true);
         Ok(())
@@ -302,6 +405,9 @@ impl AtelierApp {
         let job = self.recovery_write.take().expect("checked recovery writer");
         let session = job.session;
         let result = job.finish();
+        if let Some(metrics) = &mut self.runtime_metrics {
+            metrics.recovery_finish(result.is_ok());
+        }
         if session != self.host.context().session {
             return;
         }
@@ -347,6 +453,12 @@ impl AtelierApp {
             ctx.request_repaint_after(Duration::from_secs(1) - now.duration_since(last));
             return;
         }
+        let viewport_changed = !self.host.document.editor.project.trace.is_empty()
+            && self.host.document.editor.project.trace.viewport
+                != Some(crate::trace_document::TraceViewport {
+                    center: self.plan_center,
+                    scale: self.plan_scale,
+                });
         if !self.host.document.editor.project.trace.is_empty() {
             self.persist_trace_state(false);
         }
@@ -360,6 +472,7 @@ impl AtelierApp {
             .is_some_and(|last| now.duration_since(last) < Duration::from_secs(60));
         if throttled
             && self.last_recovery_revision == Some(revision)
+            && !viewport_changed
             && self.recovery_error.is_empty()
         {
             return;
@@ -384,7 +497,6 @@ impl AtelierApp {
             .map(str::to_owned);
         let snapshot = self.host.project_snapshot_for_save();
         let wake = ctx.clone();
-        self.native_metrics.recovery_start();
         let worker = std::thread::Builder::new()
             .name("openarchi-recovery".into())
             .spawn(move || {
@@ -402,6 +514,14 @@ impl AtelierApp {
             });
         match worker {
             Ok(worker) => {
+                self.native_metrics.recovery_start();
+                if let Some(metrics) = &mut self.runtime_metrics {
+                    metrics.recovery_start(
+                        self.host.context().session,
+                        revision,
+                        &self.host.document.editor.project.plan_options.cutaway,
+                    );
+                }
                 self.recovery_write = Some(RecoveryWrite {
                     session: self.host.context().session,
                     worker: Some(worker),
@@ -650,6 +770,7 @@ impl AtelierApp {
         self.file_baseline = Some((target.clone(), version));
         self.navigation.reset_for_document();
         self.cancel_mass_push_pull();
+        self.cancel_mass_surface();
         self.reset_worksheet_session();
         self.guide_ui = GuideUi::default();
         self.draft_id = None;

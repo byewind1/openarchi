@@ -1,6 +1,9 @@
 //! Authored concept envelopes. These solids are neither habitable Zones nor construction material.
 use crate::model::{ArcSegment, Element, Point, Shape, SlabContour};
 use serde::{Deserialize, Serialize};
+pub mod deformation;
+pub mod surface;
+pub use deformation::{EdgeKind, MassEdge, VertexOffsets};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConceptMassSpec {
@@ -14,8 +17,40 @@ pub struct ConceptMassSpec {
     pub height: f64,
     #[serde(default)]
     pub bottom_offset: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deformation: Vec<VertexOffsets>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polyhedron: Option<surface::Polyhedron>,
 }
 impl ConceptMassSpec {
+    pub fn is_locally_edited(&self) -> bool {
+        !self.deformation.is_empty() || self.polyhedron.is_some()
+    }
+    pub fn plan_edit_nodes(&self) -> Vec<Point> {
+        if let Some(p) = &self.polyhedron {
+            p.vertices.iter().map(|v| Point::new(v[0], v[1])).collect()
+        } else {
+            self.outline
+                .iter()
+                .chain(self.holes.iter().flatten())
+                .copied()
+                .collect()
+        }
+    }
+    pub fn plan_edit_segments(&self) -> Vec<(Point, Point)> {
+        if self.polyhedron.is_some() {
+            deformation::edge_segments(self, 0.)
+                .into_iter()
+                .map(|(_, [a, b])| (Point::new(a.x, a.y), Point::new(b.x, b.y)))
+                .filter(|(a, b)| a.distance(*b) > 1e-9)
+                .collect()
+        } else {
+            self.paths()
+                .iter()
+                .flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])))
+                .collect()
+        }
+    }
     pub fn contour(&self) -> SlabContour {
         SlabContour {
             points: self.outline.clone(),
@@ -34,7 +69,7 @@ impl ConceptMassSpec {
             ..Default::default()
         }
     }
-    pub fn validate(&self) -> Result<(), String> {
+    fn validate_parameters(&self) -> Result<(), String> {
         if !self.height.is_finite()
             || !(0.01..=100.).contains(&self.height)
             || !self.bottom_offset.is_finite()
@@ -42,16 +77,145 @@ impl ConceptMassSpec {
         {
             return Err("Invalid concept mass parameters".into());
         }
+        if self.polyhedron.is_some()
+            && ((self.height - self.envelope_height()).abs() > 1e-6
+                || (self.bottom_offset - self.envelope_bottom()).abs() > 1e-6
+                || self
+                    .arcs
+                    .iter()
+                    .chain(self.hole_arcs.iter().flatten())
+                    .any(Option::is_some))
+        {
+            return Err("Invalid concept mass parameters".into());
+        }
         if !self.hole_arcs.is_empty() && self.hole_arcs.len() != self.holes.len() {
             return Err("Invalid concept mass parameters".into());
         }
+        if self.polyhedron.is_some() && !self.deformation.is_empty() {
+            return Err("Invalid concept mass deformation".into());
+        }
+        if !self.deformation.is_empty()
+            && (self.deformation.len() != deformation::node_count(self)
+                || self.deformation.iter().any(|o| {
+                    o.lower
+                        .iter()
+                        .chain(&o.upper)
+                        .any(|v| !v.is_finite() || v.abs() > 10000.)
+                }))
+        {
+            return Err("Invalid concept mass deformation".into());
+        }
         crate::slab_geometry::validate_contour(&self.contour())
     }
+    pub fn validate(&self) -> Result<(), String> {
+        self.validate_parameters()?;
+        if self.is_locally_edited() {
+            self.derived()?;
+        }
+        Ok(())
+    }
+    fn derived(&self) -> Result<crate::slab_geometry::DerivedSlab, String> {
+        let mut p = crate::model::Project::default();
+        p.add(
+            0,
+            crate::model::Material::Concrete,
+            Shape::ConceptMass { spec: self.clone() },
+        );
+        derive(&p.elements[0], 0.).map_err(|e| e.message)
+    }
+    pub fn envelope_bottom(&self) -> f64 {
+        if let Some(p) = &self.polyhedron {
+            return p
+                .vertices
+                .iter()
+                .map(|v| v[2])
+                .fold(f64::INFINITY, f64::min);
+        }
+        if self.deformation.is_empty() {
+            return self.bottom_offset;
+        }
+        deformation::control_points(self, 0.)
+            .iter()
+            .flatten()
+            .map(|p| p.z)
+            .fold(f64::INFINITY, f64::min)
+    }
+    pub fn set_envelope(&mut self, height: f64, bottom: f64) -> Result<(), String> {
+        if !height.is_finite()
+            || !(0.01..=100.).contains(&height)
+            || !bottom.is_finite()
+            || !(-100. ..=100.).contains(&bottom)
+        {
+            return Err("Invalid concept mass parameters".into());
+        }
+        if self.polyhedron.is_some() {
+            return surface::set_envelope(self, height, bottom);
+        }
+        if self.deformation.is_empty() {
+            self.height = height;
+            self.bottom_offset = bottom;
+            return self.validate();
+        }
+        let bottom_change = bottom - self.envelope_bottom();
+        self.bottom_offset += bottom_change;
+        let max_upper = deformation::control_points(self, 0.)
+            .iter()
+            .map(|p| p[1].z)
+            .fold(f64::NEG_INFINITY, f64::max);
+        self.height += bottom + height - max_upper;
+        deformation::normalize(self);
+        if (self.envelope_bottom() - bottom).abs() > 1e-7
+            || (self.envelope_height() - height).abs() > 1e-7
+        {
+            return Err("Invalid concept mass parameters".into());
+        }
+        self.validate()
+    }
+    pub fn envelope_height(&self) -> f64 {
+        if let Some(p) = &self.polyhedron {
+            return p
+                .vertices
+                .iter()
+                .map(|v| v[2])
+                .fold(f64::NEG_INFINITY, f64::max)
+                - self.envelope_bottom();
+        }
+        // Legacy quantified checks compare stored values exactly. A round trip
+        // through (bottom + height) - bottom can change the last floating bit.
+        if self.deformation.is_empty() {
+            return self.height;
+        }
+        let points = deformation::control_points(self, 0.);
+        points
+            .iter()
+            .flatten()
+            .map(|p| p.z)
+            .fold(f64::NEG_INFINITY, f64::max)
+            - points
+                .iter()
+                .flatten()
+                .map(|p| p.z)
+                .fold(f64::INFINITY, f64::min)
+    }
+    pub(crate) fn derived_measurements(&self) -> (f64, f64) {
+        if !self.is_locally_edited() {
+            let area = crate::slab_geometry::contour_area(&self.contour());
+            return (area, area * self.height);
+        }
+        self.derived()
+            .map_or((f64::NAN, f64::NAN), |g| (g.plan_area_m2, g.volume_m3))
+    }
     pub fn area(&self) -> f64 {
+        if self.is_locally_edited() {
+            return self.derived().map_or(f64::NAN, |g| g.plan_area_m2);
+        }
         crate::slab_geometry::contour_area(&self.contour())
     }
     /// Display/analysis samples of the exact authored arcs, never editable vertices.
     pub fn paths(&self) -> Vec<Vec<Point>> {
+        if self.is_locally_edited() {
+            return self.derived().map_or_else(|_| vec![], |g| g.plan_paths);
+        }
         let c = self.contour();
         std::iter::once(&c)
             .chain(c.holes.iter())
@@ -60,6 +224,9 @@ impl ConceptMassSpec {
     }
 
     pub fn volume(&self) -> f64 {
+        if self.is_locally_edited() {
+            return self.derived().map_or(f64::NAN, |g| g.volume_m3);
+        }
         self.area() * self.height
     }
     pub fn transform(&mut self, f: impl Fn(Point) -> Point) {
@@ -68,6 +235,13 @@ impl ConceptMassSpec {
         let y = f(Point::new(0., 1.));
         let scale = o.distance(x);
         let mirror = (x.x - o.x) * (y.y - o.y) - (x.y - o.y) * (y.x - o.x) < 0.;
+        for offset in &mut self.deformation {
+            for p in [&mut offset.upper, &mut offset.lower] {
+                let at = f(Point::new(p[0], p[1]));
+                p[0] = at.x - o.x;
+                p[1] = at.y - o.y;
+            }
+        }
         for arc in self
             .arcs
             .iter_mut()
@@ -77,6 +251,13 @@ impl ConceptMassSpec {
             arc.radius *= scale;
             if mirror {
                 arc.clockwise = !arc.clockwise;
+            }
+        }
+        if let Some(poly) = &mut self.polyhedron {
+            for q in &mut poly.vertices {
+                let p = f(Point::new(q[0], q[1]));
+                q[0] = p.x;
+                q[1] = p.y;
             }
         }
         for p in self
@@ -103,7 +284,7 @@ pub fn derive(
     let Shape::ConceptMass { spec } = &e.shape else {
         return Err(error("Element is not a concept mass".into()));
     };
-    spec.validate().map_err(error)?;
+    spec.validate_parameters().map_err(error)?;
     // Reuse the checked prism kernel with a disposable input adapter, never change live shape identity.
     let mut input = e.clone();
     let (min, max) = crate::slab_geometry::contour_bounds(&spec.contour());
@@ -114,8 +295,44 @@ pub fn derive(
     };
     input.slab_contour = Some(spec.contour());
     let mut g = crate::slab_geometry::derive_space_prism(&input, base)?;
-    g.identity = crate::derived_geometry::identity(e.id, spec, base, 1).map_err(error)?;
+    if spec.polyhedron.is_some() {
+        surface::derive_into(spec, base, &mut g).map_err(error)?;
+    } else {
+        if !spec.deformation.is_empty() {
+            deformation::apply(spec, base, &mut g).map_err(error)?;
+        }
+        g.mass_faces = Some(surface::legacy_faces(e, &g).map_err(error)?);
+    }
+    g.identity = crate::derived_geometry::identity(e.id, spec, base, 3).map_err(error)?;
     Ok(g)
+}
+/// Exact point on a straight authored edge, used by the pixel-based insertion
+/// snap. Screen coordinates are never persisted as a shallow unintended kink.
+pub(crate) fn straight_edge_projection(
+    element: &Element,
+    index: usize,
+    point: Point,
+) -> Option<Point> {
+    if !matches!(element.shape, Shape::ConceptMass { .. }) {
+        return None;
+    }
+    let mut remaining = index;
+    for ring in crate::slab_geometry::rings(element) {
+        if remaining < ring.points.len() {
+            if ring.arcs.get(remaining).is_some_and(Option::is_some) {
+                return None;
+            }
+            let a = ring.points[remaining];
+            let b = ring.points[(remaining + 1) % ring.points.len()];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let t =
+                (((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+            return Some(Point::new(a.x + dx * t, a.y + dy * t));
+        }
+        remaining -= ring.points.len();
+    }
+    None
 }
 /// A single-region exact contour edit. The temporary slab is only an
 /// adapter to the existing contour kernel, never a second live model object.
@@ -134,6 +351,19 @@ pub fn changed_footprint(
     if matches!(change, C::SetEdge { .. }) {
         return Err("Concept masses have vertical envelope edges".into());
     }
+    // A screen-projected click on a straight edge can be a few micrometres
+    // off its plane. Keep an on-edge insertion exactly collinear, while an
+    // intentional off-edge insertion still creates two new directions.
+    if spec.polyhedron.is_some() {
+        return Err("This contour operation cannot preserve the local edge edits".into());
+    }
+    let mut point = point;
+    if matches!(change, C::InsertNode)
+        && let Some(on_edge) = straight_edge_projection(element, index, point)
+        && point.distance(on_edge) <= 1e-5
+    {
+        point = on_edge;
+    }
     let mut adapter = element.clone();
     let (min, max) = crate::slab_geometry::contour_bounds(&spec.contour());
     adapter.shape = Shape::Slab {
@@ -142,11 +372,47 @@ pub fn changed_footprint(
         thickness: spec.height,
     };
     adapter.slab_contour = Some(spec.contour());
-    let mut regions = crate::slab_geometry::changed(&adapter, index, change, anchor, point)?;
+    let mut deformation = spec.deformation.clone();
+    let mut regions = if matches!(change, C::OffsetEdge) {
+        let (contour, origins) = crate::slab_geometry::offset_mass_edge_with_origins(
+            spec.contour(),
+            index,
+            anchor,
+            point,
+        )?;
+        if !deformation.is_empty() {
+            deformation = origins.into_iter().map(|i| spec.deformation[i]).collect();
+        }
+        vec![contour]
+    } else {
+        crate::slab_geometry::changed(&adapter, index, change, anchor, point)?
+    };
     if regions.len() != 1 {
         return Err("Concept mass footprint must remain one connected region".into());
     }
     let contour = regions.remove(0);
+    if !deformation.is_empty() {
+        let count = std::iter::once(&contour)
+            .chain(&contour.holes)
+            .map(|r| r.points.len())
+            .sum::<usize>();
+        if count == deformation::node_count(spec) + 1
+            && matches!(change, C::InsertNode | C::InsertArcNode)
+        {
+            let inserted = deformation::interpolate_offsets(
+                spec,
+                index,
+                if matches!(change, C::InsertArcNode) {
+                    anchor
+                } else {
+                    point
+                },
+            )?;
+            deformation.insert(index + 1, inserted);
+        } else if count != deformation.len() {
+            return Err("This contour operation cannot preserve the local edge edits".into());
+        }
+    }
     let compact = |a: Vec<Option<ArcSegment>>| {
         if a.iter().any(Option::is_some) {
             a
@@ -162,14 +428,21 @@ pub fn changed_footprint(
     if hole_arcs.iter().all(Vec::is_empty) {
         hole_arcs.clear();
     }
-    let result = ConceptMassSpec {
+    let mut result = ConceptMassSpec {
         outline: contour.points,
         arcs: compact(contour.arcs),
         hole_arcs,
         holes: contour.holes.into_iter().map(|h| h.points).collect(),
         height: spec.height,
-        bottom_offset: contour.elevation - spec.height,
+        deformation,
+        polyhedron: None,
+        bottom_offset: if matches!(change, C::OffsetEdge) {
+            spec.bottom_offset
+        } else {
+            contour.elevation - spec.height
+        },
     };
+    deformation::normalize(&mut result);
     result.validate()?;
     Ok(result)
 }
@@ -180,6 +453,7 @@ pub enum MassFace {
     Top,
     Bottom,
     Side(usize),
+    Surface(usize),
 }
 
 pub fn face_normal(
@@ -187,9 +461,31 @@ pub fn face_normal(
     face: MassFace,
     at: glam::DVec3,
 ) -> Result<glam::DVec3, String> {
+    if let Shape::ConceptMass { spec } = &element.shape {
+        if let MassFace::Surface(i) = face {
+            return derive(element, 0.)
+                .map_err(|e| e.message)?
+                .mass_faces
+                .and_then(|f| f.get(i).map(|f| f.normal()))
+                .ok_or("Invalid concept mass face".into());
+        }
+        if spec.polyhedron.is_some() {
+            let i = match face {
+                MassFace::Side(i) => surface::face_for_legacy_edge(element, i)?,
+                _ => return Err("Select a single planar face".into()),
+            };
+            return face_normal(element, MassFace::Surface(i), at);
+        }
+    }
+    if let Shape::ConceptMass { spec } = &element.shape
+        && !spec.deformation.is_empty()
+    {
+        return deformation::face_normal(element, face, at);
+    }
     match face {
         MassFace::Top => Ok(glam::DVec3::Z),
         MassFace::Bottom => Ok(-glam::DVec3::Z),
+        MassFace::Surface(_) => Err("Invalid concept mass face".into()),
         MassFace::Side(index) => {
             let mut offset = 0;
             for (ring_index, ring) in crate::slab_geometry::rings(element).iter().enumerate() {
@@ -235,8 +531,22 @@ pub fn pushed_face(
         face_normal(element, face, anchor)?;
         return Ok(element.clone());
     }
+    if let MassFace::Surface(i) = face {
+        return surface::push_face(element, i, distance);
+    }
+    if spec.polyhedron.is_some() {
+        let i = match face {
+            MassFace::Side(i) => surface::face_for_legacy_edge(element, i)?,
+            _ => return Err("Select a single planar face".into()),
+        };
+        return surface::push_face(element, i, distance);
+    }
+    if !spec.deformation.is_empty() {
+        return deformation::moved_face(element, face, anchor, distance);
+    }
     let mut next = spec.clone();
     match face {
+        MassFace::Surface(_) => unreachable!(),
         MassFace::Top => next.height += distance,
         MassFace::Bottom => {
             next.bottom_offset -= distance;
@@ -286,19 +596,57 @@ pub fn face_triangles(
     element: &Element,
     base: f64,
 ) -> Result<Vec<(MassFace, [glam::DVec3; 3])>, String> {
-    use glam::DVec3 as V;
-    let Shape::ConceptMass { spec } = &element.shape else {
-        return Err("Element is not a concept mass".into());
-    };
     let mesh = derive(element, base).map_err(|e| e.message)?;
-    let lo = base + spec.bottom_offset;
-    let hi = lo + spec.height;
+    face_triangles_from_derived(element, &mesh)
+}
+pub(crate) fn face_triangles_from_derived(
+    element: &Element,
+    mesh: &crate::slab_geometry::DerivedSlab,
+) -> Result<Vec<(MassFace, [glam::DVec3; 3])>, String> {
+    if matches!(&element.shape,Shape::ConceptMass{spec} if spec.polyhedron.is_some()) {
+        return Ok(mesh
+            .mass_faces
+            .as_ref()
+            .ok_or("Invalid concept mass face")?
+            .iter()
+            .enumerate()
+            .flat_map(|(i, f)| f.triangles.iter().map(move |t| (MassFace::Surface(i), *t)))
+            .collect());
+    }
+    let mut triangles = face_triangles_from_legacy(element, mesh)?;
+    if matches!(&element.shape,Shape::ConceptMass{spec} if !spec.deformation.is_empty() && spec.arcs.iter().chain(spec.hole_arcs.iter().flatten()).all(Option::is_none))
+        && let Some(faces) = &mesh.mass_faces
+    {
+        for (kind, t) in &mut triangles {
+            let partition = match kind {
+                MassFace::Top => 0,
+                MassFace::Bottom => 1,
+                MassFace::Side(i) => 2 + *i as u64,
+                MassFace::Surface(_) => unreachable!(),
+            };
+            if faces.iter().filter(|f| f.partition == partition).count() > 1 {
+                if let Some((i, _)) = faces
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| f.partition == partition && f.triangles.contains(t))
+                {
+                    *kind = MassFace::Surface(i);
+                }
+            }
+        }
+    }
+    Ok(triangles)
+}
+pub(crate) fn face_triangles_from_legacy(
+    element: &Element,
+    mesh: &crate::slab_geometry::DerivedSlab,
+) -> Result<Vec<(MassFace, [glam::DVec3; 3])>, String> {
     let mut result: Vec<_> = mesh
         .caps
-        .into_iter()
-        .map(|t| {
+        .iter()
+        .map(|&t| {
             (
-                if (t[0].z - hi).abs() < 1e-6 {
+                if (t[1] - t[0]).cross(t[2] - t[0]).z > 0. {
                     MassFace::Top
                 } else {
                     MassFace::Bottom
@@ -308,25 +656,21 @@ pub fn face_triangles(
         })
         .collect();
     let mut offset = 0;
+    let mut side = 0;
     for ring in crate::slab_geometry::rings(element) {
         for (i, &a) in ring.points.iter().enumerate() {
             let b = ring.points[(i + 1) % ring.points.len()];
-            let path = ring
-                .arcs
-                .get(i)
-                .and_then(|a| *a)
-                .and_then(|arc| crate::geometry::arc_points(a, b, arc))
-                .unwrap_or_else(|| vec![a, b]);
-            for pair in path.windows(2) {
-                let [a, b] = [pair[0], pair[1]];
-                let q = [
-                    V::new(a.x, a.y, lo),
-                    V::new(b.x, b.y, lo),
-                    V::new(b.x, b.y, hi),
-                    V::new(a.x, a.y, hi),
-                ];
+            let count =
+                deformation::source_edge_path(a, b, ring.arcs.get(i).and_then(|a| *a)).len() - 1;
+            for _ in 0..count {
+                let q = mesh
+                    .sides
+                    .get(side)
+                    .ok_or("Invalid concept mass deformation")?
+                    .1;
                 result.push((MassFace::Side(offset + i), [q[0], q[1], q[2]]));
                 result.push((MassFace::Side(offset + i), [q[0], q[2], q[3]]));
+                side += 1;
             }
         }
         offset += ring.points.len();
@@ -352,6 +696,8 @@ impl crate::editor::Editor {
             holes: vec![],
             height: self.concept_mass_height,
             bottom_offset: self.concept_mass_bottom_offset,
+            deformation: vec![],
+            polyhedron: None,
         })?;
         self.polyline_points.clear();
         self.anchor = None;
@@ -369,6 +715,8 @@ impl crate::editor::Editor {
             }
         } else if self.anchor.is_some() {
             let spec = ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: self.zone_preview(p),
@@ -414,6 +762,8 @@ mod footprint_tests {
             Material::Plaster,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: rectangle(0., 0., 8., 6.),
@@ -662,5 +1012,255 @@ mod push_pull_tests {
         assert_eq!(spec.arcs[0].unwrap().radius, 5.25);
         assert_eq!(spec.height, 6.);
         assert!(spec.validate().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod split_face_tests {
+    use super::*;
+    use crate::{
+        editor::Editor, model::Project, reshape::ReshapeCommand, slab_geometry::SlabChange as C,
+    };
+    use glam::DVec3 as V;
+    fn source(curved: bool) -> Element {
+        let mut e = Editor::new(Project::default());
+        e.place_concept_mass(ConceptMassSpec {
+            outline: vec![
+                Point::new(0., 0.),
+                Point::new(8., 0.),
+                Point::new(8., 6.),
+                Point::new(0., 6.),
+            ],
+            arcs: if curved {
+                vec![
+                    Some(ArcSegment {
+                        radius: 5.,
+                        clockwise: false,
+                        large_arc: false,
+                    }),
+                    None,
+                    None,
+                    None,
+                ]
+            } else {
+                vec![]
+            },
+            holes: vec![vec![
+                Point::new(2., 2.),
+                Point::new(4., 2.),
+                Point::new(4., 4.),
+                Point::new(2., 4.),
+            ]],
+            height: 6.,
+            bottom_offset: 1.25,
+            ..Default::default()
+        })
+        .unwrap();
+        e.project.elements[0].clone()
+    }
+    fn spec(e: &Element) -> &ConceptMassSpec {
+        let Shape::ConceptMass { spec } = &e.shape else {
+            panic!()
+        };
+        spec
+    }
+    fn split(e: &Element, index: usize, at: Point, arc: bool) -> Element {
+        let mut next = e.clone();
+        next.shape = Shape::ConceptMass {
+            spec: changed_footprint(
+                e,
+                index,
+                if arc {
+                    &C::InsertArcNode
+                } else {
+                    &C::InsertNode
+                },
+                at,
+                at,
+            )
+            .unwrap(),
+        };
+        next
+    }
+    fn edge_at(e: &Element, a: Point, b: Point) -> usize {
+        let points = &spec(e).outline;
+        (0..points.len())
+            .find(|&i| {
+                points[i].distance(a) < 1e-5 && points[(i + 1) % points.len()].distance(b) < 1e-5
+            })
+            .unwrap()
+    }
+    #[test]
+    fn mass_split_straight_face_returns_repeat_back_and_shared_transaction() {
+        let original = source(false);
+        let split = split(&original, 0, Point::new(4., 0.), false);
+        let anchor = V::new(2., 0., 4.);
+        let pushed = pushed_face(&split, MassFace::Side(0), anchor, 1.).unwrap();
+        let s = spec(&pushed);
+        assert_eq!(s.outline.len(), 6);
+        assert_eq!(s.bottom_offset, 1.25);
+        assert_eq!(s.holes, spec(&split).holes);
+        assert_eq!(s.outline[0], Point::new(0., -1.));
+        assert_eq!(s.outline[1], Point::new(4., -1.));
+        assert_eq!(s.outline[2], Point::new(4., 0.));
+        derive(&pushed, 0.).unwrap();
+        let face = edge_at(&pushed, Point::new(0., -1.), Point::new(4., -1.));
+        let again = pushed_face(&pushed, MassFace::Side(face), V::new(2., -1., 3.), 0.5).unwrap();
+        assert_eq!(spec(&again).outline[1], Point::new(4., -1.5));
+        let restored = pushed_face(&again, MassFace::Side(0), V::new(2., -1.5, 3.), -1.5).unwrap();
+        assert_eq!(spec(&restored), spec(&split));
+        let normal = face_normal(&split, MassFace::Side(0), anchor).unwrap();
+        let point = Point::new(anchor.x + normal.x, anchor.y + normal.y);
+        let two = changed_footprint(
+            &split,
+            0,
+            &C::OffsetEdge,
+            Point::new(anchor.x, anchor.y),
+            point,
+        )
+        .unwrap();
+        assert_eq!(&two, spec(&pushed));
+        let mut editor = Editor::new(Project::default());
+        editor.project.elements.push(split.clone());
+        editor.project.next_id = original.id + 1;
+        editor
+            .reshape(ReshapeCommand::MassFootprint {
+                id: split.id,
+                index: 0,
+                change: C::OffsetEdge,
+                anchor: Point::new(anchor.x, anchor.y),
+                point,
+            })
+            .unwrap();
+        assert_eq!(editor.project.elements[0], pushed);
+        assert_eq!(editor.undo.len(), 1);
+        editor.undo();
+        assert_eq!(editor.project.elements[0], split);
+        editor.redo();
+        assert_eq!(editor.project.elements[0], pushed);
+        let bytes = serde_json::to_vec(&editor.project).unwrap();
+        let saved: Project = serde_json::from_slice(&bytes).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.elements[0], pushed);
+        assert!(pushed_face(&split, MassFace::Side(0), anchor, -10.).is_err());
+    }
+    #[test]
+    fn mass_split_arc_preserves_circles_and_can_return() {
+        let e = source(true);
+        let split = split(&e, 0, Point::new(4., -2.), true);
+        let path = crate::geometry::arc_points(
+            spec(&split).outline[0],
+            spec(&split).outline[1],
+            spec(&split).arcs[0].unwrap(),
+        )
+        .unwrap();
+        let p = path[path.len() / 2];
+        let pushed = pushed_face(&split, MassFace::Side(0), V::new(p.x, p.y, 3.), 0.5).unwrap();
+        assert_eq!(spec(&pushed).outline.len(), 6);
+        let a = spec(&pushed).arcs[0].unwrap();
+        assert!((a.radius - 5.5).abs() < 1e-7);
+        assert_eq!(spec(&pushed).arcs[2], spec(&split).arcs[1]);
+        let (c, _) = crate::geometry::arc_center_sweep(
+            spec(&pushed).outline[0],
+            spec(&pushed).outline[1],
+            a,
+        )
+        .unwrap();
+        assert!(c.distance(Point::new(4., 3.)) < 1e-7);
+        derive(&pushed, 0.).unwrap();
+        let path =
+            crate::geometry::arc_points(spec(&pushed).outline[0], spec(&pushed).outline[1], a)
+                .unwrap();
+        let p = path[path.len() / 2];
+        let back = pushed_face(&pushed, MassFace::Side(0), V::new(p.x, p.y, 3.), -0.5).unwrap();
+        assert_eq!(spec(&back).outline.len(), 5);
+        for (a, b) in spec(&back).outline.iter().zip(&spec(&split).outline) {
+            assert!(a.distance(*b) < 1e-6);
+        }
+    }
+    #[test]
+    fn mass_inserted_slanted_edge_and_split_hole_follow_outward_normal() {
+        let e = source(false);
+        let slanted = split(&e, 0, Point::new(4., -2.), false);
+        let anchor = V::new(2., -1., 3.);
+        let n = face_normal(&slanted, MassFace::Side(0), anchor).unwrap();
+        assert!((n.dot(V::new(4., -2., 0.))).abs() < 1e-7);
+        let result = pushed_face(&slanted, MassFace::Side(0), anchor, 0.75).unwrap();
+        let a = spec(&result).outline[0];
+        assert!(((a.x - anchor.x) * n.x + (a.y - anchor.y) * n.y - 0.75).abs() < 1e-6);
+        let h = split(&e, 4, Point::new(3., 2.), false);
+        let pushed = pushed_face(&h, MassFace::Side(4), V::new(2.5, 2., 3.), 0.25).unwrap();
+        assert!(spec(&pushed).area() > spec(&h).area());
+        assert_eq!(spec(&pushed).outline, spec(&h).outline);
+        derive(&pushed, 0.).unwrap();
+    }
+    #[test]
+    fn mass_middle_split_face_two_returns_and_reverse_winding() {
+        let e = source(false);
+        let first = split(&e, 0, Point::new(2., 0.), false);
+        let split = split(&first, 1, Point::new(6., 0.), false);
+        for distance in [0.75, -0.75] {
+            let changed =
+                pushed_face(&split, MassFace::Side(1), V::new(4., 0., 3.), distance).unwrap();
+            assert_eq!(spec(&changed).outline.len(), 8);
+            let index = edge_at(
+                &changed,
+                Point::new(2., -distance),
+                Point::new(6., -distance),
+            );
+            let restored = pushed_face(
+                &changed,
+                MassFace::Side(index),
+                V::new(4., -distance, 3.),
+                -distance,
+            )
+            .unwrap();
+            assert_eq!(spec(&restored), spec(&split));
+            derive(&changed, 0.).unwrap();
+            let mut reverse = split.clone();
+            let Shape::ConceptMass { spec: r } = &mut reverse.shape else {
+                panic!()
+            };
+            r.outline.reverse();
+            let reversed =
+                pushed_face(&reverse, MassFace::Side(3), V::new(4., 0., 3.), distance).unwrap();
+            assert!((spec(&reversed).area() - spec(&changed).area()).abs() < 1e-6);
+            assert!(
+                spec(&reversed)
+                    .outline
+                    .iter()
+                    .any(|p| p.distance(Point::new(2., -distance)) < 1e-6)
+            );
+            derive(&reversed, 0.).unwrap();
+        }
+    }
+    #[test]
+    fn mass_shallow_inserted_face_offsets_locally_without_long_mitre() {
+        let split = split(&source(false), 0, Point::new(4., 0.02), false);
+        let a = V::new(2., 0.01, 3.);
+        let pushed = pushed_face(&split, MassFace::Side(0), a, 1.).unwrap();
+        assert_eq!(spec(&pushed).outline.len(), 6);
+        assert!(
+            spec(&pushed)
+                .outline
+                .iter()
+                .all(|p| p.x >= -1e-6 && p.x <= 8.000001)
+        );
+        assert!(
+            spec(&pushed)
+                .outline
+                .iter()
+                .any(|p| p.distance(Point::new(4., 0.02)) < 1e-6)
+        );
+        let n = face_normal(&split, MassFace::Side(0), a).unwrap();
+        for p in &spec(&pushed).outline[..2] {
+            assert!(((p.x - a.x) * n.x + (p.y - a.y) * n.y - 1.).abs() < 1e-6);
+        }
+        derive(&pushed, 0.).unwrap();
+        let back = pushed_face(&pushed, MassFace::Side(0), a + n, -1.).unwrap();
+        assert_eq!(spec(&back).outline.len(), 5);
+        for (a, b) in spec(&back).outline.iter().zip(&spec(&split).outline) {
+            assert!(a.distance(*b) < 1e-6);
+        }
     }
 }

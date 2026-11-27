@@ -2,6 +2,10 @@ use super::*;
 
 impl AtelierApp {
     pub(super) fn top(&mut self, ui: &mut Ui) {
+        if Self::compact_viewport(ui.ctx()) {
+            self.compact_header(ui);
+            return;
+        }
         let plan_label = self.personal_command_label(
             "view.plan",
             "Floor Plan",
@@ -375,6 +379,20 @@ impl AtelierApp {
                             ui.menu_button(self.language.translate("Trace Options"), |ui| {
                                 self.trace_menu(ui)
                             });
+                            let measure_label = self.personal_command_label(
+                                "tool.measure",
+                                "Measure",
+                                &format!("{}  M", self.language.translate("Measure")),
+                            );
+                            if ui
+                                .selectable_label(self.host.measurement.active(), measure_label)
+                                .clicked()
+                            {
+                                self.dispatch_workbench(
+                                    crate::workbench::WorkbenchCommand::Measure,
+                                );
+                                ui.close();
+                            }
                             ui.separator();
                             let before_guides = self.host.document.editor.project.clone();
                             ui.menu_button(self.language.translate("Guides"), |ui| {
@@ -456,14 +474,23 @@ impl AtelierApp {
                                     self.language.translate("Show all stories in 3D"),
                                 );
                                 ui.separator();
-                                ui.checkbox(
-                                    &mut self.cutaway_enabled,
-                                    self.language.translate("3D Cutaway"),
-                                );
-                                ui.checkbox(
-                                    &mut self.show_marquee_3d,
-                                    self.language.translate("Filter and Cut Elements in 3D"),
-                                );
+                                self.cutaway_menu(ui);
+                                if ui
+                                    .button(self.language.translate("Cut Surface Display"))
+                                    .clicked()
+                                {
+                                    self.open_cutaway_attributes();
+                                    ui.close();
+                                }
+                                if ui
+                                    .button(
+                                        self.language.translate("Filter and Cut Elements in 3D…"),
+                                    )
+                                    .clicked()
+                                {
+                                    self.open_cutaway_attributes();
+                                    ui.close();
+                                }
                                 if ui
                                     .button(self.language.translate("Show Selection / Marquee"))
                                     .clicked()
@@ -1361,17 +1388,22 @@ impl AtelierApp {
                             self.trace_toggled();
                         }
                         self.trace_toolbar_menu(ui);
-                        ui.small_button(Self::t(self.language, "Measure"))
-                            .on_hover_text(if self.language == UiLanguage::SimplifiedChinese {
-                                "测量工具预览"
-                            } else {
-                                "Measure tool preview"
-                            });
+                        if ui
+                            .selectable_label(
+                                self.host.measurement.active(),
+                                Self::t(self.language, "Measure"),
+                            )
+                            .on_hover_text(self.personal_command_label(
+                                "tool.measure",
+                                "Measure",
+                                "M",
+                            ))
+                            .clicked()
+                        {
+                            self.dispatch_workbench(crate::workbench::WorkbenchCommand::Measure);
+                        }
                         ui.toggle_value(&mut self.groups_enabled, Self::t(self.language, "Groups"));
-                        ui.toggle_value(
-                            &mut self.cutaway_enabled,
-                            Self::t(self.language, "3D Cutaway"),
-                        );
+                        self.cutaway_toolbar(ui);
                         ui.separator();
                         self.reshape_toolbar(ui);
                         if ui
@@ -1461,18 +1493,36 @@ impl AtelierApp {
                 });
         }
         if self.info_box_visible {
-            self.sync_info_box_wall();
-            self.sync_info_box_wall_tool();
-            self.sync_info_box_opening();
-            self.sync_info_box_opening_tool();
             egui::Panel::top("info_box")
-            .frame(
-                Frame::new()
-                    .fill(PANEL_ALT)
-                    .inner_margin(Margin::symmetric(12, 6)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                .frame(
+                    Frame::new()
+                        .fill(PANEL_ALT)
+                        .inner_margin(Margin::symmetric(12, 6)),
+                )
+                .show(ui, |ui| self.info_box_contents(ui));
+        }
+    }
+    pub(super) fn info_box_contents(&mut self, ui: &mut Ui) {
+        self.sync_info_box_wall();
+        self.sync_info_box_wall_tool();
+        self.sync_info_box_opening();
+        self.sync_info_box_opening_tool();
+        let selected = self.host.document.editor.ordered_selection_ids();
+        let object_info = self.host.document.editor.tool == Tool::Object
+            || (self.host.document.editor.tool == Tool::Select
+                && selected.len() == 1
+                && self
+                    .host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .any(|element| {
+                        element.id == selected[0]
+                            && matches!(element.shape, Shape::GsmObject { .. })
+                    }));
+        ui.horizontal_wrapped(|ui| {
                     Self::label(ui, &Self::t(self.language, "INFO BOX"));
                     ui.separator();
                     if let Some(name) = self.preview_tool.as_deref() {
@@ -1511,11 +1561,14 @@ impl AtelierApp {
                             Tool::Polyline => "Polyline",
                             Tool::Door => "Door",
                             Tool::Window => "Window",
+                            Tool::Object => "Object",
                         };
                         ui.strong(Self::t(self.language, tool_name));
                     }
                     if self.preview_tool.is_some() {
                         // Generic tool metadata fields above are UI-only until the tool backend is implemented.
+                    } else if object_info {
+                        self.gsm_object_info_box(ui);
                     } else if self.info_box_opening.is_some() {
                         self.info_box_opening_properties(ui);
                     } else if self.info_box_wall.is_some() {
@@ -1528,11 +1581,11 @@ impl AtelierApp {
                         self.zone_tool_ui(ui);
                     } else if self.host.document.editor.tool == Tool::Roof {
                         use crate::roof::RoofGeometryMethod;
-                        ui.add_enabled_ui(self.host.document.editor.roof_draft.is_none() && self.host.document.editor.roof_polygon_draft().is_none(), |ui| {
-                            ui.selectable_value(&mut self.host.document.editor.roof_method, RoofGeometryMethod::Polygonal, self.language.translate("Polygonal"));
-                            ui.selectable_value(&mut self.host.document.editor.roof_method, RoofGeometryMethod::Rectangular, self.language.translate("Rectangular"));
-                            ui.selectable_value(&mut self.host.document.editor.roof_method, RoofGeometryMethod::RotatedRectangle, self.language.translate("Rotated Rectangle"));
-                        }).response.on_hover_text(self.language.translate("Choose the roof creation method before placing points"));
+                        let mut method = self.host.document.editor.roof_method;
+                        ui.selectable_value(&mut method, RoofGeometryMethod::Polygonal, self.language.translate("Polygonal"));
+                        ui.selectable_value(&mut method, RoofGeometryMethod::Rectangular, self.language.translate("Rectangular"));
+                        ui.selectable_value(&mut method, RoofGeometryMethod::RotatedRectangle, self.language.translate("Rotated Rectangle"));
+                        self.change_drawing_method(crate::drawing_input::DrawingMethod::Roof(method));
                         ui.label(self.language.translate("Roof pitch"));
                         ui.add(DragValue::new(&mut self.host.document.editor.roof_size[0]).range(-80. ..=80.).speed(0.1).suffix("°"));
                         ui.label(self.language.translate("Vertical thickness"));
@@ -1540,14 +1593,13 @@ impl AtelierApp {
                         ui.label(self.language.translate("Pivot offset"));
                         ui.add(DragValue::new(&mut self.host.document.editor.roof_size[2]).range(-100. ..=100.).speed(0.05).suffix(" m"));
                         ui.label(self.language.translate("Single plane · Bottom pivot"));
-                        ComboBox::from_id_salt("roof_material").selected_text(self.language.translate(self.host.document.editor.roof_material.name())).show_ui(ui,|ui|{for m in Material::ALL {ui.selectable_value(&mut self.host.document.editor.roof_material,m,self.language.translate(m.name()));}});
+                        { let surfaces = self.host.document.editor.project.surfaces.clone(); super::surfaces_ui::surface_combo(ui, self.language, &surfaces, &mut self.host.document.editor.roof_material, "roof_material"); }
                         ComboBox::from_id_salt("roof_layer").selected_text(self.host.document.editor.project.layers.layers.iter().find(|l|l.id==self.host.document.editor.roof_layer.0).map_or("Layer",|l|l.name.as_str())).show_ui(ui,|ui|{for l in &self.host.document.editor.project.layers.layers {ui.selectable_value(&mut self.host.document.editor.roof_layer,crate::layers::ElementLayer(l.id),&l.name);}});
                     } else if self.host.document.editor.tool == Tool::Beam {
                         let curved = self.host.document.editor.beam_method == crate::beam_creation::BeamGeometryMethod::CenterRadius;
                         for method in [crate::beam_creation::BeamGeometryMethod::Single, crate::beam_creation::BeamGeometryMethod::CenterRadius] {
                             if ui.selectable_label(self.host.document.editor.beam_method == method, self.language.translate(method.label())).clicked() && self.host.document.editor.beam_method != method {
-                                self.host.document.editor.set_beam_method(method);
-                                self.tracker_locked = false;
+                                self.change_drawing_method(crate::drawing_input::DrawingMethod::Beam(method));
                             }
                         }
                         ui.label(self.language.translate("Width"));
@@ -1561,9 +1613,7 @@ impl AtelierApp {
                             .labelled_by(angle_label.id)
                             .on_hover_text(self.language.translate("Angle from the start point; positive rises toward the end"));
                         ui.label(self.language.translate(if curved || self.host.document.editor.beam_slant_angle == 0. { "Horizontal · Top-center axis" } else { "Slanted · Top-center axis" }));
-                        ComboBox::from_id_salt("beam_material").selected_text(self.language.translate(self.host.document.editor.beam_material.name())).show_ui(ui, |ui| {
-                            for material in Material::ALL { ui.selectable_value(&mut self.host.document.editor.beam_material, material, self.language.translate(material.name())); }
-                        });
+                        { let surfaces = self.host.document.editor.project.surfaces.clone(); super::surfaces_ui::surface_combo(ui, self.language, &surfaces, &mut self.host.document.editor.beam_material, "beam_material"); }
                         ComboBox::from_id_salt("beam_layer").selected_text(self.host.document.editor.project.layers.layers.iter().find(|l| l.id==self.host.document.editor.beam_layer.0).map_or("Layer", |l| l.name.as_str())).show_ui(ui, |ui| {
                             for layer in &self.host.document.editor.project.layers.layers {ui.selectable_value(&mut self.host.document.editor.beam_layer, crate::layers::ElementLayer(layer.id), &layer.name);}
                         });
@@ -1595,9 +1645,7 @@ impl AtelierApp {
                         ui.add(DragValue::new(&mut self.host.document.editor.column_axis_rotation).speed(1.).fixed_decimals(1).suffix("°")).labelled_by(angle_label.id);
                         }
                         self.column_positioning_menu(ui);
-                        ComboBox::from_id_salt("column_material").selected_text(self.language.translate(self.host.document.editor.column_material.name())).show_ui(ui, |ui| {
-                            for material in Material::ALL { ui.selectable_value(&mut self.host.document.editor.column_material, material, self.language.translate(material.name())); }
-                        });
+                        { let surfaces = self.host.document.editor.project.surfaces.clone(); super::surfaces_ui::surface_combo(ui, self.language, &surfaces, &mut self.host.document.editor.column_material, "column_material"); }
                         ComboBox::from_id_salt("column_layer").selected_text(self.host.document.editor.project.layers.layers.iter().find(|l| l.id==self.host.document.editor.column_layer.0).map_or("Layer", |l| l.name.as_str())).show_ui(ui, |ui| {
                             for layer in &self.host.document.editor.project.layers.layers {ui.selectable_value(&mut self.host.document.editor.column_layer, crate::layers::ElementLayer(layer.id), &layer.name);}
                         });
@@ -1605,14 +1653,16 @@ impl AtelierApp {
                         self.info_box_wall_tool_properties(ui);
                         ui.separator();
                         ui.label(Self::t(self.language, "Material"));
-                        ComboBox::from_id_salt("wall_tool_material")
-                            .selected_text(self.host.document.editor.material.name())
-                            .width(118.)
-                            .show_ui(ui, |ui| {
-                                for m in Material::ALL {
-                                    ui.selectable_value(&mut self.host.document.editor.material, m, m.name());
-                                }
-                            });
+                        {
+                            let surfaces = self.host.document.editor.project.surfaces.clone();
+                            super::surfaces_ui::surface_combo(
+                                ui,
+                                self.language,
+                                &surfaces,
+                                &mut self.host.document.editor.material,
+                                "wall_tool_material",
+                            );
+                        }
                         ui.checkbox(&mut self.host.document.editor.snap, self.language.translate("Snap"))
                             .on_hover_text(Self::t(
                                 self.language,
@@ -1704,17 +1754,11 @@ impl AtelierApp {
                         ui.separator();
                         if self.host.document.editor.tool == Tool::Slab {
                             use crate::slab_creation::SlabGeometryMethod;
-                            let idle = self.host.document.editor.anchor.is_none() && self.host.document.editor.slab_draft.is_none() && self.host.document.editor.slab_polygon_draft().is_none();
-                            let previous = self.host.document.editor.slab_method;
-                            ui.add_enabled_ui(idle, |ui| {
-                                ui.selectable_value(&mut self.host.document.editor.slab_method, SlabGeometryMethod::Rectangular, self.language.translate("Rectangular"));
-                                ui.selectable_value(&mut self.host.document.editor.slab_method, SlabGeometryMethod::RotatedRectangle, self.language.translate("Rotated Rectangle"));
-                                ui.selectable_value(&mut self.host.document.editor.slab_method, SlabGeometryMethod::Polygonal, self.language.translate("Polygonal"));
-                            }).response.on_hover_text(self.language.translate("Choose the slab creation method before placing points"));
-                            if previous != self.host.document.editor.slab_method {
-                                self.host.document.editor.status = self.host.document.editor.slab_method.status_key().into();
-                                self.tracker_locked = false;
-                            }
+                            let mut method = self.host.document.editor.slab_method;
+                            ui.selectable_value(&mut method, SlabGeometryMethod::Rectangular, self.language.translate("Rectangular"));
+                            ui.selectable_value(&mut method, SlabGeometryMethod::RotatedRectangle, self.language.translate("Rotated Rectangle"));
+                            ui.selectable_value(&mut method, SlabGeometryMethod::Polygonal, self.language.translate("Polygonal"));
+                            self.change_drawing_method(crate::drawing_input::DrawingMethod::Slab(method));
                         }
                         if self.host.document.editor.tool == Tool::Polyline {
                             ui.label(self.language.translate("2D drafting · left-click nodes · right-click to finish · click start to close"));
@@ -1755,14 +1799,16 @@ impl AtelierApp {
                                     .suffix(" m"),
                             );
                         }
-                        ComboBox::from_id_salt("default_material")
-                            .selected_text(self.language.translate(self.host.document.editor.material.name()))
-                            .width(118.)
-                            .show_ui(ui, |ui| {
-                                for m in Material::ALL {
-                                    ui.selectable_value(&mut self.host.document.editor.material, m, self.language.translate(m.name()));
-                                }
-                            });
+                        {
+                            let surfaces = self.host.document.editor.project.surfaces.clone();
+                            super::surfaces_ui::surface_combo(
+                                ui,
+                                self.language,
+                                &surfaces,
+                                &mut self.host.document.editor.material,
+                                "default_material",
+                            );
+                        }
                         if self.host.document.editor.tool == Tool::Slab {
                             ComboBox::from_id_salt("slab_layer").selected_text(self.host.document.editor.project.layers.layers.iter().find(|l| l.id == self.host.document.editor.slab_layer.0).map_or("Layer", |l| l.name.as_str())).show_ui(ui, |ui| {
                                 for layer in &self.host.document.editor.project.layers.layers {
@@ -1777,30 +1823,42 @@ impl AtelierApp {
                             .on_hover_text(Self::t(self.language, "Constrain to X/Y; Shift temporarily constrains"));
                     }
                 });
-                // Keep validation messages together below the wrapped controls.
-                if self.preview_tool.is_none()
-                    && self.info_box_opening.is_none()
-                    && let Some(state) = &self.info_box_wall
-                    && !state.error.is_empty()
-                {
-                    ui.colored_label(Color32::from_rgb(224, 125, 105), &state.error);
-                }
-            });
+        // Keep validation messages together below the wrapped controls.
+        if self.preview_tool.is_none()
+            && self.info_box_opening.is_none()
+            && let Some(state) = &self.info_box_wall
+            && !state.error.is_empty()
+        {
+            ui.colored_label(Color32::from_rgb(224, 125, 105), &state.error);
         }
     }
     /// Activate a named Architectural/Documenting tool entry. Shared by the
     /// egui Design menu and the native macOS menu bar.
     pub(super) fn activate_named_tool(&mut self, command: &str) {
+        self.drawings_ui.worksheet_draft = None;
+        self.element_creation = None;
+        self.gsm_cancel_insertion();
         use crate::workbench::WorkbenchCommand;
         match command {
             "Arrow" => self.dispatch_workbench(WorkbenchCommand::Select),
             "Wall" => self.dispatch_workbench(WorkbenchCommand::Wall),
             "Concept mass" => self.dispatch_workbench(WorkbenchCommand::ConceptMass),
             "Zone" => self.dispatch_workbench(WorkbenchCommand::Zone),
+            "Object" => self.dispatch_workbench(WorkbenchCommand::Object),
             _ => self.activate_named_tool_legacy(command),
         }
     }
     pub(super) fn activate_named_tool_legacy(&mut self, command: &str) {
+        if command == "Worksheet" {
+            self.open_worksheet_creation();
+            return;
+        }
+        if self.open_drafting_parameters(command) {
+            return;
+        }
+        self.element_creation = None;
+        self.drafting_ui.active = None;
+        self.finish_measurement();
         if matches!(self.view, View::Figure(_)) {
             self.view = View::Plan;
         }
@@ -1837,6 +1895,9 @@ impl AtelierApp {
                 self.tracker_locked = false;
             }
             "Stair" => self.activate_stair_tool(),
+            "Object" => {
+                self.gsm_activate_object_tool();
+            }
             "Polyline" => self.activate_polyline_tool(),
             "Marquee" => {
                 self.host.document.editor.set_tool(Tool::Marquee);
@@ -1868,12 +1929,13 @@ impl AtelierApp {
                 Self::label(ui, &Self::t(self.language, "Selection & Region"));
                 for (t, label, key) in [
                     (Tool::Select, "Arrow", "V"),
-                    (Tool::Marquee, "Marquee", "M"),
+                    (Tool::Marquee, "Marquee", ""),
                 ] {
                     let active = self.preview_tool.is_none() && self.host.document.editor.tool == t;
                     let id=match t {Tool::Select=>Some("tool.select"),Tool::Wall=>Some("tool.wall"),Tool::ConceptMass=>Some("tool.concept_mass"),Tool::Zone=>Some("tool.zone"),_=>None};
                     let hint=id.filter(|id|self.shortcut_overridden(id)).map(|id|crate::workbench::shortcuts::hint(self.shortcut_overrides(),id)).unwrap_or_else(||key.into());
                     if Self::toolbox_tool_row(ui, label, &Self::t(self.language, label), active, if hint.is_empty(){None}else{Some(&hint)}) {
+                        self.finish_measurement();
                         self.host.document.editor.set_tool(t);
                         self.preview_tool = None;
                         self.tracker_locked = false;
@@ -1896,6 +1958,7 @@ impl AtelierApp {
                     let id=match t {Tool::Select=>Some("tool.select"),Tool::Wall=>Some("tool.wall"),Tool::ConceptMass=>Some("tool.concept_mass"),Tool::Zone=>Some("tool.zone"),_=>None};
                     let hint=id.filter(|id|self.shortcut_overridden(id)).map(|id|crate::workbench::shortcuts::hint(self.shortcut_overrides(),id)).unwrap_or_else(||key.into());
                     if Self::toolbox_tool_row(ui, label, &Self::t(self.language, label), active, if hint.is_empty(){None}else{Some(&hint)}) {
+                        self.finish_measurement();
                         self.host.document.editor.set_tool(t);
                         self.preview_tool = None;
                         self.tracker_locked = false;
@@ -1907,13 +1970,22 @@ impl AtelierApp {
                 for (t, label) in [(Tool::Door, "Door"), (Tool::Window, "Window")] {
                     let active = self.preview_tool.is_none() && self.host.document.editor.tool == t;
                     if Self::toolbox_tool_row(ui, label, &Self::t(self.language, label), active, None) {
+                        self.finish_measurement();
                         self.preview_tool = None;
                         self.host.document.editor.set_tool(t);
                         self.tracker_locked = false;
                     }
                 }
-                for name in ["Object", "Lamp", "Shell", "Railing", "Curtain Wall", "Skylight", "Corner-Window", "Opening", "Wall End", "Mesh", "Morph"] {
+                let object_response = Self::toolbox_tool_response(ui, "Object", &Self::t(self.language, "Object"), self.preview_tool.is_none() && self.host.document.editor.tool == Tool::Object, None);
+                if object_response.double_clicked() {
+                    self.activate_named_tool("Object");
+                    self.gsm_open_object_settings();
+                } else if object_response.clicked() {
+                    self.activate_named_tool("Object");
+                }
+                for name in ["Lamp", "Shell", "Railing", "Curtain Wall", "Skylight", "Corner-Window", "Opening", "Wall End", "Mesh", "Morph"] {
                     if Self::toolbox_tool_row(ui, name, &Self::t(self.language, name), self.preview_tool.as_deref() == Some(name), None) {
+                        if self.open_drafting_parameters(name) { continue; }
                         self.preview_tool = Some(name.to_owned());
                         self.host.document.editor.set_tool(Tool::Select);
                         self.host.document.editor.status = format!("{name} tool selected · model interaction is not available in this demo");
@@ -1940,6 +2012,13 @@ impl AtelierApp {
                             if Self::toolbox_tool_row(ui, name, &Self::t(self.language, name), active, polyline.then_some("P")) {
                                 if polyline {
                                     self.activate_polyline_tool();
+                                    continue;
+                                }
+                                if self.open_drafting_parameters(name) {
+                                    continue;
+                                }
+                                if *name == "Worksheet" {
+                                    self.open_worksheet_creation();
                                     continue;
                                 }
                                 self.preview_tool = Some((*name).to_owned());

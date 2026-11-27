@@ -3,6 +3,44 @@ use super::*;
 use crate::drawing_input::{DrawingBacktrack, backtrack_point};
 
 impl AtelierApp {
+    pub(super) fn remember_drawing_text_focus(ctx: &Context) {
+        // egui releases text focus at begin_pass on Escape, before shortcuts.
+        // Keep the prior rendered owner so that release cannot cancel a draft.
+        let owner = (ctx.cumulative_frame_nr(), ctx.text_edit_focused());
+        ctx.data_mut(|d| d.insert_temp(Id::new("drawing.text.owner"), owner));
+    }
+
+    pub(super) fn drawing_text_escape(&self, ctx: &Context) -> bool {
+        if !(self.host.document.editor.tool.is_drawing_tool() || self.drafting_ui.active.is_some())
+            || !ctx.input(|i| i.focused && i.key_pressed(Key::Escape))
+        {
+            return false;
+        }
+        let owned = ctx
+            .data(|d| d.get_temp::<(u64, bool)>(Id::new("drawing.text.owner")))
+            .is_some_and(|(frame, text)| text && frame + 1 == ctx.cumulative_frame_nr());
+        if owned {
+            ctx.input_mut(|i| {
+                i.consume_key(Modifiers::NONE, Key::Escape);
+            });
+        }
+        owned
+    }
+
+    pub(super) fn change_drawing_method(&mut self, method: crate::drawing_input::DrawingMethod) {
+        if self.host.document.editor.set_drawing_method(method) {
+            self.clear_drawing_feedback();
+        }
+    }
+
+    pub(super) fn clear_drawing_feedback(&mut self) {
+        self.tracker_locked = false;
+        self.tracker_a = 0.;
+        self.tracker_b = 0.;
+        self.draft_id = None;
+        self.cancel_canvas_pick();
+    }
+
     pub(super) fn drawing_ime_owns_input(&mut self, ctx: &Context) -> bool {
         ctx.input(|i| {
             if !i.focused {

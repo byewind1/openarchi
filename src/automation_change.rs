@@ -1,6 +1,7 @@
 //! Transport-owned immutable previews over the existing model service.
 mod authorization;
 mod object_task;
+mod script;
 mod task_checkpoint;
 use crate::{
     automation::{ReadService, Target},
@@ -34,7 +35,11 @@ pub struct PreviewResult {
     pub changes: Vec<PreviewElementChange>,
     pub story_changes: Vec<crate::model_service::StoryElevationChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_change: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_3d_style_change: Option<Model3dStyleChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutaway_change: Option<CutawayChange>,
     pub site_context_change: Option<SiteContextChange>,
     pub program_change: Option<ProgramChange>,
     pub evidence_change: Option<EvidenceChange>,
@@ -52,6 +57,11 @@ pub struct PreviewResult {
 pub struct Model3dStyleChange {
     pub before: crate::view_settings::Model3dStyle,
     pub after: crate::view_settings::Model3dStyle,
+}
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct CutawayChange {
+    pub before: crate::cutaway::CutawayDocument,
+    pub after: crate::cutaway::CutawayDocument,
 }
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub struct MassSpaceChange {
@@ -95,6 +105,13 @@ pub struct PreviewElementChange {
     pub id: u64,
     pub action: PreviewAction,
     pub native_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spatial_parameters: Option<SpatialParameterChange>,
+}
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct SpatialParameterChange {
+    pub before: Option<crate::spatial_edit::SpatialParameters>,
+    pub after: Option<crate::spatial_edit::SpatialParameters>,
 }
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub struct PreviewHostDependency {
@@ -354,6 +371,50 @@ impl ChangeService {
     pub fn prepare(&mut self, editor: &Editor, p: Prepare) -> Value {
         self.prepare_with_originals(editor, p, None)
     }
+    /// An on-demand wire contract over the same batch service. Publication
+    /// definitions do not duplicate the already large generic schema catalogue.
+    pub fn prepare_publication(
+        &mut self,
+        editor: &Editor,
+        p: crate::publication_api::Prepare,
+    ) -> Value {
+        if let Err(error) = self.check(editor, &p.target) {
+            return error;
+        }
+        if p.expected_context_revision != self.read.context_revision(editor) {
+            return error("CONTEXT_CONFLICT");
+        }
+        let mut intent_payload = json!(p);
+        let token = p.expected_context_revision.clone();
+        let mut result = self.prepare(
+            editor,
+            Prepare {
+                target: p.target,
+                expected_revision: p.expected_revision,
+                change: BatchChange {
+                    edits: vec![crate::model_service::ReferencedCommand::Publication {
+                        edit: p.edit,
+                    }],
+                    ..Default::default()
+                },
+            },
+        );
+        if let Some(id) = result["result"]["preview_id"].as_str().map(str::to_owned) {
+            if let Some(preview) = self.previews.get_mut(&id) {
+                if let Some(binding) = preview.intent_payload.get("object_task").cloned() {
+                    intent_payload["object_task"] = binding;
+                }
+                let hash = crate::automation_journal::canonical_hash(&intent_payload)
+                    .expect("typed publication intent");
+                preview.hash = hash.clone();
+                preview.intent_payload = intent_payload;
+                preview.context_revision = Some(token.clone());
+                result["result"]["payload_hash"] = json!(hash);
+                result["result"]["context_revision"] = json!(token);
+            }
+        }
+        result
+    }
     pub(crate) fn prepare_with_originals(
         &mut self,
         editor: &Editor,
@@ -402,6 +463,18 @@ impl ChangeService {
                     .elements
                     .iter()
                     .map(|edit| PreviewElementChange {
+                        spatial_parameters: {
+                            let before = edit
+                                .before
+                                .as_ref()
+                                .and_then(crate::spatial_edit::parameters);
+                            let after = edit
+                                .after
+                                .as_ref()
+                                .and_then(crate::spatial_edit::parameters);
+                            (before.is_some() || after.is_some())
+                                .then_some(SpatialParameterChange { before, after })
+                        },
                         id: edit.id,
                         action: match (&edit.before, &edit.after) {
                             (None, Some(_)) => PreviewAction::Create,
@@ -480,6 +553,7 @@ impl ChangeService {
                         .cloned()
                         .collect(),
                 });
+                let surface_change = (editor.project.surfaces!=candidate.project().surfaces).then(||json!({"before":editor.project.surfaces.readback(),"after":candidate.project().surfaces.readback()}));
                 let before_style = editor.project.plan_options.model_3d_style;
                 let after_style = candidate.project().plan_options.model_3d_style;
                 let model_3d_style_change =
@@ -487,7 +561,13 @@ impl ChangeService {
                         before: before_style,
                         after: after_style,
                     });
-                let result = json!({"result":PreviewResult {preview_id:id.clone(),payload_hash:hash.clone(),base_revision:candidate.base_revision(),context_revision:None,changed_ids,changes,story_changes,model_3d_style_change,site_context_change,program_change,evidence_change,rules_change,report_template_change,mass_space_change,dependencies,resolved_references:candidate.resolved_references().clone(),expires_in_seconds:600}});
+                let before_cutaway = &editor.project.plan_options.cutaway;
+                let after_cutaway = &candidate.project().plan_options.cutaway;
+                let cutaway_change = (before_cutaway != after_cutaway).then(|| CutawayChange {
+                    before: before_cutaway.clone(),
+                    after: after_cutaway.clone(),
+                });
+                let result = json!({"result":PreviewResult {preview_id:id.clone(),payload_hash:hash.clone(),base_revision:candidate.base_revision(),context_revision:None,changed_ids,changes,story_changes,surface_change,model_3d_style_change,cutaway_change,site_context_change,program_change,evidence_change,rules_change,report_template_change,mass_space_change,dependencies,resolved_references:candidate.resolved_references().clone(),expires_in_seconds:600}});
                 self.previews.insert(
                     id,
                     Preview {
@@ -1123,6 +1203,15 @@ impl ChangeService {
         p: PrepareNative,
         admission: Option<&crate::project_repository::constraints::ConstraintCommitGuard>,
     ) -> Value {
+        self.prepare_native_with_catalogue(editor, p, admission, None)
+    }
+    pub(crate) fn prepare_native_with_catalogue(
+        &mut self,
+        editor: &Editor,
+        p: PrepareNative,
+        admission: Option<&crate::project_repository::constraints::ConstraintCommitGuard>,
+        catalogue: Option<&crate::gsm::catalog::Catalogue>,
+    ) -> Value {
         let intent_payload = json!(p.change);
         self.prepare_intent(
             editor,
@@ -1132,6 +1221,7 @@ impl ChangeService {
             p.change,
             intent_payload,
             admission,
+            catalogue,
         )
     }
     pub fn prepare_discovered(&mut self, editor: &Editor, p: PrepareDiscovered) -> Value {
@@ -1159,6 +1249,7 @@ impl ChangeService {
                 change,
                 intent_payload,
                 admission,
+                None,
             ),
             Err(message) => json!({"error":{"code":"INVALID_NATIVE_COMMAND","message":message}}),
         }
@@ -1172,6 +1263,7 @@ impl ChangeService {
         native: crate::automation_registry::NativeBatch,
         mut intent_payload: Value,
         admission: Option<&crate::project_repository::constraints::ConstraintCommitGuard>,
+        catalogue: Option<&crate::gsm::catalog::Catalogue>,
     ) -> Value {
         if let Err(e) = self.check(editor, &target) {
             return e;
@@ -1182,8 +1274,32 @@ impl ChangeService {
         if let Err(e) = self.check_write_grant(editor) {
             return e;
         }
-        if crate::design_process::service::working_scope(&editor.project).is_some()
-            && !native.creates.is_empty()
+        let worksheet_dependent = native.creates.iter().any(|create| {
+            matches!(
+                create.geometry,
+                crate::automation_registry::Geometry::Morph { .. }
+                    | crate::automation_registry::Geometry::GridElement { .. }
+                    | crate::automation_registry::Geometry::Spline { .. }
+                    | crate::automation_registry::Geometry::Dimension { .. }
+                    | crate::automation_registry::Geometry::LevelDimension { .. }
+                    | crate::automation_registry::Geometry::RadialDimension { .. }
+                    | crate::automation_registry::Geometry::AngleDimension { .. }
+                    | crate::automation_registry::Geometry::Label { .. }
+                    | crate::automation_registry::Geometry::Text { .. }
+                    | crate::automation_registry::Geometry::Line { .. }
+                    | crate::automation_registry::Geometry::Arc { .. }
+                    | crate::automation_registry::Geometry::Circle { .. }
+                    | crate::automation_registry::Geometry::Fill { .. }
+                    | crate::automation_registry::Geometry::Hotspot { .. }
+                    | crate::automation_registry::Geometry::Railing { .. }
+            )
+        }) || native
+            .edits
+            .iter()
+            .any(|edit| matches!(edit, crate::automation_registry::Edit::Worksheet { .. }));
+        if (worksheet_dependent
+            || (crate::design_process::service::working_scope(&editor.project).is_some()
+                && !native.creates.is_empty()))
             && expected_context_revision.is_none()
         {
             return error("CONTEXT_REQUIRED");
@@ -1194,7 +1310,7 @@ impl ChangeService {
             }
             intent_payload = json!({"change":intent_payload,"expected_context_revision":token});
         }
-        match native.lower(editor) {
+        match native.lower_with_catalogue(editor, catalogue) {
             Err(message) => json!({"error":{"code":"INVALID_NATIVE_COMMAND","message":message}}),
             Ok(change) => {
                 let mut result = self.prepare_with_originals(

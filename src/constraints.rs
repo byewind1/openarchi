@@ -479,7 +479,7 @@ fn evaluate(p: &Project, d: &Definition) -> Vec<Row> {
         Metric::Height => items
             .iter()
             .map(|e| match &e.shape {
-                Shape::ConceptMass { spec } => row(vec![e.id], spec.height),
+                Shape::ConceptMass { spec } => row(vec![e.id], spec.envelope_height()),
                 Shape::Zone { spec } => row(vec![e.id], spec.height),
                 _ => unreachable!(),
             })

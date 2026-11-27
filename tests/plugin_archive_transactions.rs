@@ -29,6 +29,8 @@ fn fixture() -> (PathBuf, ApplicationHost) {
         Material::Timber,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: vec![

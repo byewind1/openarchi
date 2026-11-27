@@ -128,7 +128,8 @@ impl AtelierApp {
         delta
     }
     pub(super) fn pending_design_parameters(&self) -> bool {
-        self.pending_parametric_parameters()
+        self.gsm_interaction_active()
+            || self.pending_parametric_parameters()
             || self.checks_ui.draft.is_some()
             || self.mass_spaces_ui.dirty
             || self.pending_other_design_parameters()
@@ -502,6 +503,7 @@ impl AtelierApp {
                     != Some(*link)
             })
             .map(|link| link.zone);
+        let proposed_publication = self.proposed_publication(proposal.change.project());
         let proposed_report = self.proposed_report(proposal.change.project());
         let proposed_figure = self.proposed_figure_id(proposal.change.project());
         let changed_check = (proposal.label == "Edit quantified checks")
@@ -525,6 +527,9 @@ impl AtelierApp {
         );
         if result["result"]["status"] == "committed" {
             self.finish_native_object_task_control(&proposal.change);
+            if proposal.label == "Edit publication" {
+                self.show_publication(proposed_publication);
+            }
             if proposal.label == "Parametric two-wing proposal" {
                 if self
                     .research_ui
@@ -690,9 +695,17 @@ impl AtelierApp {
                             continue;
                         }
                         if let Shape::Zone { spec } = &e.shape {
-                            if let crate::zones::surfaces::ZoneSurface::Solid { name, color } =
-                                &spec.surface
-                            {
+                            let library = &proposal.change.project().surfaces;
+                            let shown = match &spec.surface {
+                                crate::zones::surfaces::ZoneSurface::Surface { id } => {
+                                    Some((library.rgb(*id), library.name(*id).to_owned()))
+                                }
+                                crate::zones::surfaces::ZoneSurface::Solid { name, color } => {
+                                    Some((*color, name.clone()))
+                                }
+                                crate::zones::surfaces::ZoneSurface::Inherit => None,
+                            };
+                            if let Some((color, name)) = shown {
                                 ui.horizontal(|ui| {
                                     ui.colored_label(
                                         Color32::from_rgb(color[0], color[1], color[2]),
@@ -729,6 +742,67 @@ impl AtelierApp {
                         }
                     }
                 }
+                if proposal.label == "Edit publication" {
+                    ui.strong(language.translate("Output item changes"));
+                    let before = &self.host.document.editor.project.drawings.publication;
+                    let after = &proposal.change.project().drawings.publication;
+                    for v in &after.views {
+                        if !before.views.contains(v) {
+                            ui.label(format!(
+                                "{}: {} · 1:{} · [{:.3}, {:.3}] – [{:.3}, {:.3}] m",
+                                language.translate("Plan view"),
+                                v.name,
+                                v.scale,
+                                v.crop_m[0],
+                                v.crop_m[1],
+                                v.crop_m[2],
+                                v.crop_m[3]
+                            ));
+                        }
+                    }
+                    for l in &after.layouts {
+                        if !before.layouts.contains(l) {
+                            ui.label(format!(
+                                "A3 · {} → {} · {}",
+                                l.name,
+                                after
+                                    .views
+                                    .iter()
+                                    .find(|v| v.id == l.view_id)
+                                    .map(|v| v.name.as_str())
+                                    .unwrap_or("?"),
+                                language.translate(
+                                    if l.update_mode == crate::publication::UpdateMode::Automatic {
+                                        "Automatic drawing update"
+                                    } else {
+                                        "Manual drawing update"
+                                    }
+                                )
+                            ));
+                        }
+                    }
+                    for set in &after.sets {
+                        if !before.sets.contains(set) {
+                            let names: Vec<_> = set
+                                .layout_ids
+                                .iter()
+                                .filter_map(|id| {
+                                    after
+                                        .layouts
+                                        .iter()
+                                        .find(|l| l.id == *id)
+                                        .map(|l| l.name.as_str())
+                                })
+                                .collect();
+                            ui.label(format!("PDF · {} → {}", set.name, names.join(" / ")));
+                        }
+                    }
+                    let removed = before.views.len() + before.layouts.len() + before.sets.len();
+                    let remaining = after.views.len() + after.layouts.len() + after.sets.len();
+                    if removed > remaining {
+                        ui.label(language.translate("Remove the selected output item"));
+                    }
+                }
                 let pending = proposal.sent_target.is_some();
                 ui.label(language.translate(if pending {
                     "Design operation outcome is unknown. Inspect the original operation."
@@ -739,24 +813,26 @@ impl AtelierApp {
                 let mass_creation = proposal.label == "Create editable mass candidates";
                 let added = delta.elements.iter().filter(|e| e.before.is_none()).count();
                 let changed = delta.elements.iter().filter(|e| e.before.is_some()).count();
-                ui.label(format!(
-                    "{}: {added} · {}: {changed}",
-                    language.translate(
-                        if mass_creation || proposal.label == "Parametric two-wing proposal" {
-                            "New concept masses"
+                if proposal.label != "Edit publication" {
+                    ui.label(format!(
+                        "{}: {added} · {}: {changed}",
+                        language.translate(
+                            if mass_creation || proposal.label == "Parametric two-wing proposal" {
+                                "New concept masses"
+                            } else {
+                                "New spaces"
+                            }
+                        ),
+                        language.translate(if proposal.label == "Parametric two-wing proposal" {
+                            "Changed geometry records"
                         } else {
-                            "New spaces"
-                        }
-                    ),
-                    language.translate(if proposal.label == "Parametric two-wing proposal" {
-                        "Changed geometry records"
-                    } else {
-                        "Changed records"
-                    })
-                ));
-                if let Some(task) = proposal.change.project().design_process.task() {
-                    ui.strong(&task.name);
-                    ui.label(&task.question);
+                            "Changed records"
+                        })
+                    ));
+                    if let Some(task) = proposal.change.project().design_process.task() {
+                        ui.strong(&task.name);
+                        ui.label(&task.question);
+                    }
                 }
                 if mass_creation {
                     let proposed = delta
@@ -777,7 +853,13 @@ impl AtelierApp {
                             .iter()
                             .find(|v| v.id == id)
                         {
-                            Self::paint_figure(ui, figure, language, 540.);
+                            Self::paint_figure(
+                                ui,
+                                figure,
+                                language,
+                                540.,
+                                &proposal.change.project().surfaces,
+                            );
                         }
                     }
                 }
@@ -947,7 +1029,7 @@ impl AtelierApp {
                                         ui.label(format!(
                                             "{:.3} m² · {:.3} m · {:.3} m³",
                                             spec.area(),
-                                            spec.height,
+                                            spec.envelope_height(),
                                             spec.volume()
                                         ));
                                     }

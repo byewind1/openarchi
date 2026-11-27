@@ -21,12 +21,84 @@ pub fn changed_shape(
     if !start.finite() || !current.finite() {
         return Err("Invalid edit parameters".into());
     }
-    let Shape::Polyline {
-        points: source,
-        arcs: source_arcs,
-    } = &original.shape
-    else {
-        return Err("Selected element is not a Polyline".into());
+    if let Shape::Drafting { spec } = &original.shape {
+        let Some((source, source_arcs)) = spec.path() else {
+            return Err("Selected drafting primitive is not a path".into());
+        };
+        spec.validate()?;
+        if matches!(
+            change,
+            PolylineChange::InsertNode
+                | PolylineChange::CurveEdge
+                | PolylineChange::Tangent
+                | PolylineChange::OffsetPolyline
+        ) {
+            let index = edge
+                .or_else(|| node.map(|i| i.saturating_sub(1)))
+                .ok_or("Choose a drafting path segment first")?;
+            let pair = source
+                .get(index)
+                .zip(source.get(index + 1))
+                .ok_or("Choose a drafting path segment first")?;
+            if pair.0 == pair.1 {
+                return Err("Selected drafting segment has no direction".into());
+            }
+        }
+        let anchor = source[0];
+        let factor = crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m
+            / crate::drafting::MINIMUM_EDGE_M;
+        let local = |p: Point| Point::new((p.x - anchor.x) * factor, (p.y - anchor.y) * factor);
+        let world = |p: Point| Point::new(anchor.x + p.x / factor, anchor.y + p.y / factor);
+        let mut proxy = original.clone();
+        proxy.shape = Shape::Polyline {
+            points: source.iter().copied().map(local).collect(),
+            arcs: source_arcs
+                .iter()
+                .map(|a| {
+                    a.map(|mut a| {
+                        a.radius *= factor;
+                        a
+                    })
+                })
+                .collect(),
+        };
+        let change = match change {
+            PolylineChange::Chamfer(v) => PolylineChange::Chamfer(v * factor),
+            PolylineChange::Fillet(v) => PolylineChange::Fillet(v * factor),
+            v => v,
+        };
+        let changed = changed_shape(&proxy, node, edge, change, local(start), local(current))?;
+        let Shape::Polyline { points, arcs } = changed else {
+            unreachable!()
+        };
+        let mut spec = spec.clone();
+        spec.geometry = crate::drafting::DraftingGeometry::Path {
+            points: points.into_iter().map(world).collect(),
+            arcs: arcs
+                .into_iter()
+                .map(|a| {
+                    a.map(|mut a| {
+                        a.radius /= factor;
+                        a
+                    })
+                })
+                .collect(),
+        };
+        spec.validate()?;
+        return Ok(Shape::Drafting { spec });
+    }
+    let (source, source_arcs) = match &original.shape {
+        Shape::Polyline { points, arcs } => (points, arcs),
+        Shape::Drafting { spec } => match &spec.geometry {
+            crate::drafting::DraftingGeometry::Path { points, arcs } => (points, arcs),
+            _ => return Err("Selected drafting primitive is not a path".into()),
+        },
+        _ => return Err("Selected element is not a Polyline".into()),
+    };
+    let minimum = if matches!(original.shape, Shape::Drafting { .. }) {
+        crate::drafting::MINIMUM_EDGE_M
+    } else {
+        0.01
     };
     let mut points = source.clone();
     let mut arcs = if source_arcs.is_empty() {
@@ -65,7 +137,7 @@ pub fn changed_shape(
                 } else {
                     (current, (None, None))
                 };
-                if node.distance(a) < 0.01 || node.distance(b) < 0.01 {
+                if node.distance(a) < minimum || node.distance(b) < minimum {
                     return Err("Invalid edit parameters".into());
                 }
                 points.insert(index + 1, node);
@@ -80,7 +152,7 @@ pub fn changed_shape(
                     && source
                         .first()
                         .zip(source.last())
-                        .is_some_and(|(a, b)| a.distance(*b) < 0.01)
+                        .is_some_and(|(a, b)| a.distance(*b) < minimum)
                 {
                     if node == 0 {
                         let last = points.len() - 1;
@@ -98,7 +170,7 @@ pub fn changed_shape(
                 let a = source[index];
                 let b = source[index + 1];
                 let length = a.distance(b);
-                if length > 1e-5 {
+                if length >= minimum {
                     let normal = source_arcs
                         .get(index)
                         .and_then(|arc| *arc)
@@ -106,7 +178,7 @@ pub fn changed_shape(
                             let (center, _) = geometry::arc_center_sweep(a, b, arc)?;
                             let radial = Point::new(start.x - center.x, start.y - center.y);
                             let len = radial.x.hypot(radial.y);
-                            (len > 1e-5).then(|| {
+                            (len >= minimum).then(|| {
                                 let sign = if arc.clockwise { 1. } else { -1. };
                                 Point::new(sign * radial.x / len, sign * radial.y / len)
                             })
@@ -181,11 +253,12 @@ pub fn changed_shape(
             };
             if !value.is_finite()
                 || distance <= 0.
-                || distance >= la - 0.01
-                || distance >= lb - 0.01
+                || distance >= la - minimum
+                || distance >= lb - minimum
             {
                 return Err(
-                    "Value must be positive and leave 10 mm on both adjacent segments".into(),
+                    "Value must be positive and leave the minimum length on both adjacent segments"
+                        .into(),
                 );
             }
             let p1 = Point::new(corner.x + u.x * distance, corner.y + u.y * distance);
@@ -207,7 +280,14 @@ pub fn changed_shape(
             }
         }
     }
-    Ok(Shape::Polyline { points, arcs })
+    if let Shape::Drafting { spec } = &original.shape {
+        let mut spec = spec.clone();
+        spec.geometry = crate::drafting::DraftingGeometry::Path { points, arcs };
+        spec.validate()?;
+        Ok(Shape::Drafting { spec })
+    } else {
+        Ok(Shape::Polyline { points, arcs })
+    }
 }
 
 #[cfg(test)]

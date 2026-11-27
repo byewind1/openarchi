@@ -46,6 +46,8 @@ fn fixture() -> (Project, u64) {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: vec![

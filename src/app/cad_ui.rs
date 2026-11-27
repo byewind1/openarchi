@@ -4,16 +4,33 @@ use std::{
     collections::BTreeSet,
     sync::mpsc::{self, Receiver, TryRecvError},
 };
+#[path = "cad_frame_paint.rs"]
+mod cad_frame_paint;
+
 #[derive(Default)]
 pub(super) struct CadUi {
     pub open: bool,
     pub path: String,
     pub converter: String,
+    import_preferences: cad::import_preferences::Preferences,
+    import_preferences_path: Option<PathBuf>,
+    pub(super) import_preferences_draft: Option<cad::import_preferences::Preferences>,
+    import_preferences_error: String,
+    #[cfg(test)]
+    pub(super) file_choices: std::collections::VecDeque<Option<PathBuf>>,
+    #[cfg(test)]
+    pub(super) picker_requests: usize,
     pub error: String,
+    canvas_selected: bool,
+    edit: Option<CadCanvasEdit>,
+    frame_edit: Option<CadFrameEdit>,
+    palette_rect: Option<Rect>,
+    explode: Option<CadExplodeUi>,
+    placement: Option<CadPlacementUi>,
     pending: Option<(
         crate::application_host::CommandContext,
         Option<u64>,
-        Receiver<Result<(Source, image::RgbaImage), String>>,
+        Receiver<Result<(Source, Option<image::RgbaImage>), String>>,
     )>,
     preview: Option<(crate::application_host::CommandContext, Option<u64>, Source)>,
     thumbnail: Option<TextureHandle>,
@@ -64,34 +81,114 @@ impl CadPlanProjection {
     }
 }
 impl AtelierApp {
-    pub(super) fn cad_configured_converter(&self) -> String {
-        if !self.source_ui.converter_path.trim().is_empty() {
-            return self.source_ui.converter_path.clone();
+    pub(super) fn reset_cad_project_state(&mut self) {
+        let previous = std::mem::take(&mut self.cad_ui);
+        self.cad_ui.import_preferences = previous.import_preferences;
+        self.cad_ui.import_preferences_path = previous.import_preferences_path;
+        self.cad_ui.import_preferences_error = previous.import_preferences_error;
+    }
+    pub(super) fn initialize_cad_import_preferences(&mut self, directory: &std::path::Path) {
+        let path = directory.join("cad-import.json");
+        match cad::import_preferences::load(&path) {
+            Ok(value) => self.cad_ui.import_preferences = value,
+            Err(error) => self.cad_ui.import_preferences_error = error,
         }
+        self.cad_ui.import_preferences_path = Some(path);
+    }
+    pub(super) fn cad_configured_converter(&self) -> String {
+        let mut candidates = vec![
+            self.cad_ui.import_preferences.converter.clone(),
+            self.source_ui.converter_path.clone(),
+        ];
         if let Some(repo) = &self.source_ui.repository {
             if let Ok(Some(r)) = repo.latest_conversion() {
-                return r.tool.executable;
+                candidates.push(r.tool.executable);
             }
         }
         if let Some(p) = crate::platform::config_dir().map(|p| p.join("dwg2dxf-path")) {
             if let Ok(v) = std::fs::read_to_string(p) {
-                return v.trim().into();
+                candidates.push(v.trim().into());
             }
         }
         if let Some(v) = std::env::var_os("OPENARCHI_DWG2DXF") {
-            return v.to_string_lossy().into_owned();
+            candidates.push(v.to_string_lossy().into_owned());
         }
-        for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-            let p = dir.join(if cfg!(windows) {
-                "dwg2dxf.exe"
-            } else {
-                "dwg2dxf"
+        candidates.extend(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|dir| {
+                dir.join(if cfg!(windows) {
+                    "dwg2dxf.exe"
+                } else {
+                    "dwg2dxf"
+                })
+                .display()
+                .to_string()
+            }),
+        );
+        candidates
+            .into_iter()
+            .find(|p| !p.trim().is_empty() && std::path::Path::new(p.trim()).is_file())
+            .unwrap_or_default()
+    }
+    pub(super) fn cad_import_settings_ui(&mut self, ui: &mut Ui) {
+        let lang = self.language;
+        ui.collapsing(lang.translate("DWG / DXF import settings"), |ui| {
+            ui.label(
+                lang.translate("Global defaults for future imports; drawing units take priority."),
+            );
+            let mut draft = self
+                .cad_ui
+                .import_preferences_draft
+                .take()
+                .unwrap_or_else(|| {
+                    let mut value = self.cad_ui.import_preferences.clone();
+                    value.converter = self.cad_configured_converter();
+                    value
+                });
+            ui.horizontal_wrapped(|ui| {
+                let label = ui.label(lang.translate("DWG converter"));
+                ui.text_edit_singleline(&mut draft.converter)
+                    .labelled_by(label.id);
+                if ui.button(lang.translate("Choose converter")).clicked() {
+                    if let Some(path) = rfd::FileDialog::new().pick_file() {
+                        draft.converter = path.display().to_string();
+                    }
+                }
             });
-            if p.is_file() {
-                return p.display().to_string();
+            ui.label(lang.translate("Default scale for drawings without units"));
+            ui.add(
+                egui::DragValue::new(&mut draft.fallback_metres_per_unit)
+                    .speed(0.001)
+                    .range(1e-9..=1e6)
+                    .prefix(lang.translate("Metres per drawing unit")),
+            );
+            if !self.cad_ui.import_preferences_error.is_empty() {
+                ui.colored_label(
+                    Color32::RED,
+                    lang.translate(&self.cad_ui.import_preferences_error),
+                );
             }
-        }
-        String::new()
+            if ui
+                .button(lang.translate("Save CAD import settings"))
+                .clicked()
+            {
+                let result = self
+                    .cad_ui
+                    .import_preferences_path
+                    .as_ref()
+                    .ok_or_else(|| "CAD settings directory unavailable".to_string())
+                    .and_then(|path| cad::import_preferences::save(path, &draft));
+                match result {
+                    Ok(()) => {
+                        self.cad_ui.import_preferences = draft.clone();
+                        self.source_ui.converter_path = draft.converter.clone();
+                        self.cad_ui.import_preferences_error.clear();
+                        self.host.document.editor.status = "CAD import settings saved".into();
+                    }
+                    Err(error) => self.cad_ui.import_preferences_error = error,
+                }
+            }
+            self.cad_ui.import_preferences_draft = Some(draft);
+        });
     }
     pub(super) fn cad_start(&mut self) -> Result<(), String> {
         let path = PathBuf::from(self.cad_ui.path.trim());
@@ -106,6 +203,7 @@ impl AtelierApp {
             .plan_options
             .active_worksheet;
         let (tx, rx) = mpsc::channel();
+        let review = self.cad_ui.update_source.is_some();
         self.cad_ui.preview = None;
         self.cad_ui.thumbnail = None;
         self.cad_ui.partial = false;
@@ -123,14 +221,14 @@ impl AtelierApp {
             );
             let result = result.and_then(|source| {
                 let data = source.data.as_ref().ok_or("CAD preview unavailable")?;
-                let image = cad::thumbnail(data, 620, 180);
+                let image = review.then(|| cad::thumbnail(data, 620, 180));
                 Ok((source, image))
             });
             let _ = tx.send(result);
         });
         Ok(())
     }
-    pub(super) fn cad_confirm(&mut self) -> Result<(), String> {
+    fn cad_commit_import(&mut self) -> Result<(), String> {
         let (base, worksheet, source) = self
             .cad_ui
             .preview
@@ -194,6 +292,7 @@ impl AtelierApp {
             },
         )?;
         self.cad_ui.selected = Some(id);
+        self.cad_ui.canvas_selected = true;
         self.cad_ui.settings = true;
         self.cad_ui.open = false;
         self.drawings_ui.open = false;
@@ -211,12 +310,14 @@ impl AtelierApp {
             }
         }
         self.open_worksheet(worksheet);
+        self.host.document.editor.set_tool(Tool::Select);
         Ok(())
     }
     pub(super) fn begin_external_drawing(&mut self) {
         self.drawings_ui.cancel();
         self.cad_ui.pending = None;
         self.cad_ui.preview = None;
+        self.cad_ui.placement = None;
         self.cad_ui.open = false;
         self.cad_ui.update_source = None;
         self.cad_ui.alignment_reviewed = false;
@@ -225,7 +326,26 @@ impl AtelierApp {
         self.cad_ui.error.clear();
         self.cad_ui.settings = false;
         self.cad_ui.converter = self.cad_configured_converter();
-        self.drawings_ui.open = true;
+        #[cfg(test)]
+        let selected = {
+            self.cad_ui.picker_requests += 1;
+            self.cad_ui.file_choices.pop_front().flatten()
+        };
+        #[cfg(not(test))]
+        let selected = rfd::FileDialog::new()
+            .set_title(self.language.translate("Place External Drawing…"))
+            .add_filter(
+                "PNG / JPEG / DWG / DXF",
+                &["png", "jpg", "jpeg", "dwg", "dxf"],
+            )
+            .pick_file();
+        if let Some(path) = selected {
+            self.drawings_ui.path = path.display().to_string();
+            if let Err(error) = self.preview_external_drawing() {
+                self.cad_ui.error = error;
+                self.drawings_ui.open = true;
+            }
+        }
     }
     pub(super) fn preview_external_drawing(&mut self) -> Result<(), String> {
         let path = PathBuf::from(self.drawings_ui.path.trim());
@@ -237,6 +357,7 @@ impl AtelierApp {
         match ext.as_str() {
             "dwg" | "dxf" => {
                 self.cad_ui.path = self.drawings_ui.path.clone();
+                self.drawings_ui.open = true;
                 self.cad_start()
             }
             "png" | "jpg" | "jpeg" => self.import_drawing(),
@@ -309,6 +430,7 @@ impl AtelierApp {
         });
     }
     pub(super) fn cad_window(&mut self, ctx: &Context) {
+        self.cad_explode_window(ctx);
         if let Some((base, worksheet, rx)) = &self.cad_ui.pending {
             match rx.try_recv() {
                 Ok(result) => {
@@ -333,20 +455,32 @@ impl AtelierApp {
                     }
                     match result {
                         Ok((source, image)) => {
-                            self.cad_ui.thumbnail = Some(ctx.load_texture(
-                                format!("cad-preview-{}", source.parsed.sha256),
-                                ColorImage::from_rgba_unmultiplied(
-                                    [image.width() as usize, image.height() as usize],
-                                    image.as_raw(),
-                                ),
-                                TextureOptions::LINEAR,
-                            ));
+                            if let Some(image) = image {
+                                self.cad_ui.thumbnail = Some(ctx.load_texture(
+                                    format!("cad-preview-{}", source.parsed.sha256),
+                                    ColorImage::from_rgba_unmultiplied(
+                                        [image.width() as usize, image.height() as usize],
+                                        image.as_raw(),
+                                    ),
+                                    TextureOptions::LINEAR,
+                                ));
+                            }
                             self.cad_ui.transform = Transform {
-                                metres_per_unit: cad::unit_scale(source.report.units).unwrap_or(1.),
+                                anchor: source.report.bounds.map_or([0., 0.], |b| [b[0], b[1]]),
+                                metres_per_unit: cad::unit_scale(source.report.units).unwrap_or(
+                                    self.cad_ui.import_preferences.fallback_metres_per_unit,
+                                ),
                                 ..Default::default()
                             };
                             self.cad_ui.unit_confirmed = false;
                             self.cad_ui.preview = Some((base, worksheet, source));
+                            if self.cad_ui.update_source.is_none() {
+                                self.cad_ui.unit_confirmed = true;
+                                self.cad_ui.partial = true;
+                                if let Err(error) = self.cad_confirm() {
+                                    self.cad_ui.error = error;
+                                }
+                            }
                         }
                         Err(e) => self.cad_ui.error = e,
                     }
@@ -367,6 +501,7 @@ impl AtelierApp {
             self.drawings_ui.open = true;
             self.drawings_ui.path = self.cad_ui.path.clone();
         }
+        self.cad_validate_placement();
         self.external_drawing_import_window(ctx);
         if self.cad_ui.settings
             && let Some(id) = self.cad_ui.selected
@@ -393,7 +528,11 @@ impl AtelierApp {
                     ScrollArea::vertical().id_salt("cad_settings_body").max_height((ctx.content_rect().height()-230.).clamp(150.,520.)).show(ui,|ui|{
                         let d=self.cad_ui.draft.as_mut().unwrap();ui.strong(&source.name);
                         ui.checkbox(&mut d.visible,lang.translate("Visible"));
-                        ui.checkbox(&mut d.show_3d,lang.translate("Show reference in 3D"));
+                        if self.host.document.editor.project.trace.settings(crate::trace_document::TraceView::FloorPlan).is_some() {
+                            ui.label(lang.translate("3D CAD reference follows the model plan Trace."));
+                        } else {
+                            ui.checkbox(&mut d.show_3d,lang.translate("Show reference in 3D"));
+                        }
                         ui.checkbox(&mut d.show_plan,lang.translate("Show reference on model plan"));
                         ui.checkbox(&mut d.xray,lang.translate("Show through model (X-ray)"));
                         ui.checkbox(&mut d.locked,lang.translate("Lock placement"));
@@ -427,6 +566,45 @@ impl AtelierApp {
             return;
         }
         let lang = self.language;
+        if self.cad_ui.update_source.is_none() {
+            let mut open = true;
+            Window::new(lang.translate("Place External Drawing…"))
+                .id(Id::new("drawing_import"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    if self.cad_ui.pending.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(lang.translate("Converting / parsing in background…"));
+                        });
+                    }
+                    if !self.cad_ui.error.is_empty() {
+                        ui.colored_label(Color32::RED, lang.translate(&self.cad_ui.error));
+                        if ui.button(lang.translate("Browse…")).clicked() {
+                            self.begin_external_drawing();
+                        }
+                        if ui
+                            .button(lang.translate("DWG / DXF import settings"))
+                            .clicked()
+                        {
+                            self.close_external_drawing();
+                            self.open_environment_configuration();
+                        }
+                    }
+                    let cancel = ui.button(lang.translate("Cancel"));
+                    #[cfg(test)]
+                    self.cad_ui.rects.insert("Cancel".into(), cancel.rect);
+                    if cancel.clicked() {
+                        self.close_external_drawing();
+                    }
+                });
+            if !open {
+                self.close_external_drawing();
+            }
+            return;
+        }
         let mut open = true;
         let width = (ctx.content_rect().width() - 80.).clamp(300., 660.);
         Window::new(lang.translate("Place External Drawing…")).id(Id::new("drawing_import"))
@@ -446,15 +624,6 @@ impl AtelierApp {
                         }
                     }
                 });
-                let is_dwg=std::path::Path::new(self.drawings_ui.path.trim()).extension().is_some_and(|e|e.eq_ignore_ascii_case("dwg"));
-                if is_dwg {
-                    if self.cad_ui.converter.is_empty(){ui.label(lang.translate("DWG converter missing; choose a local dwg2dxf converter."));}
-                    ui.collapsing(lang.translate("DWG converter"),|ui| {
-                        let label=ui.label(lang.translate("Local dwg2dxf executable"));
-                        ui.text_edit_singleline(&mut self.cad_ui.converter).labelled_by(label.id);
-                        if ui.button(lang.translate("Choose converter")).clicked()&&let Some(p)=rfd::FileDialog::new().pick_file(){self.cad_ui.converter=p.display().to_string();}
-                    });
-                }
                 let preview=self.cad_ui.preview.as_ref().map(|(_,_,s)|s.clone());
                 if let Some(source)=preview {
                     ScrollArea::vertical().id_salt("external_drawing_preview").max_height((ctx.content_rect().height()-390.).clamp(100.,460.)).show(ui,|ui| {
@@ -497,7 +666,7 @@ impl AtelierApp {
             self.close_external_drawing();
         }
     }
-    fn close_external_drawing(&mut self) {
+    pub(super) fn close_external_drawing(&mut self) {
         self.drawings_ui.open = false;
         self.cad_ui.open = false;
         self.cad_ui.preview = None;
@@ -538,6 +707,15 @@ impl AtelierApp {
         viewport: Rect,
         reference: Option<u64>,
     ) {
+        self.paint_cad_underlays_filtered(painter, viewport, reference, None);
+    }
+    pub(super) fn paint_cad_underlays_filtered(
+        &self,
+        painter: &Painter,
+        viewport: Rect,
+        reference: Option<u64>,
+        only: Option<u64>,
+    ) {
         let worksheet = reference.or(self
             .host
             .document
@@ -546,15 +724,21 @@ impl AtelierApp {
             .plan_options
             .active_worksheet);
         let pivot = reference.map(|id| self.trace_worksheet_pivot(id));
-        let corners = [
-            viewport.left_top(),
-            viewport.right_top(),
-            viewport.left_bottom(),
-            viewport.right_bottom(),
-        ]
-        .map(|p| self.world(viewport, p));
-        for u in &self.host.document.editor.project.drawings.cad_underlays {
-            if !u.visible_in_plan(worksheet) {
+        let copy_preview = reference
+            .is_none()
+            .then(|| self.cad_canvas_copy_preview())
+            .flatten();
+        for u in self
+            .host
+            .document
+            .editor
+            .project
+            .drawings
+            .cad_underlays
+            .iter()
+            .chain(copy_preview)
+        {
+            if only.is_some_and(|id| id != u.id) || !u.visible_in_plan(worksheet) {
                 continue;
             }
             let Some(data) = self
@@ -570,12 +754,12 @@ impl AtelierApp {
             else {
                 continue;
             };
+            let preview = self.cad_canvas_preview_underlay(u.id);
+            let displayed = preview.as_ref().unwrap_or(u);
             let transform = pivot.map_or_else(
-                || u.transform.clone(),
-                |p| self.trace.cad_transform(&u.transform, p),
+                || displayed.transform.clone(),
+                |p| self.trace.cad_transform(&displayed.transform, p),
             );
-            let native = corners.map(|p| transform.native(p));
-            let b = cad::bounds(&native).unwrap();
             let color = if reference.is_some() {
                 let rgb = self.trace.reference_color.unwrap_or([u.grey(); 3]);
                 Color32::from_rgba_unmultiplied(
@@ -587,51 +771,155 @@ impl AtelierApp {
             } else {
                 Color32::from_gray(u.grey())
             };
-            let projection = CadPlanProjection::new(
-                &transform,
-                self.plan_center,
-                self.plan_scale,
-                self.host
-                    .document
-                    .editor
-                    .project
-                    .plan_options
-                    .normalized_orientation(),
+            self.paint_cad_data_with_frame(
+                painter,
                 viewport,
+                data,
+                &transform,
+                color,
+                Some(&displayed.hidden_layers),
+                displayed.frame.as_ref(),
             );
-            let max_error = 0.35 / (self.plan_scale * transform.metres_per_unit);
-            for prim in data.visible(b) {
-                if u.hidden_layers.contains(&prim.layer) {
+        }
+    }
+    fn paint_cad_data(
+        &self,
+        painter: &Painter,
+        viewport: Rect,
+        data: &cad::Data,
+        transform: &Transform,
+        color: Color32,
+        hidden_layers: Option<&BTreeSet<String>>,
+    ) {
+        self.paint_cad_data_with_frame(
+            painter,
+            viewport,
+            data,
+            transform,
+            color,
+            hidden_layers,
+            None,
+        );
+    }
+    fn paint_cad_data_with_frame(
+        &self,
+        painter: &Painter,
+        viewport: Rect,
+        data: &cad::Data,
+        transform: &Transform,
+        color: Color32,
+        hidden_layers: Option<&BTreeSet<String>>,
+        frame: Option<&crate::cad_frame::CadFrame>,
+    ) {
+        // Invalid draft frames must never accidentally reveal the full source.
+        let frame = match frame.map(|frame| frame.geometry()).transpose() {
+            Ok(frame) => frame,
+            Err(_) => return,
+        };
+        let native = [
+            viewport.left_top(),
+            viewport.right_top(),
+            viewport.left_bottom(),
+            viewport.right_bottom(),
+        ]
+        .map(|p| transform.native(self.world(viewport, p)));
+        let mut b = cad::bounds(&native).unwrap();
+        if let Some(frame) = &frame {
+            b = [
+                b[0].max(frame.bounds[0]),
+                b[1].max(frame.bounds[1]),
+                b[2].min(frame.bounds[2]),
+                b[3].min(frame.bounds[3]),
+            ];
+            if b[0] > b[2] || b[1] > b[3] {
+                return;
+            }
+        }
+        let projection = CadPlanProjection::new(
+            &transform,
+            self.plan_center,
+            self.plan_scale,
+            self.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .normalized_orientation(),
+            viewport,
+        );
+        let max_error = 0.35 / (self.plan_scale * transform.metres_per_unit);
+        let clipper = frame.as_ref().map(|frame| {
+            cad_frame_paint::FrameMeshClipper::new(
+                frame
+                    .display_path_with_error(max_error)
+                    .into_iter()
+                    .map(|point| {
+                        let point = projection.screen([point.x, point.y]);
+                        Point::new(f64::from(point.x), f64::from(point.y))
+                    })
+                    .collect(),
+            )
+        });
+        let mut clipped_shapes = Vec::new();
+        for prim in data.visible(b) {
+            if hidden_layers.is_some_and(|layers| layers.contains(&prim.layer)) {
+                continue;
+            }
+            if let Some(text) = &prim.text {
+                let pos = projection.screen(prim.points[0]);
+                let size = (text.height * transform.metres_per_unit * self.plan_scale) as f32;
+                if size < 3. {
                     continue;
                 }
-                if let Some(text) = &prim.text {
-                    let pos = projection.screen(prim.points[0]);
-                    let size = (text.height * transform.metres_per_unit * self.plan_scale) as f32;
-                    if size < 3. {
-                        continue;
-                    }
-                    let galley = painter.layout_no_wrap(
-                        text.value.clone(),
-                        FontId::proportional(size.clamp(3., 256.)),
-                        color,
-                    );
-                    let mut shape = egui::epaint::TextShape::new(pos, galley, color);
-                    shape.angle = -(text.angle
-                        + transform.angle
-                        + self
-                            .host
-                            .document
-                            .editor
-                            .project
-                            .plan_options
-                            .normalized_orientation()) as f32
-                        * std::f32::consts::PI
-                        / 180.;
+                let galley = painter.layout_no_wrap(
+                    text.value.clone(),
+                    FontId::proportional(size.clamp(3., 256.)),
+                    color,
+                );
+                let mut shape = egui::epaint::TextShape::new(pos, galley, color);
+                shape.angle = -(text.angle
+                    + transform.angle
+                    + self
+                        .host
+                        .document
+                        .editor
+                        .project
+                        .plan_options
+                        .normalized_orientation()) as f32
+                    * std::f32::consts::PI
+                    / 180.;
+                if let Some(clipper) = &clipper {
+                    painter.add(clipper.clip_text(shape, painter.ctx()));
+                } else {
                     painter.add(shape);
+                }
+            } else {
+                if let Some(frame) = &frame {
+                    // Source-space clipping preserves disjoint intersections of
+                    // concave frames. Mesh clipping below also removes stroke AA
+                    // fringes outside the same display boundary.
+                    for pair in prim
+                        .display_points(max_error)
+                        .collect::<Vec<_>>()
+                        .windows(2)
+                    {
+                        for [a, b] in frame.clip_segment(
+                            Point::new(pair[0][0], pair[0][1]),
+                            Point::new(pair[1][0], pair[1][1]),
+                        ) {
+                            clipped_shapes.push(egui::epaint::ClippedShape {
+                                clip_rect: viewport,
+                                shape: egui::Shape::line_segment(
+                                    [projection.screen([a.x, a.y]), projection.screen([b.x, b.y])],
+                                    Stroke::new(0.8, color),
+                                ),
+                            });
+                        }
+                    }
                 } else {
                     let points: Vec<_> = prim
                         .display_points(max_error)
-                        .map(|p| projection.screen(p))
+                        .map(|point| projection.screen(point))
                         .collect();
                     if points.len() > 1 {
                         painter.add(egui::Shape::line(points, Stroke::new(0.8, color)));
@@ -639,8 +927,69 @@ impl AtelierApp {
                 }
             }
         }
+        if let Some(clipper) = clipper {
+            // Batch framed strokes into one pass and clip their AA fringes.
+            // Text glyph meshes were clipped in texel space above; their UVs
+            // are normalized only by egui's final pass after all font layout.
+            for primitive in painter
+                .ctx()
+                .tessellate(clipped_shapes, painter.pixels_per_point())
+            {
+                if let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive {
+                    let mesh = clipper.clip(&mesh);
+                    if !mesh.indices.is_empty() {
+                        painter.add(egui::Shape::mesh(mesh));
+                    }
+                }
+            }
+        }
+    }
+    /// Visible frame extrema in model coordinates, including rotated arc extrema.
+    /// This is shared by Fit and Trace pivots; source reports remain unchanged.
+    pub(super) fn cad_visible_plan_points(
+        &self,
+        underlay: &Underlay,
+        source_bounds: Option<[f64; 4]>,
+    ) -> Vec<Point> {
+        let preview = self.cad_canvas_preview_underlay(underlay.id);
+        let displayed = preview.as_ref().unwrap_or(underlay);
+        Self::cad_visible_points_with_transform(displayed, source_bounds, &displayed.transform)
+    }
+    pub(super) fn cad_visible_trace_points(
+        &self,
+        underlay: &Underlay,
+        source_bounds: Option<[f64; 4]>,
+        pivot: Point,
+    ) -> Vec<Point> {
+        let preview = self.cad_canvas_preview_underlay(underlay.id);
+        let displayed = preview.as_ref().unwrap_or(underlay);
+        let transform = self.trace.cad_transform(&displayed.transform, pivot);
+        Self::cad_visible_points_with_transform(displayed, source_bounds, &transform)
+    }
+    fn cad_visible_points_with_transform(
+        displayed: &Underlay,
+        source_bounds: Option<[f64; 4]>,
+        transform: &Transform,
+    ) -> Vec<Point> {
+        if let Some(frame) = &displayed.frame {
+            return frame
+                .geometry()
+                .map(|geometry| geometry.world_extrema(transform))
+                .unwrap_or_default();
+        }
+        source_bounds
+            .map(|b| {
+                [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]
+                    .map(|point| transform.world(point))
+                    .to_vec()
+            })
+            .unwrap_or_default()
     }
 }
+
+include!("cad_canvas_ui.rs");
+include!("cad_explode_ui.rs");
+include!("cad_placement_ui.rs");
 
 #[cfg(test)]
 mod tests {
@@ -711,8 +1060,7 @@ mod tests {
         }
     }
     #[test]
-    fn external_drawing_common_menu_cad_preview_cancel_confirm_and_no_worksheet_toolbar_bilingual()
-    {
+    fn external_drawing_common_menu_fast_import_cancel_place_and_no_worksheet_toolbar_bilingual() {
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
             let ctx = Context::default();
             AtelierApp::style(&ctx);
@@ -747,49 +1095,102 @@ mod tests {
                     "worksheet toolbar must be absent: {absent}"
                 );
             }
-            click(&ctx, &mut app, language.translate("File"));
-            click(&ctx, &mut app, language.translate("External Content"));
-            click(
-                &ctx,
-                &mut app,
-                language.translate("Place External Drawing…"),
-            );
-            assert!(app.drawings_ui.open);
-            app.drawings_ui.path = path.display().to_string();
-            click(&ctx, &mut app, language.translate("Place drawing"));
+            app.cad_ui.import_preferences.fallback_metres_per_unit = 0.001;
+            app.cad_ui.file_choices.push_back(Some(path.clone()));
+            // Exercise the production menu widget in a settled surface; OS
+            // File-menu traversal is verified on the final native package.
+            let menu_frame = |events, app: &mut AtelierApp| {
+                let mut out = ctx.run_ui(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500., 1200.))),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| app.external_content_menu(ui),
+                );
+                out.textures_delta.clear();
+                out
+            };
+            menu_frame(vec![], &mut app);
+            let menu = menu_frame(vec![], &mut app);
+            let at = text(&menu.shapes, language.translate("Place External Drawing…")).unwrap();
+            menu_frame(vec![Event::PointerMoved(at)], &mut app);
+            for pressed in [true, false] {
+                menu_frame(
+                    vec![Event::PointerButton {
+                        pos: at,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    }],
+                    &mut app,
+                );
+            }
+            assert_eq!(app.cad_ui.picker_requests, 1);
+            assert!(app.cad_ui.pending.is_some());
             for _ in 0..200 {
                 frame(&ctx, &mut app, vec![]);
-                if app.cad_ui.preview.is_some() {
+                if app.cad_ui.placement.is_some() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            assert!(app.cad_ui.preview.is_some(), "{}", app.cad_ui.error);
-            assert_eq!(app.host.document.editor.project, initial);
-            assert_eq!(app.host.document.editor.undo.len(), history);
-            click(&ctx, &mut app, language.translate("Cancel"));
+            assert!(app.cad_ui.placement.is_some(), "{}", app.cad_ui.error);
+            assert!(!app.drawings_ui.open);
             assert!(app.cad_ui.preview.is_none());
             assert_eq!(app.host.document.editor.project, initial);
+            assert_eq!(app.host.document.editor.undo.len(), history);
+            app.cad_placement_shortcuts(&ctx); // No key event: no placement.
+            app.cad_ui.placement = None;
+            assert_eq!(app.host.document.editor.project, initial);
+            app.cad_ui.file_choices.push_back(Some(path.clone()));
             assert!(app.external_content_command("Place External Drawing…"));
-            click(&ctx, &mut app, language.translate("Place drawing"));
             for _ in 0..200 {
                 frame(&ctx, &mut app, vec![]);
-                if app.cad_ui.preview.is_some() {
+                if app.cad_ui.placement.is_some() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            click(
+            assert!(app.cad_ui.placement.is_some());
+            assert_eq!(
+                app.host
+                    .document
+                    .editor
+                    .project
+                    .drawings
+                    .cad_underlays
+                    .len(),
+                0
+            );
+            assert_eq!(app.host.document.editor.undo.len(), history);
+            assert_eq!(
+                app.cad_ui.placement.as_ref().unwrap().transform.anchor,
+                [10., 20.]
+            );
+            assert_eq!(
+                app.cad_ui
+                    .placement
+                    .as_ref()
+                    .unwrap()
+                    .transform
+                    .metres_per_unit,
+                1.
+            );
+            frame(
                 &ctx,
                 &mut app,
-                language.translate("I verified the drawing units and scale"),
+                vec![Event::Key {
+                    key: Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
             );
-            click(
-                &ctx,
-                &mut app,
-                language.translate("Import supported geometry with the reported losses"),
-            );
-            click(&ctx, &mut app, language.translate("Confirm CAD import"));
+            assert!(app.cad_ui.placement.is_none());
+            assert!(app.cad_canvas_dispatch("Tool Settings"));
             assert_eq!(
                 app.host
                     .document
@@ -814,7 +1215,7 @@ mod tests {
                 cad::snap(
                     &app.host.document.editor.project.drawings,
                     None,
-                    Point::new(10., 20.),
+                    Point::new(0., 0.),
                     0.01
                 )
                 .is_none(),
@@ -827,18 +1228,18 @@ mod tests {
             );
             click(&ctx, &mut app, language.translate("Apply CAD settings"));
             app.host.document.editor.switch_worksheet(None);
-            app.plan_center = Point::new(12.5, 20.);
+            app.plan_center = Point::new(2.5, 0.);
             app.plan_scale = 50.;
             let output = frame(&ctx, &mut app, vec![]);
             assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Path(p) if (p.stroke.width-0.8).abs()<0.001&&p.stroke.color==egui::epaint::ColorMode::Solid(Color32::from_gray(100)))),"enabled reference must be drawn on model plan");
             let (point, kind) = geometry::snap(
                 &app.host.document.editor.project,
                 0,
-                Point::new(10.001, 20.),
+                Point::new(0.001, 0.),
                 0.01,
                 true,
             );
-            assert_eq!(point, Point::new(10., 20.));
+            assert_eq!(point, Point::new(0., 0.));
             assert_eq!(kind, geometry::SnapKind::Endpoint);
             let project = root.join("project.json");
             storage::save(&app.host.document.editor.project, &project).unwrap();
@@ -864,21 +1265,21 @@ mod tests {
         std::fs::write(&path,"0\nSECTION\n2\nENTITIES\n0\nLINE\n5\nA\n8\nOutline\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n").unwrap();
         let source = cad::prepare(&path, None, &root.join("cache")).unwrap();
         let image = cad::thumbnail(source.data.as_ref().unwrap(), 100, 100);
-        app.begin_external_drawing();
+        app.drawings_ui.open = true;
         let (tx, rx) = mpsc::channel();
         app.cad_ui.pending = Some((app.host.context(), None, rx));
         let before = app.host.document.editor.project.clone();
         click(&ctx, &mut app, "Cancel");
-        assert!(tx.send(Ok((source.clone(), image.clone()))).is_err());
+        assert!(tx.send(Ok((source.clone(), Some(image.clone())))).is_err());
         frame(&ctx, &mut app, vec![]);
         assert_eq!(app.host.document.editor.project, before);
         assert!(app.cad_ui.preview.is_none());
-        app.begin_external_drawing();
+        app.drawings_ui.open = true;
         let (tx, rx) = mpsc::channel();
         app.cad_ui.pending = Some((app.host.context(), None, rx));
         app.new_worksheet().unwrap();
         let after = app.host.document.editor.project.clone();
-        tx.send(Ok((source.clone(), image.clone()))).unwrap();
+        tx.send(Ok((source.clone(), Some(image.clone())))).unwrap();
         frame(&ctx, &mut app, vec![]);
         assert!(app.cad_ui.preview.is_none());
         assert_eq!(app.host.document.editor.project, after);
@@ -910,6 +1311,114 @@ mod tests {
                 .is_empty()
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn external_drawing_picker_cancel_and_fast_units_across_views_bilingual() {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            for (view, worksheet) in [
+                (View::Plan, false),
+                (View::Model, false),
+                (View::Split, true),
+            ] {
+                let ctx = Context::default();
+                let mut app = AtelierApp::from_renderer(None, "fast import".into());
+                app.recovery_slot = None;
+                app.language = language;
+                app.host.document.editor = Editor::new(Project::default());
+                if worksheet {
+                    app.new_worksheet().unwrap();
+                }
+                app.view = view;
+                let before = app.host.document.editor.project.clone();
+                let history = app.host.document.editor.undo.len();
+                app.cad_ui.file_choices.push_back(None);
+                app.begin_external_drawing();
+                assert_eq!(app.cad_ui.picker_requests, 1);
+                assert!(!app.drawings_ui.open && app.cad_ui.pending.is_none());
+                assert_eq!(app.host.document.editor.project, before);
+                let root = std::env::temp_dir()
+                    .join(format!("oa-fast-cad-{}", storage::new_document_identity()));
+                std::fs::create_dir(&root).unwrap();
+                let path = root.join("unitless.dxf");
+                std::fs::write(&path, "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n1000\n20\n2000\n11\n5000\n21\n2000\n0\nENDSEC\n0\nEOF\n").unwrap();
+                app.drawings_ui.cache_override = Some(root.join("cache"));
+                app.cad_ui.import_preferences.fallback_metres_per_unit = 0.001;
+                app.cad_ui.file_choices.push_back(Some(path));
+                app.open_command_preview("Place External Drawing…".into());
+                assert!(app.command_dialog.is_none());
+                for _ in 0..200 {
+                    cad_plan_frame(&ctx, &mut app, vec![]);
+                    if app.cad_ui.placement.is_some() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                let pending = app
+                    .cad_ui
+                    .placement
+                    .as_ref()
+                    .expect("automatic placement without review");
+                assert_eq!(pending.transform.anchor, [1000., 2000.]);
+                assert_eq!(pending.transform.metres_per_unit, 0.001);
+                assert!(app.cad_ui.thumbnail.is_none());
+                assert!(!app.drawings_ui.open && app.cad_ui.preview.is_none());
+                assert_eq!(app.view, View::Plan);
+                assert_eq!(app.host.document.editor.project, before);
+                assert_eq!(app.host.document.editor.undo.len(), history);
+                cad_plan_frame(&ctx, &mut app, vec![placement_key(Key::Escape)]);
+                assert!(app.cad_ui.placement.is_none());
+                assert_eq!(app.host.document.editor.project, before);
+                std::fs::remove_dir_all(root).unwrap();
+            }
+        }
+    }
+    #[test]
+    fn cad_global_preferences_survive_project_switch_and_cancelled_drafts() {
+        let root = std::env::temp_dir().join(format!(
+            "oa-cad-global-{}",
+            storage::new_document_identity()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("cad-import.json");
+        let value = cad::import_preferences::Preferences {
+            fallback_metres_per_unit: 0.001,
+            ..Default::default()
+        };
+        cad::import_preferences::save(&path, &value).unwrap();
+        let mut app = AtelierApp::from_renderer(None, "global settings".into());
+        app.recovery_slot = None;
+        app.initialize_cad_import_preferences(&root);
+        app.cad_ui.import_preferences_draft = Some(cad::import_preferences::Preferences {
+            fallback_metres_per_unit: 100.,
+            ..Default::default()
+        });
+        app.host.document.editor = Editor::new(Project::default());
+        app.reset_worksheet_session();
+        assert_eq!(app.cad_ui.import_preferences, value);
+        assert_eq!(app.cad_ui.import_preferences_path, Some(path.clone()));
+        assert!(app.cad_ui.import_preferences_draft.is_none());
+        let before = app.host.document.editor.project.clone();
+        assert!(app.external_content_command("DXF-DWG Translation Setup…"));
+        assert!(app.workbench.configuration_open && app.command_dialog.is_none());
+        assert_eq!(app.host.document.editor.project, before);
+        assert_eq!(cad::import_preferences::load(&path).unwrap(), value);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn cad_progress_escape_drops_late_result_without_importing() {
+        let ctx = Context::default();
+        let mut app = AtelierApp::from_renderer(None, "pending cancel".into());
+        app.recovery_slot = None;
+        app.host.document.editor = Editor::new(Project::default());
+        let (tx, rx) = mpsc::channel();
+        app.cad_ui.pending = Some((app.host.context(), None, rx));
+        app.drawings_ui.open = true;
+        let before = app.host.document.editor.project.clone();
+        cad_plan_frame(&ctx, &mut app, vec![placement_key(Key::Escape)]);
+        assert!(app.cad_ui.pending.is_none() && !app.drawings_ui.open);
+        assert!(app.cad_ui.placement.is_none());
+        assert!(tx.send(Err("late cancelled result".into())).is_err());
+        assert_eq!(app.host.document.editor.project, before);
     }
     #[test]
     #[ignore = "explicit real CAD project path required; records CPU frame timings, not GPU/native acceptance"]
@@ -1395,6 +1904,283 @@ mod tests {
                 )
             },
         )
+    }
+
+    #[test]
+    fn cad_model_sync_source_menu_toggle_and_split_keep_camera_bilingual() {
+        use crate::cad_reference::model_display::references;
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (ctx, mut app, root, worksheet) = trace_fixture(language);
+            app.view = View::Model;
+            let camera = app.camera.clone();
+            let geometry = app.host.document.editor.project.elements.clone();
+            let placements = app.host.document.editor.project.drawings.clone();
+            let history = (
+                app.host.document.editor.undo.len(),
+                app.host.document.editor.redo.len(),
+            );
+            click(&ctx, &mut app, language.translate("Trace"));
+            assert_eq!(app.view, View::Model);
+            click(&ctx, &mut app, language.translate("View"));
+            click(&ctx, &mut app, language.translate("Trace Options"));
+            click(&ctx, &mut app, language.translate("Choose Reference"));
+            click(
+                &ctx,
+                &mut app,
+                &format!("{} · Survey drawing", language.translate("Worksheet")),
+            );
+            assert_eq!(app.view, View::Model);
+            assert_eq!(
+                references(&app.host.document.editor.project)[0]
+                    .underlay
+                    .worksheet,
+                worksheet
+            );
+            for _ in 0..2 {
+                click(&ctx, &mut app, language.translate("Trace"));
+                assert!(references(&app.host.document.editor.project).is_empty());
+                assert_eq!(app.view, View::Model);
+                click(&ctx, &mut app, language.translate("Trace"));
+                assert_eq!(references(&app.host.document.editor.project).len(), 1);
+            }
+            app.view = View::Split;
+            app.choose_trace_reference(crate::trace::TraceReference::Worksheet(worksheet));
+            assert_eq!(app.view, View::Split);
+            app.trace.palette_open = true;
+            click(&ctx, &mut app, language.translate("Show Reference"));
+            assert!(references(&app.host.document.editor.project).is_empty());
+            click(&ctx, &mut app, language.translate("Show Reference"));
+            assert_eq!(app.view, View::Split);
+            assert_eq!(app.host.document.editor.project.drawings, placements);
+            assert_eq!(app.host.document.editor.project.elements, geometry);
+            assert_eq!(
+                (
+                    app.host.document.editor.undo.len(),
+                    app.host.document.editor.redo.len()
+                ),
+                history
+            );
+            assert_eq!(
+                (
+                    app.camera.yaw,
+                    app.camera.pitch,
+                    app.camera.span,
+                    app.camera.target
+                ),
+                (camera.yaw, camera.pitch, camera.span, camera.target)
+            );
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn cad_model_sync_navigation_keeps_recovery_and_confirmed_reference_stable() {
+        let (ctx, mut app, root, worksheet) = trace_fixture(UiLanguage::English);
+        app.ai_workspace.enabled = true;
+        app.view = View::Model;
+        app.choose_trace_reference(crate::trace::TraceReference::Worksheet(worksheet));
+        app.trace.offset = Point::new(7., 9.);
+        app.persist_trace_state(false);
+        app.host.document.editor.project.name = "Unsaved model and reference".into();
+        app.initialize_recovery(&root.join("recovery"));
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        app.finish_recovery_write(true);
+        let snapshot = app.recovery_slot.as_ref().unwrap().snapshot().to_owned();
+        let bytes = std::fs::read(&snapshot).unwrap();
+        let timestamp = app.last_recovery_save;
+        let revision = app.host.document.editor.revision;
+        let reference = serde_json::to_vec(&crate::cad_reference::model_display::references(
+            &app.host.document.editor.project,
+        ))
+        .unwrap();
+        let start = app.workbench.panel_rects["view.canvas"].center();
+        frame(
+            &ctx,
+            &mut app,
+            vec![
+                Event::PointerMoved(start),
+                Event::PointerButton {
+                    pos: start,
+                    button: PointerButton::Secondary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+        let camera = app.camera.clone();
+        let mut timings = vec![];
+        for i in 1..=12 {
+            let now = Instant::now();
+            frame(
+                &ctx,
+                &mut app,
+                vec![Event::PointerMoved(
+                    start + vec2(i as f32 * 5., i as f32 * 3.),
+                )],
+            );
+            timings.push(now.elapsed().as_secs_f64() * 1000.);
+            assert_eq!(app.last_recovery_save, timestamp);
+            assert_eq!(std::fs::read(&snapshot).unwrap(), bytes);
+            assert_eq!(app.host.document.editor.revision, revision);
+            assert_eq!(
+                serde_json::to_vec(&crate::cad_reference::model_display::references(
+                    &app.host.document.editor.project
+                ))
+                .unwrap(),
+                reference
+            );
+        }
+        assert_ne!(app.camera.target, camera.target);
+        frame(
+            &ctx,
+            &mut app,
+            vec![Event::PointerButton {
+                pos: start + vec2(60., 36.),
+                button: PointerButton::Secondary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let span = app.camera.span;
+        for _ in 0..3 {
+            let now = Instant::now();
+            frame(
+                &ctx,
+                &mut app,
+                vec![
+                    Event::PointerMoved(start),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        phase: egui::TouchPhase::Move,
+                        delta: vec2(0., 60.),
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+            timings.push(now.elapsed().as_secs_f64() * 1000.);
+            assert_eq!(
+                app.last_recovery_save, timestamp,
+                "wheel must not schedule recovery IO"
+            );
+        }
+        for _ in 0..120 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        assert_ne!(app.camera.span, span);
+        app.finish_recovery_write(true);
+        let recovered = app.recovery_slot.as_ref().unwrap().read().unwrap().unwrap();
+        assert_eq!(recovered.name, "Unsaved model and reference");
+        assert_eq!(
+            recovered
+                .trace
+                .settings(crate::trace_document::TraceView::FloorPlan)
+                .unwrap()
+                .offset,
+            Point::new(7., 9.)
+        );
+        assert_eq!(
+            app.last_recovery_save, timestamp,
+            "3D camera motion must not write the same Project again"
+        );
+        println!(
+            "3D input/layout CPU ms with recovery enabled: {timings:?}; writes during drag/wheel=0, writes after release/smooth tail=0; confirmed model and Trace recovered"
+        );
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    #[ignore = "explicit private project and evidence output paths required"]
+    fn cad_model_sync_current_project_sources_and_saved_reopen() {
+        let input = PathBuf::from(
+            std::env::var_os("OPENARCHI_MODEL_REFERENCE_PROJECT").expect("explicit project"),
+        );
+        let output = PathBuf::from(
+            std::env::var_os("OPENARCHI_MODEL_REFERENCE_OUTPUT")
+                .expect("explicit output directory"),
+        );
+        std::fs::create_dir_all(&output).unwrap();
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        let mut app = AtelierApp::from_renderer(None, "Current project shared reference".into());
+        app.recovery_slot = None;
+        app.host.document.editor = Editor::from_stored_document(&input).unwrap();
+        app.reset_worksheet_session();
+        app.view = View::Model;
+        let original = app.host.document.editor.project.clone();
+        let worksheets = original
+            .drawings
+            .cad_underlays
+            .iter()
+            .map(|u| u.worksheet)
+            .collect::<BTreeSet<_>>();
+        let mut rows = vec![];
+        for worksheet in worksheets {
+            app.choose_trace_reference(crate::trace::TraceReference::Worksheet(worksheet));
+            assert_eq!(app.view, View::Model);
+            let start = Instant::now();
+            frame(&ctx, &mut app, vec![]);
+            let references =
+                crate::cad_reference::model_display::references(&app.host.document.editor.project);
+            assert!(!references.is_empty());
+            assert!(references.iter().all(|r| r.underlay.worksheet == worksheet));
+            let count = references
+                .iter()
+                .map(|r| {
+                    let data = original
+                        .drawings
+                        .cad_sources
+                        .iter()
+                        .find(|s| s.id == r.underlay.source)
+                        .unwrap()
+                        .data
+                        .as_ref()
+                        .unwrap();
+                    r.underlay.model_segments_at(data, &r.transform).count()
+                })
+                .sum::<usize>();
+            assert!(count > 0);
+            rows.push(serde_json::json!({"worksheet":worksheet,"underlays":references.iter().map(|r|r.underlay.id).collect::<Vec<_>>(),"visible_segments":count,"headless_frame_and_segment_query_ms":start.elapsed().as_secs_f64()*1000.}));
+            app.trace.enabled = false;
+            app.trace_toggled();
+            assert!(
+                crate::cad_reference::model_display::references(&app.host.document.editor.project)
+                    .is_empty()
+            );
+            app.trace.enabled = true;
+            app.trace_toggled();
+        }
+        app.save_project_to(
+            output
+                .join("共享参照保存重开.openarchi.json")
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let reopened = storage::load(&output.join("共享参照保存重开.openarchi.json")).unwrap();
+        assert_eq!(reopened.elements, original.elements);
+        assert_eq!(
+            reopened.drawings.cad_underlays,
+            original.drawings.cad_underlays
+        );
+        let expected = serde_json::to_vec(&crate::cad_reference::model_display::references(
+            &app.host.document.editor.project,
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_vec(&crate::cad_reference::model_display::references(&reopened))
+                .unwrap(),
+            expected
+        );
+        std::fs::write(
+            output.join("后台实际参照检查.json"),
+            serde_json::to_vec_pretty(&rows).unwrap(),
+        )
+        .unwrap();
     }
     fn trace_render(ctx: &Context, app: &mut AtelierApp) -> egui::FullOutput {
         let mut output = trace_render_with_textures(ctx, app);
@@ -2130,4 +2916,7 @@ mod tests {
         assert!(!app.host.document.editor.dirty());
         std::fs::remove_dir_all(root).unwrap();
     }
+    include!("cad_canvas_ui_tests.rs");
+    include!("cad_placement_ui_tests.rs");
+    include!("cad_frame_consumers_tests.rs");
 }

@@ -112,15 +112,17 @@ impl Default for TraceVisibility {
 impl TraceVisibility {
     pub fn shows(self, element: &Element) -> bool {
         match element.shape {
+            Shape::GsmObject { .. } => self.polylines,
             Shape::ConceptMass { .. } => self.masses,
             Shape::Zone { .. } => self.zones,
             Shape::Column { .. } => self.columns,
             Shape::Roof { .. } => self.roofs,
             Shape::Beam { .. } => self.beams,
+            Shape::Railing { .. } | Shape::Morph { .. } => self.beams,
             Shape::Wall { .. } => self.walls,
             Shape::Slab { .. } => self.slabs,
             Shape::Stair { .. } => self.stairs,
-            Shape::Polyline { .. } => self.polylines,
+            Shape::Polyline { .. } | Shape::Drafting { .. } => self.polylines,
             Shape::Opening { .. } => false,
         }
     }
@@ -276,12 +278,9 @@ impl TraceState {
         transform
     }
 
-    pub fn color_for(&self, material: Material) -> [u8; 3] {
-        self.reference_color.unwrap_or_else(|| {
-            material
-                .color()
-                .map(|value| (value.clamp(0., 1.) * 255.) as u8)
-        })
+    pub fn color_for(&self, base: [f32; 3]) -> [u8; 3] {
+        self.reference_color
+            .unwrap_or_else(|| base.map(|value| (value.clamp(0., 1.) * 255.) as u8))
     }
 
     pub fn is_valid(&self) -> bool {

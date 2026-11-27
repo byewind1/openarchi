@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Original thin CLI for the existing OpenArchi local endpoint (Unix)."""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+
+# Packaged scripts live inside signed resources; never create __pycache__ there.
+sys.dont_write_bytecode = True
+
+# Explicit read-only methods only. New/unknown methods default to receipt-required.
+READ_ONLY = frozenset('''get_target get_context get_native_schema list_instances
+search_commands describe_command query_model validate_model list_workbench_commands
+get_operation get_workbench_operation query_project_rules query_source_evidence
+query_project_sources read_project_source query_terrain_height analyze_spaces
+query_publication get_publication_result query_mass_spaces query_model_figures query_task_updates query_object_task_operations
+list_plugin_commands list_plugin_jobs read_plugin_job inspect_work_environment
+get_environment_proposal inspect_script get_object_tool list_installed_gsm_libraries inspect_surface_catalog detect_gsm_libraries inspect_gsm_library query_gsm_library evaluate_gsm_object'''.split())
+ALIASES = dict(target='get_target', context='get_context', schema='get_native_schema',
+               commands='search_commands', describe='describe_command', query='query_model',
+               prepare='prepare_native_change', commit='commit_change',
+               operation='get_operation', undo='undo_operation', cancel='cancel_operation')
+
+
+def encode(value):
+    return (json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n').encode()
+
+
+def persist_new(path, value):
+    """Exclusive immutable record, durable before dispatch. Never overwrite an old identity."""
+    data = encode(value)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'wb') as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    descriptor = os.open(str(Path(path).absolute().parent), os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def call(endpoint, method, params, receipt=None, timeout=10):
+    frame = {'method': method}
+    if method not in {'get_target', 'get_native_schema', 'list_instances'}:
+        frame['params'] = params
+    elif params:
+        raise ValueError('This method requires empty parameters')
+    wire = encode(frame)
+    if len(wire) > 65536:
+        raise ValueError('Request exceeds the host 65536-byte limit')
+    mutation = method not in READ_ONLY or (method == 'inspect_surface_catalog' and params.get('action',{}).get('kind') in {'install','update'})
+    if mutation and not receipt:
+        raise ValueError('Stateful commands require --receipt: a new, unused record path')
+    # The native endpoint and durable directory receipts are Unix-only. Refuse
+    # before touching a receipt or dispatching, even if Python exposes AF_UNIX
+    # on Windows. This is a known rejection, never an unknown write outcome.
+    family = getattr(socket, 'AF_UNIX', None)
+    if os.name == 'nt' or family is None:
+        return {'error': {'code': 'HOST_UNAVAILABLE',
+                          'message': 'The native Unix CLI transport is unavailable on this platform.',
+                          'dispatched': False, 'receipt_created': False, 'retry_safe': True,
+                          'request_id': params.get('request_id'), 'target': params.get('target')}}
+    if receipt:
+        persist_new(receipt, {'version': 1, 'endpoint': endpoint, 'request': frame})
+    sent = False
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as connection:
+            connection.settimeout(timeout)
+            connection.connect(endpoint)
+            sent = True  # sendall may partially succeed before raising
+            connection.sendall(wire)
+            with connection.makefile('rb') as reader:
+                line = reader.readline(4 * 1024 * 1024 + 1)
+            if len(line) > 4 * 1024 * 1024 or not line.endswith(b'\n'):
+                raise ValueError('Invalid or incomplete host response')
+            response = json.loads(line)
+            if not isinstance(response, dict) or ('result' in response) == ('error' in response):
+                raise ValueError('Invalid host response envelope')
+    except (OSError, ValueError) as error:
+        response = {'error': {'code': 'OUTCOME_UNKNOWN' if mutation and sent else 'HOST_UNAVAILABLE',
+                              'message': str(error), 'retry_safe': not mutation,
+                              'request_id': params.get('request_id'),
+                              'target': params.get('target'), 'receipt': receipt,
+                              'guidance': 'Do not replay. Inspect the original operation on the original service.'}}
+    if receipt:
+        try:
+            persist_new(str(receipt) + '.response.json', response)
+        except OSError as error:
+            # Keep the actual host outcome visible; never disguise a committed write as failure.
+            print('Response record unavailable: ' + str(error), file=sys.stderr)
+    return response
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--socket', help='Explicit existing application socket; never launches an app')
+    parser.add_argument('--json', action='store_true', help='Structured JSON (also the default)')
+    parser.add_argument('--receipt', help='New immutable request record; required for prepare/write/cancel/undo')
+    parser.add_argument('--timeout', type=float, default=10)
+    parser.add_argument('command', help='target/context/schema/commands/describe/query/prepare/commit/operation/undo/cancel/call/script')
+    parser.add_argument('method', nargs='?', help='Exact host method, only with call')
+    parser.add_argument('--params', default='-', help='JSON object file, or - for stdin; empty stdin means {}')
+    for name in ['run-dir','source','input','parameters','output']:
+        parser.add_argument('--'+name)
+    args = parser.parse_args()
+    try:
+        if not 0 < args.timeout <= 600:
+            raise ValueError('Timeout must be between 0 and 600 seconds')
+        if args.command == 'script':
+            import importlib.util
+            spec=importlib.util.spec_from_file_location('openarchi_script',Path(__file__).with_name('openarchi-script.py'))
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            response=module.workflow(args,call,persist_new)
+            print(json.dumps(response,ensure_ascii=False,allow_nan=False),flush=True)
+            return 1 if 'error' in response else 0
+        if not args.socket:
+            raise ValueError('--socket is required for application commands')
+        if args.command == 'call':
+            if not args.method:
+                raise ValueError('call requires an exact host method')
+            method = args.method
+        else:
+            if args.command not in ALIASES or args.method:
+                raise ValueError('Unknown command; use call METHOD for another host capability')
+            method = ALIASES[args.command]
+        raw = ('' if sys.stdin.isatty() else sys.stdin.read()) if args.params == '-' else Path(args.params).read_text()
+        params = json.loads(raw or '{}')
+        if not isinstance(params, dict):
+            raise ValueError('Parameters must be a JSON object')
+        response = call(args.socket, method, params, args.receipt, args.timeout)
+    except (OSError, ValueError) as error:
+        response = {'error': {'code': 'CLI_INPUT_ERROR', 'message': str(error)}}
+    print(json.dumps(response, ensure_ascii=False, allow_nan=False), flush=True)
+    return 1 if 'error' in response else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

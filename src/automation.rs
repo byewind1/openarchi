@@ -3,7 +3,7 @@ use crate::editor::Editor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-pub const CAPABILITY_VERSION: u32 = 46;
+pub const CAPABILITY_VERSION: u32 = 60;
 pub mod intent;
 pub mod sources;
 
@@ -125,6 +125,18 @@ impl ReadService {
         }
         Ok(())
     }
+    pub(crate) fn check_revision(
+        &self,
+        editor: &Editor,
+        target: &Target,
+        revision: u64,
+    ) -> Result<(), ReadError> {
+        self.check(editor, target)?;
+        if editor.revision != revision {
+            return Err(fail("REVISION_CONFLICT"));
+        }
+        Ok(())
+    }
     /// Snapshot equality token, not a monotonic counter. Language is presentation only.
     pub fn context_revision(&self, editor: &Editor) -> String {
         crate::automation_journal::canonical_hash(&(
@@ -132,6 +144,7 @@ impl ReadService {
             editor.revision,
             &editor.selected_ids,
             editor.story,
+            editor.project.plan_options.active_worksheet,
             editor.project.plan_options.active_design_option,
             &editor.project.design_process.current_task,
         ))
@@ -140,7 +153,7 @@ impl ReadService {
     pub fn context(&self, editor: &Editor, target: &Target) -> Result<Value, ReadError> {
         self.check(editor, target)?;
         Ok(
-            json!({"target":target,"revision":editor.revision,"units":{"length":"m","area":"m2","volume":"m3"},"coordinate_space":"project","site":editor.project.site,"program":editor.project.program,"program_summary":editor.project.program.summary(),"evidence_summary":editor.project.evidence.summary(),"rules_summary":{"checks":editor.project.rules.checks.len(),"sources":editor.project.rules.sources.len(),"requirements":editor.project.rules.requirements.len(),"lifecycle":editor.project.rules.lifecycle.len(),"conditions":editor.project.rules.conditions.len(),"compliance_verdict":"not_evaluated","read_tool":"query_project_rules"},"terrain_summary":crate::site::terrain::summary(&editor.project.site),"site_control_check":editor.project.site.control_check().map(|check|json!(check)).unwrap_or_else(|reason|json!({"status":"invalid","reason":reason})),"context_revision":self.context_revision(editor),"view_relative_coordinates_supported":false,"layers":editor.project.layers,"stories":editor.project.stories,"selection":editor.selected_ids,"active_story":editor.story,"active_design_option":editor.project.plan_options.active_design_option,"model_3d_style":editor.project.plan_options.model_3d_style,"design_options":editor.project.design_options,"mass_spaces":{"count":editor.project.design_process.mass_spaces.len(),"read_tool":"query_mass_spaces"},"model_figures":{"report_template_count":editor.project.drawings.reports.len(),"count":editor.project.drawings.diagrams.len(),"read_tool":"query_model_figures"},"design_process":editor.project.design_process.context(),"parametric_candidates":crate::design_process::parametric::readback(&editor.project),"dirty":editor.dirty(),"undo_available":!editor.undo.is_empty(),"redo_available":!editor.redo.is_empty(),"permissions":["read"],"capability_version":CAPABILITY_VERSION}),
+            json!({"target":target,"revision":editor.revision,"units":{"length":"m","area":"m2","volume":"m3"},"coordinate_space":"project","site":editor.project.site,"program":editor.project.program,"program_summary":editor.project.program.summary(),"evidence_summary":editor.project.evidence.summary(),"rules_summary":{"checks":editor.project.rules.checks.len(),"sources":editor.project.rules.sources.len(),"requirements":editor.project.rules.requirements.len(),"lifecycle":editor.project.rules.lifecycle.len(),"conditions":editor.project.rules.conditions.len(),"compliance_verdict":"not_evaluated","read_tool":"query_project_rules"},"terrain_summary":crate::site::terrain::summary(&editor.project.site),"site_control_check":editor.project.site.control_check().map(|check|json!(check)).unwrap_or_else(|reason|json!({"status":"invalid","reason":reason})),"context_revision":self.context_revision(editor),"view_relative_coordinates_supported":false,"layers":editor.project.layers,"stories":editor.project.stories,"selection":editor.selected_ids,"active_story":editor.story,"worksheets":editor.project.drawings.worksheets,"active_worksheet":editor.project.plan_options.active_worksheet,"active_design_option":editor.project.plan_options.active_design_option,"model_3d_style":editor.project.plan_options.model_3d_style,"cutaway":editor.project.plan_options.cutaway,"cutaway_display":crate::cutaway_display::readback(editor),"gsm_libraries":editor.project.gsm_libraries,"surfaces":editor.project.surfaces.readback(),"design_options":editor.project.design_options,"mass_spaces":{"count":editor.project.design_process.mass_spaces.len(),"read_tool":"query_mass_spaces"},"publication":{"views":editor.project.drawings.publication.views.len(),"layouts":editor.project.drawings.publication.layouts.len(),"sets":editor.project.drawings.publication.sets.len(),"read_tool":"query_publication","publish_tool":"publish_pdf"},"model_figures":{"report_template_count":editor.project.drawings.reports.len(),"count":editor.project.drawings.diagrams.len(),"read_tool":"query_model_figures"},"design_process":editor.project.design_process.context(),"script_modeling":{"version":1,"record_count":editor.project.script_records.len(),"read_tool":"inspect_script"},"parametric_candidates":crate::design_process::parametric::readback(&editor.project),"document_file":{"path":editor.bound_file_path(),"confirmed":editor.bound_file_path().is_some()},"dirty":editor.dirty(),"undo_available":!editor.undo.is_empty(),"redo_available":!editor.redo.is_empty(),"permissions":["read"],"capability_version":CAPABILITY_VERSION}),
         )
     }
     pub fn project_rules(
@@ -453,8 +466,15 @@ impl ReadService {
                     "shape",
                     "slab_contour",
                     "wall_contour",
+                    "wall_surfaces",
                     "opening_joinery",
+                    "spatial_edit",
+                    "gsm_object",
                     "design_option",
+                    "worksheet",
+                    "annotation",
+                    "spline",
+                    "grid_element",
                     "layer",
                     "material",
                     "bounds",
@@ -468,14 +488,25 @@ impl ReadService {
         }
         if query.kind.as_ref().is_some_and(|k| {
             ![
+                "GSM object",
                 "Concept mass",
                 "Wall",
                 "Slab",
                 "Column",
                 "Beam",
+                "Railing",
+                "Morph",
+                "Spline",
+                "Grid Element",
+                "Dimension",
+                "Level Dimension",
+                "Radial Dimension",
+                "Angle Dimension",
+                "Label",
                 "Roof",
                 "Stair",
                 "Polyline",
+                "Drafting primitive",
                 "Zone",
                 "Door",
                 "Window",
@@ -573,6 +604,7 @@ impl ReadService {
         let mut material_volume = 0.;
         let mut void_volume = 0.;
         let mut quantity_errors = Vec::new();
+        let mut unknown_material_volume_ids = Vec::new();
         for e in elements.iter().take(query.limit) {
             let mut row = serde_json::Map::new();
             for field in &query.fields {
@@ -584,10 +616,27 @@ impl ReadService {
                         "story" => json!(e.story),
                         "name" => json!(e.name),
                         "shape" => json!(e.shape),
+                        "grid_element" => if let crate::model::Shape::Drafting {spec}=&e.shape {
+                            if let crate::drafting::DraftingGeometry::GridElement {spec}=&spec.geometry {spec.snapshot().map(|g|json!({"baseline_length_m":g.baseline_length_m,"visible_axis_length_m":g.visible_axis_length_m,"visible_marker_count":g.visible_marker_count,"plan_paths":g.plan_paths,"labels":g.text_runs.iter().map(|t|json!({"center":t.center,"text":t.text,"height":t.height})).collect::<Vec<_>>()})).unwrap_or_else(|e|json!({"status":"invalid","message":e}))}else{Value::Null}
+                        }else{Value::Null},
+                        "spline" => if let crate::model::Shape::Drafting {spec} = &e.shape {
+                            if let crate::drafting::DraftingGeometry::Spline {spec} = &spec.geometry {
+                                spec.snapshot().map(|g| json!({"basis":spec.basis,"length_m":g.length_m,"length_error_bound_m":g.length_error_bound_m,"length_lower_bound_m":g.length_lower_bound_m,"length_upper_bound_m":g.length_upper_bound_m,"plan_path":g.plan_path,"bounds":g.bounds,"sampling_tolerance_m":crate::spline::PLAN_TOLERANCE_M})).unwrap_or_else(|e|json!({"status":"invalid","message":e}))
+                            } else {Value::Null}
+                        } else {Value::Null},
+                        "annotation" => if let crate::model::Shape::Drafting {spec} = &e.shape {
+                            if let crate::drafting::DraftingGeometry::Annotation {spec} = &spec.geometry {
+                                spec.derive().map(|g| json!({"mode":spec.mode,"measurement":g.measurement,"text_runs":g.text_runs,"plan_paths":g.plan_paths})).unwrap_or_else(|e| json!({"status":"invalid","message":e}))
+                            } else { Value::Null }
+                        } else { Value::Null },
                         "slab_contour" => json!(e.slab_contour),
                         "wall_contour" => json!(e.wall_contour),
+                        "wall_surfaces" => json!(e.wall_settings.as_ref().map(|s|&s.model)),
                         "opening_joinery" => if matches!(e.shape,crate::model::Shape::Opening{..}) {json!(e.opening_joinery.unwrap_or_default())} else {Value::Null},
+                        "spatial_edit" => crate::spatial_edit::capabilities(e),
+                        "gsm_object" => if let crate::model::Shape::GsmObject{spec}=&e.shape{spec.readback()}else{Value::Null},
                         "design_option" => json!(e.design_option),
+                        "worksheet" => json!(e.worksheet),
                         "layer" => json!(e.layer),
                         "material" => json!(e.material),
                         "bounds" | "quantities" | "validation" => {
@@ -597,7 +646,23 @@ impl ReadService {
                                     let source = handle.source.as_ref();
                                     match field.as_str() {
                                         "bounds" => source.display_bounds().map_or(Value::Null, |[lo,hi]| json!({"min":lo.to_array(),"max":hi.to_array(),"unit":"m","space":"project"})),
-                                        "quantities" => json!({"nominal":source.nominal_measure(),"material_volume_m3":source.material_volume_m3(),"void_volume_m3":source.void_volume_m3(),"concept_volume_m3":source.concept_volume_m3(),"space_volume_m3":if let crate::derivation_cache::GeometrySource::Zone(g)=source {Some(g.volume_m3)}else{None}}),
+                                        "quantities" => {
+                                            let mut quantities = json!({"nominal":source.nominal_measure(),"material_volume_m3":source.material_volume_m3(),"void_volume_m3":source.void_volume_m3(),"concept_volume_m3":source.concept_volume_m3(),"space_volume_m3":if let crate::derivation_cache::GeometrySource::Zone(g)=source {Some(g.volume_m3)}else{None}});
+                                            if let crate::derivation_cache::GeometrySource::Drafting(g) = source {
+                                                if let Some(error) = g.geometry.spline_length_error_bound_m {
+                                                    quantities["length_error_bound_m"] = json!(error);
+                                                    quantities["length_status"] = json!("numerical_estimate");
+                                                }
+                                            }
+                                            if let crate::model::Shape::Drafting {spec} = &e.shape {
+                                                if matches!(spec.geometry,crate::drafting::DraftingGeometry::Annotation {..}) {
+                                                    quantities["nominal"] = Value::Null;
+                                                    quantities["nominal_status"] = json!("not_applicable_annotation");
+                                                    if let crate::derivation_cache::GeometrySource::Drafting(g) = source { quantities["annotation_measurement"] = json!(g.geometry.annotation_measurement); }
+                                                }
+                                            }
+                                            quantities
+                                        },
                                         _ => json!({"scope":"derived_source","status":"valid","diagnostics":[]}),
                                     }
                                 }
@@ -623,6 +688,11 @@ impl ReadService {
                 if row["quantities"]["status"] == "invalid" {
                     quantity_errors.push(e.id);
                 } else {
+                    if matches!(e.shape, crate::model::Shape::Railing { .. })
+                        && row["quantities"]["material_volume_m3"].is_null()
+                    {
+                        unknown_material_volume_ids.push(e.id);
+                    }
                     material_volume += row["quantities"]["material_volume_m3"]
                         .as_f64()
                         .unwrap_or(0.);
@@ -638,7 +708,7 @@ impl ReadService {
             None
         };
         Ok(
-            json!({"target":query.target,"revision":editor.revision,"design_scope":query.design_scope,"scope_warning":matches!(query.design_scope,DesignOptionScope::All {}).then_some("All alternatives; not a candidate comparison"),"elements":rows,"next_cursor":cursor,"summary":{"scope":"all_matching_elements","count":matched_count,"by_kind":matched_by_kind},"page_quantities":quantities_requested.then(|| json!({"scope":"returned_page","material_volume_m3":material_volume,"void_volume_m3":void_volume,"failed_ids":quantity_errors,"complete":quantity_errors.is_empty()}))}),
+            json!({"target":query.target,"revision":editor.revision,"design_scope":query.design_scope,"scope_warning":matches!(query.design_scope,DesignOptionScope::All {}).then_some("All alternatives; not a candidate comparison"),"elements":rows,"next_cursor":cursor,"summary":{"scope":"all_matching_elements","count":matched_count,"by_kind":matched_by_kind},"page_quantities":quantities_requested.then(|| json!({"scope":"returned_page","material_volume_m3":unknown_material_volume_ids.is_empty().then_some(material_volume),"void_volume_m3":void_volume,"failed_ids":quantity_errors,"unknown_material_volume_ids":unknown_material_volume_ids,"complete":quantity_errors.is_empty() && unknown_material_volume_ids.is_empty()}))}),
         )
     }
 }

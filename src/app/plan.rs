@@ -320,6 +320,7 @@ impl AtelierApp {
         tolerance: f64,
     ) -> Option<(u64, Option<usize>, Option<usize>)> {
         let selected = self.host.document.editor.selection_ids();
+        let mut mass_hits = vec![];
         let mut eligible: Vec<(
             u64,
             Vec<Point>,
@@ -337,6 +338,16 @@ impl AtelierApp {
             .rev()
             .filter(|e| {
                 selected.contains(&e.id)
+                    && (self.host.document.editor.project.edit_state.suspend_groups
+                        || !self
+                            .host
+                            .document
+                            .editor
+                            .project
+                            .edit_state
+                            .groups
+                            .iter()
+                            .any(|group| group.contains(&e.id)))
                     && e.story == self.host.document.editor.story
                     && self
                         .host
@@ -347,9 +358,24 @@ impl AtelierApp {
                         .element_visible(e, &self.host.document.editor.project.layers)
             })
         {
+            if let Shape::ConceptMass { spec } = &e.shape
+                && spec.is_locally_edited()
+            {
+                mass_hits.extend(
+                    crate::concept_mass::deformation::plan_hits(spec, point, tolerance)
+                        .into_iter()
+                        .map(|(d, n, edge)| (e.id, n, edge, d)),
+                );
+                continue;
+            }
             match &e.shape {
                 Shape::Polyline { points, arcs } => {
                     eligible.push((e.id, points.clone(), arcs.clone(), false, 0))
+                }
+                Shape::Drafting { spec } => {
+                    if let Some((points, arcs)) = spec.path() {
+                        eligible.push((e.id, points.to_vec(), arcs.to_vec(), false, 0));
+                    }
                 }
                 Shape::Slab { .. } | Shape::ConceptMass { .. } => {
                     let mut base = 0;
@@ -370,8 +396,13 @@ impl AtelierApp {
                     .enumerate()
                     .map(move |(i, p)| (*id, *base + i, p.distance(point)))
             })
+            .chain(
+                mass_hits
+                    .iter()
+                    .filter_map(|(id, n, _, d)| n.map(|n| (*id, n, *d))),
+            )
             .filter(|(_, _, d)| *d <= tolerance)
-            .min_by(|a, b| a.2.total_cmp(&b.2));
+            .min_by(|a, b| a.2.total_cmp(&b.2).then(a.1.cmp(&b.1)));
         if let Some((id, node, _)) = node {
             return Some((id, Some(node), None));
         }
@@ -385,7 +416,16 @@ impl AtelierApp {
                     let path = arcs
                         .get(i)
                         .and_then(|a| *a)
-                        .and_then(|arc| geometry::arc_points(a, b, arc))
+                        .and_then(|arc| {
+                            crate::polyline_geometry::snapshot_with_minimum(
+                                &[a, b],
+                                &[Some(arc)],
+                                0.,
+                                crate::drafting::MINIMUM_EDGE_M,
+                            )
+                            .ok()
+                            .map(|g| g.plan_path)
+                        })
                         .unwrap_or_else(|| vec![a, b]);
                     let distance = path
                         .windows(2)
@@ -394,8 +434,13 @@ impl AtelierApp {
                     (*id, *base + i, distance)
                 })
             })
+            .chain(
+                mass_hits
+                    .iter()
+                    .filter_map(|(id, _, e, d)| e.map(|e| (*id, e, *d))),
+            )
             .filter(|(_, _, d)| *d <= tolerance)
-            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .min_by(|a, b| a.2.total_cmp(&b.2).then(a.1.cmp(&b.1)))
             .map(|(id, edge, _)| (id, None, Some(edge)))
     }
     /// Hit-test the reference line of an already selected wall. Endpoints win
@@ -771,9 +816,7 @@ impl AtelierApp {
                 .guide_settings
                 .snap_enabled
             {
-                let (base, kind) = geometry::snap(
-                    &self.host.document.editor.project,
-                    self.host.document.editor.story,
+                let (base, kind) = self.host.document.editor.snap_plan(
                     p,
                     9. / self.plan_scale,
                     self.host.document.editor.snap,
@@ -789,9 +832,7 @@ impl AtelierApp {
                 self.host.document.editor.snap,
             );
         }
-        let (mut q, mut kind) = geometry::snap(
-            &self.host.document.editor.project,
-            self.host.document.editor.story,
+        let (mut q, mut kind) = self.host.document.editor.snap_plan(
             p,
             9. / self.plan_scale,
             self.host.document.editor.snap,
@@ -1099,10 +1140,12 @@ impl AtelierApp {
                         .iter()
                         .any(|(handle, _, _)| handle.contains(p))
                 }));
-        let interactive = !trace_pointer && !over_reference && !over_splitter && !navigation_mode;
+        let measuring = self.measurement_scope(crate::measurement::MeasurementSpace::Plan);
+        let interactive =
+            !measuring && !trace_pointer && !over_reference && !over_splitter && !navigation_mode;
         let response = ui.allocate_rect(
             r,
-            if interactive || navigation_mode {
+            if measuring || interactive || navigation_mode {
                 Sense::click_and_drag()
             } else {
                 Sense::hover()
@@ -1115,7 +1158,10 @@ impl AtelierApp {
                 self.language.translate("Floor plan canvas"),
             )
         });
-        let navigating = self.navigation_canvas(ui, r, &response, viewport_navigation::Pane::Plan);
+        let cutaway_busy = self.measured_cutaway_input(ui, r, &response, false);
+        let interactive = interactive && !cutaway_busy;
+        let navigating = cutaway_busy
+            || self.navigation_canvas(ui, r, &response, viewport_navigation::Pane::Plan);
         // Navigation owns this response; normal editing sees a hover-only canvas.
         let response = if navigating {
             ui.interact(r, Id::new("plan_navigation_paint"), Sense::hover())
@@ -1149,22 +1195,8 @@ impl AtelierApp {
                 && let Some(pos) = pointer
             {
                 let before = self.world(r, pos);
-                self.plan_scale = (self.plan_scale * (f64::from(scroll) * 0.002).exp()).clamp(
-                    if self
-                        .host
-                        .document
-                        .editor
-                        .project
-                        .drawings
-                        .cad_underlays
-                        .is_empty()
-                    {
-                        3.
-                    } else {
-                        1e-6
-                    },
-                    self.plan_view_scale_max(250.),
-                );
+                self.plan_scale = (self.plan_scale * (f64::from(scroll) * 0.002).exp())
+                    .clamp(1e-6, self.plan_view_scale_max(250.));
                 let after = self.world(r, pos);
                 self.plan_center.x += before.x - after.x;
                 self.plan_center.y += before.y - after.y;
@@ -1192,6 +1224,34 @@ impl AtelierApp {
             self.plan_center.y -= -view_x * sin + view_y * cos;
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
+        if measuring {
+            self.measurement_plan_input(
+                ui,
+                r,
+                &response,
+                navigating || pan || over_reference || over_splitter,
+            );
+        }
+        let response = if measuring {
+            ui.interact(r, Id::new("measurement_plan_paint"), Sense::hover())
+        } else {
+            response
+        };
+        let gsm_consumed =
+            self.gsm_canvas_input(ui, r, &response, interactive && !navigating && !pan);
+        let drafting_consumed = gsm_consumed
+            || interactive
+                && !navigating
+                && !pan
+                && self.drafting_creation_canvas(ui, r, &response);
+        let cad_consumed = drafting_consumed
+            || self.cad_canvas_input(ui, r, &response, interactive && !navigating && !pan);
+        let interactive = interactive && !cad_consumed;
+        let response = if cad_consumed {
+            ui.interact(r, Id::new("cad_owned_plan"), Sense::hover())
+        } else {
+            response
+        };
         let background = self.host.document.editor.project.grid_settings.background;
         ui.painter_at(r).rect_filled(
             r,
@@ -1214,7 +1274,7 @@ impl AtelierApp {
             p.set_opacity(f32::from(self.trace.active_opacity) / 255.);
         }
         let active_color_start = p.add(egui::Shape::Noop);
-        self.paint_placed_drawings(&p, r);
+        // Placed drawings are composited with model elements by stacking level.
         if self
             .host
             .document
@@ -1239,7 +1299,9 @@ impl AtelierApp {
             }
         }
         let origin_gesture = self.input_origin_canvas(ui, r, &response, interactive && !navigating);
-        let parameter_canvas_active = origin_gesture
+        let parameter_canvas_active = cad_consumed
+            || measuring
+            || origin_gesture
             || (!navigating && self.parametric_canvas_input(ui, r, &response, interactive));
         // Establish the editing session before Option is routed to parameter transfer.
         // A selected wall reference drag edits its node and commits on release.
@@ -1276,6 +1338,8 @@ impl AtelierApp {
                 self.selected_polyline_hit(origin, 9. / self.plan_scale)
             {
                 self.start_polyline_pet(id, node, edge, pos, origin, true);
+            } else if let Some(id) = self.selected_object_plan_hit(origin, 9. / self.plan_scale) {
+                self.start_object_pet(id, origin, pos, None, true);
             } else if baseline.is_none() {
                 let hit = self
                     .selected_polyline_hit(origin, 9. / self.plan_scale)
@@ -1409,14 +1473,12 @@ impl AtelierApp {
                 );
             }
         }
-        // Slabs beneath walls, independently of creation order.
-        let mut elements: Vec<_> = self
-            .host
-            .document
-            .editor
-            .project
-            .elements
-            .iter()
+        let mut external_shapes = self
+            .prepare_external_display_shapes(&p, r)
+            .into_iter()
+            .peekable();
+        let elements: Vec<_> = crate::display_order::elements(&self.host.document.editor.project)
+            .into_iter()
             .filter(|e| {
                 geometry::element_on_plan_story(
                     &self.host.document.editor.project,
@@ -1431,7 +1493,6 @@ impl AtelierApp {
                     .element_visible(e, &self.host.document.editor.project.layers)
             })
             .collect();
-        elements.sort_by_key(|e| matches!(e.shape, Shape::Wall { .. }));
         let ids = elements.iter().map(|e| e.id).collect::<Vec<_>>();
         let geometry_batch = match self
             .host
@@ -1450,8 +1511,212 @@ impl AtelierApp {
                 )
             }
         };
+        // Solve physical wall joins once for the complete story, then paint each
+        // wall at its own display level. Presentation order never changes joins.
+        let all_walls: Vec<_> = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .filter(|e| {
+                e.story == self.host.document.editor.story
+                    && e.worksheet
+                        == self
+                            .host
+                            .document
+                            .editor
+                            .project
+                            .plan_options
+                            .active_worksheet
+                    && matches!(e.shape, Shape::Wall { .. })
+            })
+            .collect();
+        let walls: Vec<_> = all_walls
+            .iter()
+            .copied()
+            .filter(|w| w.wall_contour.is_none())
+            .collect();
+        let footprints_by_id = geometry_batch
+            .context(self.host.document.editor.story)
+            .map(|c| c.joined_footprints.clone())
+            .unwrap_or_default();
+        let story_footprints: Vec<_> = walls
+            .iter()
+            .map(|w| footprints_by_id.get(&w.id).cloned().unwrap_or_default())
+            .collect();
+        let mut wall_outlines: std::collections::BTreeMap<u64, Vec<(Point, Point)>> =
+            Default::default();
+        for (index, a, b) in geometry::wall_polygon_outline_segments_by_wall(&story_footprints) {
+            wall_outlines
+                .entry(walls[index].id)
+                .or_default()
+                .push((a, b));
+        }
+        let background = self.host.document.editor.project.grid_settings.background;
+        let hole_fill = Color32::from_rgba_unmultiplied(
+            background[0],
+            background[1],
+            background[2],
+            background[3],
+        );
         let selected_ids = self.host.document.editor.selection_ids();
-        for e in elements {
+        let mut zone_label_paths = Vec::new();
+        let mut display_parts = elements
+            .into_iter()
+            .flat_map(|e| {
+                let body = (
+                    crate::display_order::level(&self.host.document.editor.project, e),
+                    crate::display_order::default_level(e),
+                    e,
+                    false,
+                );
+                let label = matches!(e.shape, Shape::Zone { .. }).then(|| {
+                    (
+                        crate::display_order::zone_label_level(
+                            &self.host.document.editor.project,
+                            e,
+                        ),
+                        5,
+                        e,
+                        true,
+                    )
+                });
+                std::iter::once(body).chain(label)
+            })
+            .collect::<Vec<_>>();
+        display_parts.sort_by_key(|(level, class, _, _)| {
+            (std::cmp::Reverse(*level), std::cmp::Reverse(*class))
+        });
+        for (level, _, e, label_only) in display_parts {
+            while external_shapes
+                .peek()
+                .is_some_and(|(external_level, _)| *external_level >= level)
+            {
+                let (_, shapes) = external_shapes.next().unwrap();
+                Self::paint_external_display_shapes(&p, shapes);
+            }
+            if label_only {
+                if let Shape::Zone { spec } = &e.shape {
+                    if let Ok(handle) = geometry_batch.source(e.id) {
+                        if let crate::derivation_cache::GeometrySource::Zone(g) =
+                            handle.source.as_ref()
+                        {
+                            let label =
+                                format!("{}\nZ{:03}\n{:.2} m²", e.name, e.id, g.plan_area_m2);
+                            let text_color = Color32::from_rgb(35, 76, 88);
+                            let galley = p.layout_no_wrap(
+                                label.clone(),
+                                egui::FontId::proportional(12.),
+                                text_color,
+                            );
+                            let available_width =
+                                ((g.bounds[1].x - g.bounds[0].x) * self.plan_scale * 0.9) as f32;
+                            let available_height =
+                                ((g.bounds[1].y - g.bounds[0].y) * self.plan_scale * 0.80) as f32;
+                            let shrink = (available_width / galley.size().x.max(1.))
+                                .min(available_height / galley.size().y.max(1.))
+                                .min(1.);
+                            let font_size = (12. * shrink).max(8.);
+                            let galley = p.layout_no_wrap(
+                                label,
+                                egui::FontId::proportional(font_size),
+                                text_color,
+                            );
+                            let center = self.screen(r, spec.label_point());
+                            let text_rect = Rect::from_center_size(center, galley.size());
+                            zone_label_paths.push((
+                                level,
+                                crate::screen_selection::SelectionPath {
+                                    id: e.id,
+                                    points: geometry::rectangle_polygon(
+                                        Point::new(text_rect.min.x.into(), text_rect.min.y.into()),
+                                        Point::new(text_rect.max.x.into(), text_rect.max.y.into()),
+                                    ),
+                                },
+                            ));
+                            p.rect_filled(
+                                text_rect.expand(2.),
+                                2.,
+                                Color32::from_rgba_unmultiplied(250, 252, 250, 240),
+                            );
+                            p.galley(text_rect.min, galley, text_color);
+                        }
+                    }
+                }
+                continue;
+            }
+            if let Shape::GsmObject { .. } = &e.shape {
+                match geometry_batch.source(e.id) {
+                    Ok(handle) => {
+                        if let crate::derivation_cache::GeometrySource::GsmObject(g) =
+                            handle.source.as_ref()
+                        {
+                            let stroke = Stroke::new(
+                                if selected_ids.contains(&e.id) { 2. } else { 1. },
+                                if selected_ids.contains(&e.id) {
+                                    Color32::from_rgb(20, 150, 130)
+                                } else {
+                                    INK
+                                },
+                            );
+                            for [a, b] in &g.plan_lines {
+                                p.line_segment([self.screen(r, *a), self.screen(r, *b)], stroke);
+                            }
+                        }
+                    }
+                    Err(d) => Self::paint_geometry_error(&p, self.language, &d),
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Morph { .. }) {
+                match geometry_batch.source(e.id) {
+                    Ok(handle) => {
+                        if let crate::derivation_cache::GeometrySource::Morph(g) =
+                            handle.source.as_ref()
+                        {
+                            let selected = selected_ids.contains(&e.id);
+                            let stroke = Stroke::new(
+                                if selected { 2. } else { 1. },
+                                if selected {
+                                    Color32::from_rgb(20, 150, 130)
+                                } else {
+                                    INK
+                                },
+                            );
+                            for path in &g.geometry.plan_paths {
+                                p.add(egui::Shape::line(
+                                    path.iter().map(|q| self.screen(r, *q)).collect(),
+                                    stroke,
+                                ));
+                            }
+                        }
+                    }
+                    Err(d) => Self::paint_geometry_error(&p, self.language, &d),
+                }
+                continue;
+            }
+            if let Shape::Drafting { spec } = &e.shape {
+                match geometry_batch.source(e.id) {
+                    Ok(handle) => {
+                        if let crate::derivation_cache::GeometrySource::Drafting(g) =
+                            handle.source.as_ref()
+                        {
+                            self.paint_drafting_snapshot(
+                                &p,
+                                r,
+                                spec,
+                                &g.geometry,
+                                selected_ids.contains(&e.id),
+                                None,
+                            );
+                        }
+                    }
+                    Err(d) => Self::paint_geometry_error(&p, self.language, &d),
+                }
+                continue;
+            }
             if let Shape::ConceptMass { spec } = &e.shape {
                 let selected = selected_ids.contains(&e.id);
                 if let Ok(handle) = geometry_batch.source(e.id) {
@@ -1476,10 +1741,40 @@ impl AtelierApp {
                                 },
                             ),
                         );
+                        if spec.polyhedron.is_some() {
+                            for [a, b] in &g.edges {
+                                if a.distance(*b) > 1e-8 {
+                                    p.line_segment(
+                                        [
+                                            self.screen(r, Point::new(a.x, a.y)),
+                                            self.screen(r, Point::new(b.x, b.y)),
+                                        ],
+                                        Stroke::new(
+                                            if selected { 2. } else { 1. },
+                                            if selected {
+                                                ACCENT
+                                            } else {
+                                                Color32::from_rgb(105, 101, 89)
+                                            },
+                                        ),
+                                    );
+                                }
+                            }
+                        }
                         if selected {
-                            for point in spec.outline.iter().chain(spec.holes.iter().flatten()) {
+                            let nodes: Vec<Point> = g.authored_vertices.as_ref().map_or_else(
+                                || {
+                                    spec.outline
+                                        .iter()
+                                        .chain(spec.holes.iter().flatten())
+                                        .copied()
+                                        .collect()
+                                },
+                                |points| points.iter().map(|p| Point::new(p.x, p.y)).collect(),
+                            );
+                            for point in nodes {
                                 p.rect_filled(
-                                    Rect::from_center_size(self.screen(r, *point), Vec2::splat(5.)),
+                                    Rect::from_center_size(self.screen(r, point), Vec2::splat(5.)),
                                     0.,
                                     Color32::BLACK,
                                 );
@@ -1489,7 +1784,7 @@ impl AtelierApp {
                 }
                 continue;
             }
-            if let Shape::Zone { spec } = &e.shape {
+            if let Shape::Zone { .. } = &e.shape {
                 let selected = selected_ids.contains(&e.id);
                 if let Ok(handle) = geometry_batch.source(e.id) {
                     if let crate::derivation_cache::GeometrySource::Zone(g) = handle.source.as_ref()
@@ -1512,40 +1807,137 @@ impl AtelierApp {
                                 Stroke::new(if selected { 2. } else { 1. }, color),
                             ));
                         }
-                        let label = format!("{}\nZ{:03}\n{:.2} m²", e.name, e.id, g.plan_area_m2);
-                        let text_color = Color32::from_rgb(35, 76, 88);
-                        let galley = p.layout_no_wrap(
-                            label.clone(),
-                            egui::FontId::proportional(12.),
-                            text_color,
-                        );
-                        let available_width =
-                            ((g.bounds[1].x - g.bounds[0].x) * self.plan_scale * 0.9) as f32;
-                        let available_height =
-                            ((g.bounds[1].y - g.bounds[0].y) * self.plan_scale * 0.80) as f32;
-                        let shrink = (available_width / galley.size().x.max(1.))
-                            .min(available_height / galley.size().y.max(1.))
-                            .min(1.);
-                        let font_size = (12. * shrink).max(8.);
-                        let galley = p.layout_no_wrap(
-                            label,
-                            egui::FontId::proportional(font_size),
-                            text_color,
-                        );
-                        let center = self.screen(r, spec.label_point());
-                        let text_rect = Rect::from_center_size(center, galley.size());
-                        p.rect_filled(
-                            text_rect.expand(2.),
-                            2.,
-                            Color32::from_rgba_unmultiplied(250, 252, 250, 240),
-                        );
-                        p.galley(text_rect.min, galley, text_color);
                     }
                 }
                 continue;
             }
             let selected = selected_ids.contains(&e.id);
-            if matches!(e.shape, Shape::Wall { .. } | Shape::Opening { .. }) {
+            if matches!(e.shape, Shape::Wall { .. }) {
+                let Some(style) = self.plan_style(e) else {
+                    continue;
+                };
+                let fill = if selected {
+                    WALL_SELECTION_FILL
+                } else {
+                    self.trace_active_fill(
+                        style
+                            .fill
+                            .map_or(Self::plan_color(style.line), Self::plan_color),
+                    )
+                };
+                let stroke = if selected {
+                    Stroke::new(1.5, WALL_SELECTION_OUTLINE)
+                } else {
+                    Stroke::new(
+                        self.plan_pen_px(style.line_width_mm),
+                        Self::plan_color(style.line),
+                    )
+                };
+                match geometry_batch.wall(e.id) {
+                    Ok(g) => {
+                        Self::paint_wall_snapshot(
+                            &p,
+                            &g.geometry,
+                            |point| self.screen(r, point),
+                            fill,
+                            if e.wall_contour.is_some() || selected {
+                                stroke
+                            } else {
+                                Stroke::NONE
+                            },
+                        );
+                        if !selected && e.wall_contour.is_none() {
+                            for path in geometry::wall_outline_paths_from_segments(
+                                wall_outlines.get(&e.id).cloned().unwrap_or_default(),
+                            ) {
+                                p.add(egui::Shape::line(
+                                    path.into_iter()
+                                        .map(|point| self.screen(r, point))
+                                        .collect(),
+                                    stroke,
+                                ));
+                            }
+                        }
+                    }
+                    Err(d) => Self::paint_geometry_error(&p, self.language, &d),
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Opening { .. }) {
+                let opening = e;
+                let Some(outline) =
+                    geometry::opening_footprint(&self.host.document.editor.project, opening)
+                else {
+                    continue;
+                };
+                let selected = selected_ids.contains(&opening.id);
+                let style = self.plan_style(opening);
+                let color = if selected {
+                    ACCENT
+                } else {
+                    style.map_or(INK, |style| Self::plan_color(style.line))
+                };
+                let stroke = Stroke::new(
+                    if selected {
+                        2.2
+                    } else {
+                        self.plan_pen_px(style.map_or(0.18, |style| style.line_width_mm))
+                    },
+                    color,
+                );
+                let points: Vec<Pos2> =
+                    outline.iter().map(|point| self.screen(r, *point)).collect();
+                let g = match geometry_batch.opening(opening.id) {
+                    Ok(g) => g,
+                    Err(d) => {
+                        Self::paint_geometry_error(&p, self.language, &d);
+                        continue;
+                    }
+                };
+                for triangle in &g.geometry.plan_triangles {
+                    p.add(egui::Shape::convex_polygon(
+                        triangle
+                            .iter()
+                            .copied()
+                            .map(|point| self.screen(r, point))
+                            .collect(),
+                        hole_fill,
+                        Stroke::new(0.5, hole_fill),
+                    ));
+                }
+                p.line_segment([points[0], points[3]], stroke);
+                p.line_segment([points[1], points[2]], stroke);
+                let Shape::Opening { kind, .. } = opening.shape else {
+                    continue;
+                };
+                let _ = kind;
+                for path in &g.geometry.symbol {
+                    let points = path.points.iter().map(|q| self.screen(r, *q)).collect();
+                    let pen = Stroke::new(
+                        if path.arc {
+                            stroke.width * 0.7
+                        } else {
+                            stroke.width
+                        },
+                        color,
+                    );
+                    p.add(if path.closed {
+                        egui::Shape::closed_line(points, pen)
+                    } else {
+                        egui::Shape::line(points, pen)
+                    });
+                }
+                if selected {
+                    for path in &g.geometry.plan_paths {
+                        p.add(egui::Shape::closed_line(
+                            path.iter()
+                                .copied()
+                                .map(|point| self.screen(r, point))
+                                .collect(),
+                            Stroke::new(2.2, ACCENT),
+                        ));
+                    }
+                }
                 continue;
             }
             let Some(style) = self.plan_style(e) else {
@@ -1691,6 +2083,27 @@ impl AtelierApp {
                 }
                 continue;
             }
+            if let crate::derivation_cache::GeometrySource::Railing(g) = source {
+                let stroke = Stroke::new(
+                    if selected {
+                        2.
+                    } else {
+                        self.plan_pen_px(style.line_width_mm)
+                    },
+                    if selected {
+                        ACCENT
+                    } else {
+                        Self::plan_color(style.line)
+                    },
+                );
+                for path in &g.geometry.plan_paths {
+                    p.add(egui::Shape::closed_line(
+                        path.iter().map(|v| self.screen(r, *v)).collect(),
+                        stroke,
+                    ));
+                }
+                continue;
+            }
             if matches!(e.shape, Shape::Stair { .. }) {
                 match source {
                     crate::derivation_cache::GeometrySource::Stair(g) => {
@@ -1744,192 +2157,35 @@ impl AtelierApp {
                 );
             }
         }
-        let wall_queries = &geometry_batch;
-        let all_walls: Vec<_> = self
-            .host
-            .document
-            .editor
-            .project
-            .elements
-            .iter()
-            .filter(|e| {
-                e.story == self.host.document.editor.story
-                    && e.worksheet
-                        == self
-                            .host
-                            .document
-                            .editor
-                            .project
-                            .plan_options
-                            .active_worksheet
-                    && matches!(e.shape, Shape::Wall { .. })
-            })
-            .collect();
-        let walls: Vec<_> = all_walls
-            .iter()
-            .copied()
-            .filter(|wall| wall.wall_contour.is_none())
-            .collect();
-        for wall in all_walls
-            .iter()
-            .copied()
-            .filter(|wall| wall.wall_contour.is_some())
-        {
-            let Some(style) = self.plan_style(wall) else {
-                continue;
-            };
-            let selected = selected_ids.contains(&wall.id);
-            let fill = if selected {
-                WALL_SELECTION_FILL
-            } else {
-                self.trace_active_fill(
-                    style
-                        .fill
-                        .map_or(Self::plan_color(style.line), Self::plan_color),
-                )
-            };
-            let stroke = if selected {
-                Stroke::new(1.5, WALL_SELECTION_OUTLINE)
-            } else {
-                Stroke::new(
-                    self.plan_pen_px(style.line_width_mm),
-                    Self::plan_color(style.line),
-                )
-            };
-            match wall_queries.wall(wall.id) {
-                Ok(g) => {
-                    Self::paint_wall_snapshot(
-                        &p,
-                        &g.geometry,
-                        |point| self.screen(r, point),
-                        fill,
-                        stroke,
-                    );
-                }
-                Err(d) => Self::paint_geometry_error(&p, self.language, &d),
-            }
-            if selected {
-                for point in geometry::wall_edit_nodes(wall).into_iter().skip(2) {
-                    p.rect_filled(
-                        Rect::from_center_size(
-                            self.screen(r, point),
-                            Vec2::splat(WALL_REFERENCE_HANDLE_SIZE),
-                        ),
-                        0.,
-                        Color32::BLACK,
-                    );
-                }
-            }
+        for (_, shapes) in external_shapes {
+            Self::paint_external_display_shapes(&p, shapes);
         }
-        // Joins are physical wall geometry, not a property of the fill or pen
-        // group. Compute them across every wall on the story — including
-        // hidden-layer walls, which still trim visible walls per the AC29
-        // layer intersection rules — so a new wall can join an existing wall
-        // with another material, renovation status or visibility.
-        let footprints_by_id = wall_queries
-            .context(self.host.document.editor.story)
-            .map(|c| c.joined_footprints.clone())
-            .unwrap_or_default();
-        let story_footprints: Vec<_> = walls
-            .iter()
-            .map(|wall| footprints_by_id.get(&wall.id).cloned().unwrap_or_default())
-            .collect();
-        for material in Material::ALL {
-            for renovation in [
-                RenovationStatus::Existing,
-                RenovationStatus::Demolition,
-                RenovationStatus::New,
-            ] {
-                let same_material: Vec<_> = walls
+        // Script candidates are display-only; all hit testing still uses the committed project.
+        if let Some(candidate) = self.script_preview_id.as_ref().and_then(|id| {
+            self.host
+                .operations
+                .borrow()
+                .script_preview(&self.host.document.editor, id)
+        }) {
+            if let Some(record) = candidate.project().script_records.last() {
+                for element in candidate
+                    .project()
+                    .elements
                     .iter()
-                    .copied()
-                    .filter(|wall| wall.material == material && wall.renovation == renovation)
-                    .collect();
-                if same_material.is_empty() {
-                    continue;
-                }
-                let Some(style) = self.plan_style(same_material[0]) else {
-                    continue;
-                };
-                for wall in &same_material {
-                    if !selected_ids.contains(&wall.id) {
-                        let wall_fill = self.trace_active_fill(
-                            style
-                                .fill
-                                .map_or(Self::plan_color(style.line), Self::plan_color),
-                        );
-                        match wall_queries.wall(wall.id) {
-                            Ok(g) => {
-                                Self::paint_wall_snapshot(
-                                    &p,
-                                    &g.geometry,
-                                    |point| self.screen(r, point),
-                                    wall_fill,
-                                    Stroke::new(0.5, wall_fill),
-                                );
-                            }
-                            Err(d) => Self::paint_geometry_error(&p, self.language, &d),
+                    .filter(|e| record.outputs.values().any(|id| *id == e.id))
+                {
+                    if element.story == self.host.document.editor.story
+                        && let Shape::ConceptMass { spec } = &element.shape
+                    {
+                        for ring in std::iter::once(&spec.outline).chain(&spec.holes) {
+                            let points = ring.iter().copied().map(|q| self.screen(r, q)).collect();
+                            p.add(egui::Shape::closed_line(
+                                points,
+                                Stroke::new(2., Color32::from_rgb(38, 110, 190)),
+                            ));
                         }
                     }
                 }
-            }
-        }
-        // Resolve the whole story's exposed perimeter before applying pen
-        // styles. Fill and renovation groups are presentation batches; they
-        // must not split physical joins and stroke an internal wall end.
-        let mut outline_segments: std::collections::BTreeMap<([u8; 3], u32), Vec<(Point, Point)>> =
-            std::collections::BTreeMap::new();
-        for (wall_index, start, end) in
-            geometry::wall_polygon_outline_segments_by_wall(&story_footprints)
-        {
-            let Some(style) = self.plan_style(walls[wall_index]) else {
-                continue;
-            };
-            let width_key = (style.line_width_mm * 1000.0).round() as u32;
-            outline_segments
-                .entry((style.line, width_key))
-                .or_default()
-                .push((start, end));
-        }
-        for ((line, width_key), segments) in outline_segments {
-            let wall_stroke = Stroke::new(
-                self.plan_pen_px(width_key as f64 / 1000.0),
-                Self::plan_color(line),
-            );
-            for mut path in geometry::wall_outline_paths_from_segments(segments) {
-                let closed = path.len() > 2 && path[0].distance(*path.last().unwrap()) <= 1e-3;
-                if closed {
-                    path.pop();
-                }
-                let points: Vec<_> = path
-                    .into_iter()
-                    .map(|point| self.screen(r, point))
-                    .collect();
-                if closed {
-                    p.add(egui::Shape::closed_line(points, wall_stroke));
-                } else {
-                    p.add(egui::Shape::line(points, wall_stroke));
-                }
-            }
-        }
-        // Selected walls retain an individual highlight and editable handles.
-        let selected_walls: Vec<_> = walls
-            .iter()
-            .copied()
-            .filter(|wall| selected_ids.contains(&wall.id))
-            .collect();
-        for wall in &selected_walls {
-            match wall_queries.wall(wall.id) {
-                Ok(g) => {
-                    Self::paint_wall_snapshot(
-                        &p,
-                        &g.geometry,
-                        |point| self.screen(r, point),
-                        WALL_SELECTION_FILL,
-                        Stroke::new(1.5, WALL_SELECTION_OUTLINE),
-                    );
-                }
-                Err(d) => Self::paint_geometry_error(&p, self.language, &d),
             }
         }
         // Paint every baseline after the fills so adjacently selected walls
@@ -1947,110 +2203,9 @@ impl AtelierApp {
                     .collect(),
             );
         }
-        // Hosted openings erase the wall band and draw their plan symbol.
-        let background = self.host.document.editor.project.grid_settings.background;
-        let hole_fill = Color32::from_rgba_unmultiplied(
-            background[0],
-            background[1],
-            background[2],
-            background[3],
-        );
-        let openings: Vec<_> = self
-            .host
-            .document
-            .editor
-            .project
-            .elements
-            .iter()
-            .filter(|element| {
-                element.story == self.host.document.editor.story
-                    && matches!(element.shape, Shape::Opening { .. })
-                    && self
-                        .host
-                        .document
-                        .editor
-                        .project
-                        .plan_options
-                        .element_visible(element, &self.host.document.editor.project.layers)
-            })
-            .collect();
-        for opening in openings {
-            let Some(outline) =
-                geometry::opening_footprint(&self.host.document.editor.project, opening)
-            else {
-                continue;
-            };
-            let selected = selected_ids.contains(&opening.id);
-            let style = self.plan_style(opening);
-            let color = if selected {
-                ACCENT
-            } else {
-                style.map_or(INK, |style| Self::plan_color(style.line))
-            };
-            let stroke = Stroke::new(
-                if selected {
-                    2.2
-                } else {
-                    self.plan_pen_px(style.map_or(0.18, |style| style.line_width_mm))
-                },
-                color,
-            );
-            let points: Vec<Pos2> = outline.iter().map(|point| self.screen(r, *point)).collect();
-            let g = match wall_queries.opening(opening.id) {
-                Ok(g) => g,
-                Err(d) => {
-                    Self::paint_geometry_error(&p, self.language, &d);
-                    continue;
-                }
-            };
-            for triangle in &g.geometry.plan_triangles {
-                p.add(egui::Shape::convex_polygon(
-                    triangle
-                        .iter()
-                        .copied()
-                        .map(|point| self.screen(r, point))
-                        .collect(),
-                    hole_fill,
-                    Stroke::new(0.5, hole_fill),
-                ));
-            }
-            p.line_segment([points[0], points[3]], stroke);
-            p.line_segment([points[1], points[2]], stroke);
-            let Shape::Opening { kind, .. } = opening.shape else {
-                continue;
-            };
-            let _ = kind;
-            for path in &g.geometry.symbol {
-                let points = path.points.iter().map(|q| self.screen(r, *q)).collect();
-                let pen = Stroke::new(
-                    if path.arc {
-                        stroke.width * 0.7
-                    } else {
-                        stroke.width
-                    },
-                    color,
-                );
-                p.add(if path.closed {
-                    egui::Shape::closed_line(points, pen)
-                } else {
-                    egui::Shape::line(points, pen)
-                });
-            }
-            if selected {
-                for path in &g.geometry.plan_paths {
-                    p.add(egui::Shape::closed_line(
-                        path.iter()
-                            .copied()
-                            .map(|point| self.screen(r, point))
-                            .collect(),
-                        Stroke::new(2.2, ACCENT),
-                    ));
-                }
-            }
-        }
         let selection_owner = Id::new("plan_canvas_selection");
         let selection_scope = self.canvas_selection_scope(&ids);
-        let selection_paths = geometry_batch
+        let mut selection_parts = geometry_batch
             .selection_plan_paths(&ids)
             .unwrap_or_default()
             .into_iter()
@@ -2059,9 +2214,37 @@ impl AtelierApp {
                     let s = self.screen(r, *q);
                     *q = Point::new(s.x.into(), s.y.into());
                 }
-                path
+                let element = self
+                    .host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .find(|e| e.id == path.id)
+                    .unwrap();
+                (
+                    crate::display_order::level(&self.host.document.editor.project, element),
+                    crate::display_order::default_level(element),
+                    path,
+                )
             })
             .collect::<Vec<_>>();
+        selection_parts.extend(
+            zone_label_paths
+                .into_iter()
+                .map(|(level, path)| (level, 5, path)),
+        );
+        selection_parts.sort_by_key(|(level, class, _)| {
+            (std::cmp::Reverse(*level), std::cmp::Reverse(*class))
+        });
+        let selection_paths = selection_parts
+            .into_iter()
+            .map(|(_, _, path)| path)
+            .collect::<Vec<_>>();
+        if !cutaway_busy {
+            self.canvas_context_menu(ui, &response, &selection_paths, false);
+        }
         let selection_hits = pointer
             .map(|pos| {
                 crate::screen_selection::pick_paths(
@@ -2212,11 +2395,35 @@ impl AtelierApp {
         }
         self.paint_parametric_canvas(ui, r);
         self.paint_input_origins(ui, r);
+        self.paint_drafting_creation(ui, r);
+        self.paint_cad_canvas_overlay(ui, r);
+        self.paint_image_resize_preview(ui, r);
+        self.paint_cutaway(ui, r, false);
+        if cutaway_busy {
+            return;
+        }
+        if measuring {
+            self.paint_measurement(ui, r, false);
+            if navigating {
+                self.navigation_overlay(ui, r, viewport_navigation::Pane::Plan);
+            }
+            return;
+        }
         if parameter_canvas_active {
+            if navigating {
+                self.navigation_overlay(ui, r, viewport_navigation::Pane::Plan);
+            }
             return;
         }
         if navigating {
             self.navigation_overlay(ui, r, viewport_navigation::Pane::Plan);
+            return;
+        }
+        if self.reshape_session.is_some() {
+            self.reshape_navigation_input(ui, pan);
+            if !pan {
+                self.reshape_canvas(ui, r, &response);
+            }
             return;
         }
         if self.worksheet_canvas(ui, r, &response) {
@@ -2231,6 +2438,7 @@ impl AtelierApp {
         if self.reshape_canvas(ui, r, &response) {
             return;
         }
+        self.gsm_paint_preview(&p, r);
         let pointer_drag_active = self.pointer_drag.is_some();
         self.pointer_drag_canvas(ui, r, &response, false);
         if pointer_drag_active {
@@ -2276,31 +2484,6 @@ impl AtelierApp {
                 p.circle_filled(self.screen(r, *v), 3.5, Color32::WHITE);
                 p.circle_stroke(self.screen(r, *v), 3.5, Stroke::new(1., ACCENT));
             }
-        }
-        if self
-            .host
-            .document
-            .editor
-            .project
-            .grid_settings
-            .origin_display
-        {
-            let origin = self.screen(r, Point::default());
-            p.line_segment(
-                [origin - vec2(8., 0.), origin + vec2(8., 0.)],
-                Stroke::new(1., ACCENT),
-            );
-            p.line_segment(
-                [origin - vec2(0., 8.), origin + vec2(0., 8.)],
-                Stroke::new(1., ACCENT),
-            );
-            p.text(
-                origin + vec2(10., 10.),
-                Align2::LEFT_TOP,
-                "0, 0",
-                FontId::monospace(9.),
-                ACCENT,
-            );
         }
         if let Some(tool) = &self.rotated_grid_tool
             && let Some(start) = tool.start
@@ -3023,6 +3206,12 @@ impl AtelierApp {
                             self.drag = None;
                             self.start_polyline_pet(id, node, edge, pos, raw, false);
                             ui.ctx().request_repaint();
+                        } else if let Some(id) =
+                            self.selected_object_plan_hit(raw, 9. / self.plan_scale)
+                        {
+                            self.drag = None;
+                            self.start_object_pet(id, raw, pos, None, false);
+                            ui.ctx().request_repaint();
                         } else {
                             self.commit_canvas_candidate(ui, selection_owner, &selection_scope);
                         }
@@ -3390,7 +3579,8 @@ impl AtelierApp {
                             .elements
                             .iter()
                             .any(|element| {
-                                element.id == *id && matches!(element.shape, Shape::Polyline { .. })
+                                element.id == *id
+                                    && crate::drafting::path_parts(&element.shape).is_some()
                             })
                     })
                 }) {
@@ -3415,7 +3605,8 @@ impl AtelierApp {
                         | Tool::Stair
                         | Tool::Polyline
                         | Tool::Door
-                        | Tool::Window => {
+                        | Tool::Window
+                        | Tool::Object => {
                             let (_, snap_kind) =
                                 self.target(self.world(r, pos), ui.input(|i| i.modifiers.shift));
                             if matches!(

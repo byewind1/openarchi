@@ -1,7 +1,11 @@
 //! External sources and their independent placements use the shared document history.
 use super::drawings_ui::Pick;
 use super::*;
-use crate::drawings::{self, DrawingPlacement, Worksheet};
+use crate::drawings::{self, DrawingPlacement};
+
+#[cfg(test)]
+#[path = "image_resize_settings_ui_tests.rs"]
+mod image_resize_settings_ui_tests;
 
 pub(super) const EXTERNAL_COMMANDS: &[&str] = &[
     "Place Hotlink…",
@@ -88,10 +92,9 @@ impl AtelierApp {
                         .active_worksheet
                         .is_none()
             }
-            "Place Hotlink…"
-            | "Attach Xref…"
-            | "Place External Drawing…"
-            | "Place External Drawing from BIMcloud…" => self.view == View::Plan,
+            "Place Hotlink…" | "Attach Xref…" | "Place External Drawing from BIMcloud…" => {
+                self.view == View::Plan
+            }
             _ => true,
         }
     }
@@ -151,6 +154,10 @@ impl AtelierApp {
                 }
                 true
             }
+            "DXF-DWG Translation Setup…" => {
+                self.open_environment_configuration();
+                true
+            }
             "Place External Drawing…" => {
                 self.begin_external_drawing();
                 true
@@ -167,14 +174,15 @@ impl AtelierApp {
         }
     }
     pub(super) fn new_worksheet(&mut self) -> Result<(), String> {
-        let mut doc = self.host.document.editor.project.drawings.clone();
-        let id = doc.next_id()?;
-        doc.worksheets.push(Worksheet {
-            id,
-            name: format!("{} {id}", self.language.translate("Worksheet")),
-        });
+        let next = self.host.document.editor.project.drawings.next_id()?;
+        let (doc, id) = crate::worksheet::plan(
+            &self.host.document.editor.project,
+            &crate::worksheet::Edit::Create {
+                name: format!("{} {next}", self.language.translate("Worksheet")),
+            },
+        )?;
         self.set_drawings(doc)?;
-        self.open_worksheet(id);
+        self.open_worksheet(id.ok_or("Worksheet identity missing")?);
         Ok(())
     }
     pub(super) fn drawing_placement_canvas(
@@ -213,7 +221,7 @@ impl AtelierApp {
             self.screen(rect, origin),
             self.screen(
                 rect,
-                placement.world([page.pixels[0] as f64, page.pixels[1] as f64], 0.01),
+                page.world([page.pixels[0] as f64, page.pixels[1] as f64], 0.01),
             ),
         );
         ui.painter_at(rect)
@@ -413,10 +421,17 @@ impl AtelierApp {
                 ui.label(format!("{}: {}",lang.translate("Source"),page.linked_source.as_ref().unwrap_or(&page.path).display()));
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(lang.translate("Show placed drawing")).clicked() {
-                        if let Some(v)=page.placement {
-                            self.host.document.editor.switch_worksheet(v.worksheet);self.host.document.editor.story=v.story;self.view=View::Plan;
+                        if let Some(v)=page.placement.as_ref() {
+                            let request = crate::application_host::worksheet_navigation::NavigateWorksheet {
+                                worksheet: v.worksheet, expected_context_revision: self.host.worksheet_context_revision(),
+                            };
+                            if let Err(error) = self.host.navigate_worksheet(self.host.context(), &request) {
+                                self.drawings_ui.error=error; return;
+                            }
+                            self.host.document.editor.story=v.story;self.view=View::Plan;
                             self.plan_center=v.origin;
-                            self.plan_scale=(500./(page.pixels[0].max(page.pixels[1]) as f64*self.worksheet_pixel_scale(id))).clamp(3.,self.plan_view_scale_max(250.));
+                            let size=page.size_m(self.worksheet_pixel_scale(id));
+                            self.plan_scale=(500./size[0].max(size[1])).clamp(1e-6,self.plan_view_scale_max(250.));
                         } else {self.open_worksheet(id);}
                         self.select_drawing(id);
                     }
@@ -459,8 +474,36 @@ impl AtelierApp {
         });
         self.drawings_ui.manager &= open;
     }
+    pub(super) fn image_selection_tools(&mut self, ui: &mut Ui, canvas: Rect) -> bool {
+        if self.drawings_ui.mode.is_some() || self.selected_drawing_source().is_none() {
+            return false;
+        }
+        let mut clicked = false;
+        let area = egui::Area::new(Id::new("image_selection_tools"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(canvas.left_top() + vec2(8., 8.))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let response = ui.button(self.language.translate("Resize…"));
+                    #[cfg(test)]
+                    self.drawings_ui
+                        .rects
+                        .insert("Image Resize…".into(), response.rect);
+                    if response.clicked() {
+                        self.begin_image_resize();
+                        clicked = true;
+                    }
+                });
+            });
+        clicked
+            || (ui.input(|i| i.pointer.any_down() || i.pointer.any_released())
+                && ui
+                    .ctx()
+                    .pointer_latest_pos()
+                    .is_some_and(|pos| area.response.rect.contains(pos)))
+    }
     pub(super) fn drawing_placement_settings(&mut self, ui: &mut Ui, id: u64) {
-        let Some(placement) = self
+        let Some(page) = self
             .host
             .document
             .editor
@@ -469,30 +512,29 @@ impl AtelierApp {
             .pages
             .iter()
             .find(|p| p.id == id)
-            .and_then(|p| p.placement.clone())
+            .cloned()
         else {
             return;
         };
+        let Some(placement) = page.placement.clone() else {
+            ui.label(self.language.translate("Place the image before resizing"));
+            return;
+        };
+        let revision = self.host.document.editor.revision;
         if self
             .drawings_ui
             .placement_draft
             .as_ref()
             .is_none_or(|(old, _)| *old != id)
+            || self.drawings_ui.placement_base_revision != Some(revision)
         {
+            let size = page.size_m(self.worksheet_pixel_scale(id));
             self.drawings_ui.placement_draft = Some((id, placement));
-            self.drawings_ui.size_mm = self
-                .host
-                .document
-                .editor
-                .project
-                .drawings
-                .pages
-                .iter()
-                .find(|p| p.id == id)
-                .unwrap()
-                .pixels[0] as f64
-                * self.worksheet_pixel_scale(id) as f64
-                * 1000.;
+            self.drawings_ui.placement_base_revision = Some(revision);
+            self.drawings_ui.size_mm = size[0] * 1000.;
+            self.drawings_ui.size_height_mm = size[1] * 1000.;
+            self.drawings_ui.free_size = false;
+            self.drawings_ui.resize_anchor = [1, 1];
         }
         let lang = self.language;
         let (_, draft) = self.drawings_ui.placement_draft.as_mut().unwrap();
@@ -508,36 +550,103 @@ impl AtelierApp {
         });
         ui.checkbox(&mut draft.visible, lang.translate("Visible"));
         ui.add(egui::Slider::new(&mut draft.opacity, 0..=255).text(lang.translate("Opacity")));
+        let mut keep_proportions = !self.drawings_ui.free_size;
+        let response = ui.checkbox(&mut keep_proportions, lang.translate("Keep proportions"));
+        #[cfg(test)]
+        self.drawings_ui
+            .rects
+            .insert("Keep proportions".into(), response.rect);
+        self.drawings_ui.free_size = !keep_proportions;
+        let ratio = self.drawings_ui.size_mm / self.drawings_ui.size_height_mm;
         ui.horizontal(|ui| {
             ui.label(lang.translate("Drawing width (mm)"));
-            ui.add(DragValue::new(&mut self.drawings_ui.size_mm));
-        });
-        if ui
-            .button(lang.translate("Apply drawing placement"))
-            .clicked()
-        {
-            let result = (|| {
-                let mut doc = self.host.document.editor.project.drawings.clone();
-                let page = doc.pages.iter_mut().find(|p| p.id == id).unwrap();
-                page.placement = Some(self.drawings_ui.placement_draft.as_ref().unwrap().1.clone());
-                let w = page.pixels[0] as f64;
-                let current = w * self.worksheet_pixel_scale(id) as f64 * 1000.;
-                if (current - self.drawings_ui.size_mm).abs() > 0.000001 {
-                    doc.regions
-                        .iter_mut()
-                        .find(|r| r.page == id)
-                        .ok_or("Select a drawing region")?
-                        .calibrate(drawings::Calibration {
-                            points: [[0., 0.], [w, 0.]],
-                            distance_mm: self.drawings_ui.size_mm,
-                        })?;
-                }
-                self.set_drawings(doc)
-            })();
-            if let Err(e) = result {
-                self.drawings_ui.error = e;
+            let response = ui.add(DragValue::new(&mut self.drawings_ui.size_mm));
+            #[cfg(test)]
+            self.drawings_ui
+                .rects
+                .insert("Drawing width (mm)".into(), response.rect);
+            if response.changed() && keep_proportions && ratio.is_finite() && ratio > 0. {
+                self.drawings_ui.size_height_mm = self.drawings_ui.size_mm / ratio;
             }
+        });
+        ui.horizontal(|ui| {
+            ui.label(lang.translate("Drawing height (mm)"));
+            let response = ui.add(DragValue::new(&mut self.drawings_ui.size_height_mm));
+            #[cfg(test)]
+            self.drawings_ui
+                .rects
+                .insert("Drawing height (mm)".into(), response.rect);
+            if response.changed() && keep_proportions && ratio.is_finite() && ratio > 0. {
+                self.drawings_ui.size_mm = self.drawings_ui.size_height_mm * ratio;
+            }
+        });
+        ui.label(lang.translate("Image anchor"));
+        egui::Grid::new("image_resize_anchor")
+            .spacing(vec2(3., 3.))
+            .show(ui, |ui| {
+                for y in 0..3 {
+                    for x in 0..3 {
+                        let response = ui.selectable_label(
+                            self.drawings_ui.resize_anchor == [x, y],
+                            if self.drawings_ui.resize_anchor == [x, y] {
+                                "●"
+                            } else {
+                                "○"
+                            },
+                        );
+                        #[cfg(test)]
+                        self.drawings_ui
+                            .rects
+                            .insert(format!("image_anchor_{x}_{y}"), response.rect);
+                        if response.clicked() {
+                            self.drawings_ui.resize_anchor = [x, y];
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.horizontal(|ui| {
+            if self.drawings_ui.button(ui, lang, "Apply drawing placement") {
+                if let Err(error) = self.apply_image_placement_settings(id) {
+                    self.drawings_ui.error = error;
+                }
+            }
+            if self.drawings_ui.button(ui, lang, "Cancel") {
+                self.drawings_ui.placement_draft = None;
+                self.drawings_ui.placement_base_revision = None;
+                self.drawings_ui.error.clear();
+            }
+        });
+    }
+    pub(super) fn apply_image_placement_settings(&mut self, id: u64) -> Result<(), String> {
+        if self.drawings_ui.placement_base_revision != Some(self.host.document.editor.revision) {
+            return Err("Image settings changed; reopen the image settings".into());
         }
+        let (_, placement) = self
+            .drawings_ui
+            .placement_draft
+            .as_ref()
+            .filter(|(page, _)| *page == id)
+            .ok_or("Select a source page")?;
+        let mut doc = self.host.document.editor.project.drawings.clone();
+        doc.pages
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or("Select a source page")?
+            .placement = Some(placement.clone());
+        doc.resize_image(
+            id,
+            [
+                self.drawings_ui.size_mm / 1000.,
+                self.drawings_ui.size_height_mm / 1000.,
+            ],
+            self.drawings_ui.resize_anchor.map(|v| v as f64 / 2.),
+        )?;
+        self.set_drawings(doc)?;
+        self.drawings_ui.placement_draft = None;
+        self.drawings_ui.placement_base_revision = None;
+        self.drawings_ui.error.clear();
+        Ok(())
     }
 }
 

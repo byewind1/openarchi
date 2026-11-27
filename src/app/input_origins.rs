@@ -165,6 +165,31 @@ impl AtelierApp {
                 color,
             );
         };
+        if self
+            .host
+            .document
+            .editor
+            .project
+            .grid_settings
+            .origin_display
+        {
+            let origin = self.screen(rect, Point::default());
+            painter.line_segment(
+                [origin - vec2(8., 0.), origin + vec2(8., 0.)],
+                Stroke::new(1., ACCENT),
+            );
+            painter.line_segment(
+                [origin - vec2(0., 8.), origin + vec2(0., 8.)],
+                Stroke::new(1., ACCENT),
+            );
+            painter.text(
+                origin + vec2(10., 10.),
+                Align2::LEFT_TOP,
+                "0, 0",
+                FontId::monospace(9.),
+                ACCENT,
+            );
+        }
         let user = self.host.document.editor.project.plan_options.user_origin;
         if user == Some(Point::default()) {
             mark(

@@ -45,6 +45,29 @@ impl AtelierApp {
         {
             let mut segments: Vec<(Point, Point)> = Vec::new();
             match &element.shape {
+                Shape::Railing { .. } | Shape::Morph { .. } => {
+                    for ring in
+                        geometry::element_plan_paths(&self.host.document.editor.project, element)
+                    {
+                        for i in 0..ring.len() {
+                            segments.push((ring[i], ring[(i + 1) % ring.len()]));
+                        }
+                    }
+                }
+                Shape::GsmObject { spec } => {
+                    if let Ok(g) = spec.snapshot(element.id, 0.) {
+                        segments.extend(g.plan_lines.into_iter().map(|[a, b]| (a, b)));
+                    }
+                }
+                Shape::Drafting { spec } => {
+                    if let Some((points, arcs)) = spec.path() {
+                        for (i, w) in points.windows(2).enumerate() {
+                            if arcs.get(i).copied().flatten().is_none() {
+                                segments.push((w[0], w[1]));
+                            }
+                        }
+                    }
+                }
                 Shape::Wall { start, end, .. } => segments.push((*start, *end)),
                 Shape::Polyline { points, arcs } => {
                     for (index, pair) in points.windows(2).enumerate() {

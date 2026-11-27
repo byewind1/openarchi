@@ -1978,6 +1978,8 @@ mod plugin_product_path {
                 Material::Timber,
                 Shape::ConceptMass {
                     spec: crate::concept_mass::ConceptMassSpec {
+                        deformation: vec![],
+                        polyhedron: None,
                         arcs: vec![],
                         hole_arcs: vec![],
                         outline: vec![

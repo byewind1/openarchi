@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Official SDK transport; native business schemas are discovered from Rust."""
+import sys
+# This distribution may be inside a signed native bundle.
+sys.dont_write_bytecode = True
 import argparse
 import asyncio
 import copy
@@ -25,7 +28,7 @@ def create_server(socket_path, catalog_mode="progressive", fault_once=None, faul
         tools = copy.deepcopy(TRANSPORT.TOOLS)
         # Raw native Element JSON was an M1 compatibility probe. Keep it out of
         # the formal SDK catalog; registered wire types are authoritative.
-        tools = [t for t in tools if t['name'] != 'prepare_change']
+        tools = [t for t in tools if t['name'] not in {'prepare_change', 'prepare_native_change'}]
         description = next(t for t in tools if t['name'] == 'describe_command')
         description['inputSchema']=copy.deepcopy(description['inputSchema'])
         description['description'] = 'Describe an exact registered native type from search_commands, with input/output schemas, units, prerequisites, errors and supported variants. Required command is one registered name.'
@@ -34,6 +37,21 @@ def create_server(socket_path, catalog_mode="progressive", fault_once=None, faul
         tools.append({'name':'list_instances','description':'List instances on this explicitly bound local endpoint, including build and document identity. Does not start an application.','inputSchema':{'type':'object','additionalProperties':False},'annotations':{'readOnlyHint':True,'openWorldHint':False}})
         tools.append({'name':'search_commands','description':'Search registered native types. Stable order; retrieve exact schema with describe_command.','inputSchema':TRANSPORT.object_schema({'target':TRANSPORT.TARGET,'query':{'type':'string'},'limit':{'type':'integer','minimum':1,'maximum':100},'cursor':{'type':['string','null']}},['target','limit']),'annotations':{'readOnlyHint':True,'openWorldHint':False}})
         response = await anyio.to_thread.run_sync(TRANSPORT.call_host,socket_path,'get_native_schema',{})
+        gsm_schema=response.get('result',{})
+        tools=await anyio.to_thread.run_sync(TRANSPORT.publication_tools,tools,gsm_schema,socket_path)
+        if gsm_schema.get('object_tool_version') != 1:
+            tools=[t for t in tools if t['name']!='get_object_tool']
+        if gsm_schema.get('workbench_invoke_schema'):
+            next(t for t in tools if t['name']=='invoke_workbench_command')['inputSchema']=gsm_schema['workbench_invoke_schema']
+        if gsm_schema.get('gsm_library_version') != 1:
+            tools=[t for t in tools if t['name'] not in {'detect_gsm_libraries','inspect_gsm_library','query_gsm_library'}]
+        else:
+            for name,key in [('inspect_gsm_library','gsm_inspect_schema'),('query_gsm_library','gsm_query_schema')]:
+                next(t for t in tools if t['name']==name)['inputSchema']=gsm_schema[key]
+        if gsm_schema.get('gsm_evaluation_version') != 1:
+            tools=[t for t in tools if t['name']!='evaluate_gsm_object']
+        else:
+            next(t for t in tools if t['name']=='evaluate_gsm_object')['inputSchema']=gsm_schema['gsm_evaluation_schema']
         if response.get('result',{}).get('mass_space_read_version') != 1:
             tools = [t for t in tools if t['name'] != 'query_mass_spaces']
         if response.get('result',{}).get('plugin_job_read_version') != 1:
@@ -55,7 +73,13 @@ def create_server(socket_path, catalog_mode="progressive", fault_once=None, faul
             schema.pop('$schema',None)
             input_schema = TRANSPORT.object_schema({'target':TRANSPORT.TARGET,'expected_revision':{'type':'integer','minimum':0},'expected_context_revision':{'type':['string','null'],'description':'Fresh get_context.context_revision required for selection/current-story dependent input; checked at prepare and commit.'},'change':schema},['target','expected_revision','change'])
             input_schema['$defs'] = definitions
-            tools.append({'name':'prepare_discovered_change' if catalog_mode=='progressive' else 'prepare_native_change','outputSchema':response['result']['prepare_output_schema'],'description':('Prepare a version-1 registered batch. Each geometry is {command,parameters}; first retrieve that command parameters_schema with describe_command. Do not include type in parameters. All business parameters are validated strictly by the same native service; no executable code. ' if catalog_mode=='progressive' else 'Prepare a version-1 native modeling batch. ')+ ' Pass expected_context_revision from get_context for selected/current-story dependent inputs. Reading context never renews write authorization after a manual model edit; WRITE_AUTHORIZATION_SUSPENDED requires explicit native reauthorization. View-relative coordinates unsupported. Lengths metres, angles degrees. Native wall/slab/column/beam/roof/stair/opening/polyline/zone/concept_mass; named forward hosts, move/update/remove. Validates with the shared model service. Does not modify the model; commit the returned immutable preview. Inspect relevant describe_command first.','inputSchema':input_schema,'annotations':{'readOnlyHint':True,'openWorldHint':False}})
+            tools.append({'name':'prepare_discovered_change' if catalog_mode=='progressive' else 'prepare_native_change','outputSchema':response['result']['prepare_output_schema'],'description':('Prepare a version-1 registered batch. Each geometry is {command,parameters}; first retrieve that command parameters_schema with describe_command. Do not include type in parameters. All business parameters are validated strictly by the same native service; no executable code. ' if catalog_mode=='progressive' else 'Prepare a version-1 native modeling batch. ')+ ' Pass expected_context_revision from get_context for selected/current-story dependent inputs. Reading context never renews write authorization after a manual model edit; WRITE_AUTHORIZATION_SUSPENDED requires explicit native reauthorization. View-relative coordinates unsupported. Lengths metres, angles degrees. Native wall/slab/column/beam/roof/stair/opening/polyline/zone/concept_mass; named forward hosts, move/update/remove and typed patch_spatial partial edits. Query spatial_edit for editable fields and actual envelope; omitted fields are preserved. Validates with the shared model service. Does not modify the model; commit the returned immutable preview. Inspect relevant describe_command first.','inputSchema':input_schema,'annotations':{'readOnlyHint':True,'openWorldHint':False}})
+        if response.get('result',{}).get('script_version') != 1:
+            tools = [t for t in tools if t['name'] not in {'prepare_script','inspect_script'}]
+        else:
+            for tool in tools:
+                if tool['name'] in {'prepare_script','inspect_script'}:
+                    tool['inputSchema'] = response['result']['script_prepare_schema' if tool['name']=='prepare_script' else 'script_inspect_schema']
         catalog.clear()
         catalog.update({t['name']:t for t in tools})
         return types.ListToolsResult(tools=[types.Tool.model_validate(t) for t in tools])

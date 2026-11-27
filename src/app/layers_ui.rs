@@ -685,7 +685,7 @@ impl AtelierApp {
                         state.error.clear();
                     }
                 });
-                ui.menu_button("▾", |ui| {
+                menu_ui::dropdown(ui, language.translate("Layer actions"), |ui| {
                     if ui.button(language.translate("New Layer")).clicked() {
                         let category =
                             state

@@ -32,6 +32,13 @@ pub(super) struct WorkbenchUi {
     pub(super) shortcut_recording: Option<(String, bool)>,
     pub(super) shortcuts_expand: bool,
     pub(super) shortcut_filter: String,
+    pub(super) shortcut_page: bool,
+    pub(super) shortcut_selected: String,
+    pub(super) shortcut_category: usize,
+    pub(super) shortcut_candidate: Option<(crate::workbench::shortcuts::Chord, bool)>,
+    pub(super) shortcut_key_selected: Option<usize>,
+    #[cfg(test)]
+    pub(super) shortcut_filter_rect: Option<Rect>,
     pub(super) configuration_draft: Option<(Configuration, Profile)>,
     configuration_draft_baseline: Option<Configuration>,
     configuration_live_baseline: Option<(Panels, NativeWorkspace)>,
@@ -257,7 +264,10 @@ impl AtelierApp {
                     .unwrap_or_default();
         }
     }
-    fn open_environment_configuration(&mut self) {
+    pub(super) fn open_environment_configuration(&mut self) {
+        self.workbench.shortcut_page = false;
+        self.workbench.shortcut_candidate = None;
+        self.cad_ui.import_preferences_draft = None;
         if matches!(
             self.workbench.configuration_error.as_str(),
             ENVIRONMENT_DIRTY_DRAFT | ENVIRONMENT_LIVE_CHANGED
@@ -454,15 +464,19 @@ impl AtelierApp {
         self.workbench.configuration_open || self.other_menu_gated()
     }
     pub(super) fn other_menu_gated(&self) -> bool {
-        self.other_menu_gated_with_trace(true)
+        self.other_menu_gated_with_trace(true, true)
     }
     /// Trace controls may replace their own pointer mode, but never a modal
     /// draft or another tool's gesture.
     pub(super) fn trace_menu_gated(&self) -> bool {
-        self.workbench.configuration_open || self.other_menu_gated_with_trace(false)
+        self.workbench.configuration_open || self.other_menu_gated_with_trace(false, true)
     }
-    fn other_menu_gated_with_trace(&self, include_trace: bool) -> bool {
-        self.process_ui.preview.is_some()
+    fn other_menu_gated_with_trace(&self, include_trace: bool, include_object: bool) -> bool {
+        self.drawings_ui.worksheet_draft.is_some()
+            || self.element_creation.is_some()
+            || (include_object && self.host.object_tool.open)
+            || self.gsm_manager_open()
+            || self.process_ui.preview.is_some()
             || self.site_dialog.is_some()
             || self.edit_dialog.is_some()
             || self.reshape_session.is_some()
@@ -492,8 +506,16 @@ impl AtelierApp {
         if self.menu_gated() {
             return Err("Workbench is busy".into());
         }
-        if let Some(reason) = command.disabled_reason(&self.host.document.editor) {
+        // Images and CAD placements are selected by the shared canvas editor,
+        // rather than Editor::selection_ids(). Use that same resize eligibility
+        // for personal keys and command search as for the menu/default key.
+        if !(command == WorkbenchCommand::Resize && self.edit_command_enabled("Resize…"))
+            && let Some(reason) = command.disabled_reason(&self.host.document.editor)
+        {
             return Err(reason.into());
+        }
+        if command != WorkbenchCommand::Measure && !command.is_coordinate_input() {
+            self.finish_measurement();
         }
         if let Some(label) = command.edit_label() {
             if !self.edit_command_enabled(label) {
@@ -531,6 +553,10 @@ impl AtelierApp {
             }
             WorkbenchCommand::Plugins => self.plugins_ui.open = true,
             WorkbenchCommand::Select => self.activate_named_tool_legacy("Arrow"),
+            WorkbenchCommand::Measure => self.toggle_measurement(),
+            WorkbenchCommand::Object => self.gsm_activate_object_tool(),
+            WorkbenchCommand::ObjectSettings => self.gsm_open_object_settings(),
+            WorkbenchCommand::LibraryManager => self.gsm_open_library_manager(),
             WorkbenchCommand::Wall => self.activate_named_tool_legacy("Wall"),
             WorkbenchCommand::ConceptMass => self.activate_named_tool_legacy("Concept mass"),
             WorkbenchCommand::Zone => self.activate_named_tool_legacy("Zone"),
@@ -548,6 +574,7 @@ impl AtelierApp {
                 self.ensure_canvas_selection_mode();
                 self.view = View::Plan;
             }
+            WorkbenchCommand::Worksheet => self.drawings_ui.manager = true,
             WorkbenchCommand::Model => {
                 // The worksheet stays in DrawingDocument; only leave its editing scope.
                 if self
@@ -559,7 +586,13 @@ impl AtelierApp {
                     .active_worksheet
                     .is_some()
                 {
-                    self.host.document.editor.switch_worksheet(None);
+                    let request =
+                        crate::application_host::worksheet_navigation::NavigateWorksheet {
+                            worksheet: None,
+                            expected_context_revision: self.host.worksheet_context_revision(),
+                        };
+                    self.host
+                        .navigate_worksheet(self.host.context(), &request)?;
                 }
                 self.ensure_canvas_selection_mode();
                 self.view = View::Model;
@@ -585,24 +618,53 @@ impl AtelierApp {
         params: &crate::automation_ipc::WorkbenchInvoke,
     ) -> serde_json::Value {
         use serde_json::json;
-        let command = match endpoint.validate_workbench(&self.host.document.editor, params) {
+        let command = match endpoint.validate_workbench(
+            &self.host.document.editor,
+            params,
+            Some(&self.host.object_tool),
+        ) {
             Ok(command) => command,
             Err(error) => return error,
         };
-        if self.workbench_pointer_active()
+        if (command == WorkbenchCommand::ObjectSettings
+            && (self.workbench.configuration_open || self.other_menu_gated_with_trace(true, false)))
+            || self.workbench_pointer_active()
             || self.project_conditions_has_draft()
             || self.pending_design_parameters()
             || self.drawings_ui.report_draft.is_some()
         {
             return json!({"error":{"code":"USER_INTERACTION_ACTIVE"}});
         }
-        match self.execute_workbench(command) {
+        let before = self.host.document.editor.revision;
+        let result = if command == WorkbenchCommand::ObjectSettings {
+            serde_json::from_value::<crate::gsm::tool::Action>(params.parameters.clone())
+                .map_err(|e| e.to_string())
+                .and_then(|action| self.gsm_apply_settings_action(action))
+                .map(|()| {
+                    self.host.object_tool.remote_controlled = self.host.object_tool.open;
+                    // Remote settings confirmation accepts defaults; it does not
+                    // arm a native pointer gesture which would block its caller.
+                    if !self.host.object_tool.open {
+                        self.gsm_cancel_insertion();
+                    }
+                })
+        } else {
+            self.execute_workbench(command).map(|()| {
+                if command == WorkbenchCommand::Object {
+                    self.gsm_cancel_insertion();
+                }
+            })
+        };
+        let response = match result {
             Ok(()) => {
-                json!({"result":{"status":"completed","request_id":params.request_id,"target":params.target,"command_id":params.command_id,"revision_before":params.expected_revision,"revision_after":self.host.document.editor.revision,"model_changed":false,"receipt_scope":"process"}})
+                json!({"result":{"status":"completed","request_id":params.request_id,"target":params.target,"command_id":params.command_id,"revision_before":before,"revision_after":self.host.document.editor.revision,"model_changed":before!=self.host.document.editor.revision,"object_tool":self.host.object_tool.readback(self.host.context().session),"receipt_scope":"process"}})
             }
             Err(message) => json!({"error":{"code":"COMMAND_BLOCKED","message":message}}),
-        }
+        };
+        endpoint.finish_owned_object_settings(&self.host.document.editor, params, &response);
+        response
     }
+
     pub(super) fn workbench_pointer_active(&self) -> bool {
         let editor = &self.host.document.editor;
         self.pointer_drag.is_some()
@@ -647,7 +709,7 @@ impl AtelierApp {
         let concept_busy = self.workbench_pointer_active()
             || self.menu_gated()
             || self.pending_design_parameters();
-        if !self.ai_workspace.enabled {
+        if !self.ai_workspace.enabled && !Self::compact_viewport(ui.ctx()) {
             egui::Panel::top("workbench_tasks")
                 .frame(
                     Frame::new()
@@ -1458,6 +1520,10 @@ impl AtelierApp {
         if !self.workbench.configuration_open {
             return;
         }
+        if self.workbench.shortcut_page {
+            self.keyboard_shortcuts_window(ctx);
+            return;
+        }
         let language = self.language;
         let mut open = true;
         let mut operation = "";
@@ -1466,6 +1532,7 @@ impl AtelierApp {
             return;
         };
         egui::Window::new(language.translate("Personal work environment"))
+            .id(Id::new("personal_work_environment"))
             .open(&mut open)
             .default_width(640.)
             .default_height(800.)
@@ -1551,6 +1618,7 @@ impl AtelierApp {
                         operation = "previous";
                     }
                 });
+                self.cad_import_settings_ui(ui);
                 self.personal_shortcuts_ui(ui, &mut profile);
                 ui.horizontal(|ui| {
                     ui.label(language.translate("Configuration file"));

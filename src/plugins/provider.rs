@@ -155,6 +155,23 @@ impl Capture {
 }
 pub(super) const OWNERSHIP_UNKNOWN: &str =
     "Original process ownership unknown; no safe termination receipt";
+// Darwin can report EPERM while a child transitions into a zombie. Only
+// observe the original, unreaped child; never resend a signal or adopt a PID.
+fn observe_original_exit(
+    mut exited: impl FnMut() -> Result<bool, String>,
+    budget: Duration,
+) -> Result<bool, String> {
+    let start = Instant::now();
+    loop {
+        if exited()? {
+            return Ok(true);
+        }
+        if start.elapsed() >= budget {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
 struct OwnedChild(Child, bool, Option<std::process::ExitStatus>);
 impl OwnedChild {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -206,7 +223,8 @@ impl OwnedChild {
                 // Darwin reports EPERM for an owned zombie-only group. Never
                 // generalize this to a live child or a PID read from storage.
                 if error.raw_os_error() != Some(libc::ESRCH)
-                    && !(error.raw_os_error() == Some(libc::EPERM) && self.exited()?)
+                    && !(error.raw_os_error() == Some(libc::EPERM)
+                        && observe_original_exit(|| self.exited(), Duration::from_millis(250))?)
                 {
                     return Err(format!("{OWNERSHIP_UNKNOWN}: {error}"));
                 }
@@ -480,4 +498,28 @@ pub(super) fn execute(
     }
     .validate()?;
     Ok(artifact.terminal)
+}
+
+#[cfg(test)]
+mod exit_visibility_tests {
+    use super::*;
+    #[test]
+    fn permission_error_cleanup_requires_original_exit_evidence_and_keeps_unknowns() {
+        let mut reads = 0;
+        assert!(
+            observe_original_exit(
+                || {
+                    reads += 1;
+                    Ok(reads == 3)
+                },
+                Duration::from_millis(50)
+            )
+            .unwrap()
+        );
+        assert_eq!(reads, 3);
+        assert!(!observe_original_exit(|| Ok(false), Duration::ZERO).unwrap());
+        let error =
+            observe_original_exit(|| Err(OWNERSHIP_UNKNOWN.into()), Duration::from_millis(50));
+        assert_eq!(error.unwrap_err(), OWNERSHIP_UNKNOWN);
+    }
 }

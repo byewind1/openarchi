@@ -32,6 +32,14 @@ pub struct RoofPolygonDraft {
     input: crate::creation_input::PolygonCreationInput,
 }
 impl RoofPolygonDraft {
+    pub(crate) fn contour_start(&self) -> RoofDraft {
+        RoofDraft::ContourStart {
+            start: self.pivot_start,
+            end: self.pivot_end,
+            rise_left: self.rise_left,
+        }
+    }
+
     pub(crate) fn backtrack(&mut self) -> bool {
         self.input.backtrack()
     }

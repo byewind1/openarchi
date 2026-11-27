@@ -158,6 +158,8 @@ impl AtelierApp {
         }
     }
     pub(super) fn source_document_opened(&mut self) {
+        // Plane ids are document-local; no old draft or panel may follow a new project.
+        self.cutaway_ui = Default::default();
         self.restore_environment_creation_presets();
         let owned = self.source_ui.owned_model_connection.take();
         self.source_ui.repository = None;

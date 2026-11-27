@@ -4,6 +4,8 @@ use crate::view_settings::{DesignOptions, PlanOptions, RenovationStatus};
 use crate::wall::WallSettings;
 use serde::{Deserialize, Serialize};
 
+pub use crate::surfaces::{Material, SurfaceId};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     pub x: f64,
@@ -25,29 +27,6 @@ pub struct Story {
     pub id: u32,
     pub name: String,
     pub elevation: f64,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Material {
-    Concrete,
-    Plaster,
-    Timber,
-}
-impl Material {
-    pub const ALL: [Self; 3] = [Self::Concrete, Self::Plaster, Self::Timber];
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Concrete => "Concrete",
-            Self::Plaster => "Warm plaster",
-            Self::Timber => "Oak timber",
-        }
-    }
-    pub fn color(self) -> [f32; 3] {
-        match self {
-            Self::Concrete => [0.57, 0.62, 0.63],
-            Self::Plaster => [0.89, 0.87, 0.80],
-            Self::Timber => [0.66, 0.44, 0.25],
-        }
-    }
 }
 
 /// Rectangular hosted opening kinds implemented by the first BIM slice.
@@ -108,6 +87,19 @@ impl OpeningDefaults {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Shape {
+    Morph {
+        spec: crate::morph::MorphSpec,
+    },
+    Railing {
+        spec: crate::railing::RailingSpec,
+    },
+    GsmObject {
+        spec: Box<crate::gsm::instance::Instance>,
+    },
+    /// Native two-dimensional drafting; never an architectural solid.
+    Drafting {
+        spec: crate::drafting::DraftingSpec,
+    },
     ConceptMass {
         spec: crate::concept_mass::ConceptMassSpec,
     },
@@ -285,6 +277,9 @@ impl Element {
 
     pub fn kind(&self) -> &'static str {
         match self.shape {
+            Shape::Morph { .. } => "Morph",
+            Shape::GsmObject { .. } => "GSM object",
+            Shape::Railing { .. } => "Railing",
             Shape::ConceptMass { .. } => "Concept mass",
             Shape::Zone { .. } => "Zone",
             Shape::Roof { .. } => "Roof",
@@ -293,12 +288,21 @@ impl Element {
             Shape::Wall { .. } => "Wall",
             Shape::Slab { .. } => "Slab",
             Shape::Stair { .. } => "Stair",
+            Shape::Drafting { ref spec } => match &spec.geometry {
+                crate::drafting::DraftingGeometry::Annotation { spec } => spec.kind_name(),
+                crate::drafting::DraftingGeometry::Spline { .. } => "Spline",
+                crate::drafting::DraftingGeometry::GridElement { .. } => "Grid Element",
+                _ => "Drafting primitive",
+            },
             Shape::Polyline { .. } => "Polyline",
             Shape::Opening { kind, .. } => kind.name(),
         }
     }
     pub fn thickness(&self) -> f64 {
         match self.shape {
+            Shape::Morph { .. } => 0.,
+            Shape::Railing { ref spec } => spec.post_width.max(spec.rail_width),
+            Shape::GsmObject { .. } => 0.,
             Shape::ConceptMass { .. } => 0.,
             Shape::Zone { .. } => 0.,
             Shape::Roof { ref spec } => spec.thickness,
@@ -309,11 +313,16 @@ impl Element {
             },
             Shape::Wall { thickness, .. } | Shape::Slab { thickness, .. } => thickness,
             Shape::Stair { ref spec } => spec.slab_thickness,
-            Shape::Polyline { .. } | Shape::Opening { .. } => 0.,
+            Shape::Drafting { .. } | Shape::Polyline { .. } | Shape::Opening { .. } => 0.,
         }
     }
     pub fn area(&self) -> f64 {
         match self.shape {
+            // Total triangle surface area, not projected area or a hull.
+            Shape::Morph { ref spec } => spec.surface_area_m2().unwrap_or(0.),
+            // Length is the nominal railing measure; no area union is claimed.
+            Shape::Railing { .. } => 0.,
+            Shape::GsmObject { .. } => 0.,
             Shape::ConceptMass { ref spec } => spec.area(),
             Shape::Zone { ref spec } => spec.area(),
             Shape::Roof { ref spec } => spec.area(),
@@ -332,6 +341,7 @@ impl Element {
                 ref points,
                 ref arcs,
             } => crate::polyline_geometry::length(points, arcs).unwrap_or(0.),
+            Shape::Drafting { .. } => 0.,
             Shape::Opening { width, height, .. } => width * height,
         }
     }
@@ -342,6 +352,13 @@ impl Element {
             return;
         }
         match &mut self.shape {
+            Shape::Morph { spec } => spec.translate_unchecked(d),
+            Shape::GsmObject { spec } => spec.moved(d),
+            Shape::Railing { spec } => {
+                spec.start = Point::new(spec.start.x + d.x, spec.start.y + d.y);
+                spec.end = Point::new(spec.end.x + d.x, spec.end.y + d.y);
+            }
+            Shape::Drafting { spec } => spec.translate_unchecked(d),
             Shape::ConceptMass { spec } => spec.transform(|p| Point::new(p.x + d.x, p.y + d.y)),
             Shape::Zone { spec } => spec.transform(|p| Point::new(p.x + d.x, p.y + d.y)),
             Shape::Roof { spec } => spec.translate(d),
@@ -381,6 +398,10 @@ impl Element {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gsm_libraries: Vec<crate::gsm::catalog::Registration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub script_records: Vec<crate::scripting::Record>,
     #[serde(
         default,
         skip_serializing_if = "crate::trace_document::TraceDocument::is_empty"
@@ -424,6 +445,9 @@ pub struct Project {
     /// AC29-style dynamic layers, categories and layer combinations.
     #[serde(default = "crate::layers::LayerDocument::template")]
     pub layers: crate::layers::LayerDocument,
+    /// One project-level surface table shared by every surface picker.
+    #[serde(default = "crate::surfaces::SurfaceLibrary::template")]
+    pub surfaces: crate::surfaces::SurfaceLibrary,
     pub schema_version: u32,
     pub name: String,
     pub next_id: u64,
@@ -437,9 +461,11 @@ pub struct Project {
 impl Default for Project {
     fn default() -> Self {
         Self {
+            gsm_libraries: Vec::new(),
             trace: Default::default(),
             job_archive: Default::default(),
             design_process: Default::default(),
+            script_records: Vec::new(),
             evidence: crate::evidence::EvidenceRegister::default(),
             rules: crate::rules::RuleBook::default(),
             site: crate::site::SiteContext::default(),
@@ -452,6 +478,7 @@ impl Default for Project {
             plan_options: PlanOptions::default(),
             design_options: DesignOptions::default(),
             layers: crate::layers::LayerDocument::template(),
+            surfaces: crate::surfaces::SurfaceLibrary::template(),
             schema_version: crate::precision::MODEL_SCHEMA_VERSION,
             name: "Courtyard House".into(),
             next_id: 1,
@@ -506,15 +533,22 @@ impl InputFailure {
 }
 
 impl Project {
-    /// Exact design-state comparison, excluding only validated immutable job
-    /// receipts. Geometry, requirements, sources, decisions and locks still count.
+    /// Exact design-state comparison, excluding immutable job receipts and a
+    /// validated pure Trace viewport pose. Confirmed Trace settings, geometry,
+    /// requirements, sources, decisions and locks still count.
     /// Full serialization/journal integrity hashes deliberately remain unchanged.
     pub fn same_model_state(&self, other: &Self) -> bool {
-        if self.job_archive == other.job_archive {
+        if self.job_archive == other.job_archive && self.trace.viewport == other.trace.viewport {
             return self == other;
+        }
+        if self.trace.viewport.is_some_and(|v| v.validate().is_err())
+            || other.trace.viewport.is_some_and(|v| v.validate().is_err())
+        {
+            return false;
         }
         let mut model = self.clone();
         model.job_archive = other.job_archive.clone();
+        model.trace.viewport = other.trace.viewport;
         &model == other
     }
     pub fn add(&mut self, story: u32, material: Material, shape: Shape) -> u64 {
@@ -531,6 +565,9 @@ impl Project {
         let id = self.next_id;
         self.next_id += 1;
         let kind = match shape {
+            Shape::Morph { .. } => "Morph",
+            Shape::GsmObject { .. } => "GSM object",
+            Shape::Railing { .. } => "Railing",
             Shape::ConceptMass { .. } => "Concept mass",
             Shape::Zone { .. } => "Zone",
             Shape::Roof { .. } => "Roof",
@@ -539,6 +576,7 @@ impl Project {
             Shape::Wall { .. } => "Wall",
             Shape::Slab { .. } => "Slab",
             Shape::Stair { .. } => "Stair",
+            Shape::Drafting { .. } => "Drafting primitive",
             Shape::Polyline { .. } => "Polyline",
             Shape::Opening { kind, .. } => kind.name(),
         };
@@ -684,6 +722,7 @@ impl Project {
     }
     /// Compatibility validation with unchanged legacy input messages.
     pub fn validate(&self) -> Result<(), String> {
+        crate::scripting::validate_records(&self.script_records)?;
         self.validate_input_only().map_err(|d| d.0.message)?;
         crate::geometry_validation::inspect(self).into_result()
     }
@@ -704,9 +743,78 @@ impl Project {
     pub(crate) fn validate_input_diagnostic(
         &self,
     ) -> Result<(), crate::derived_geometry::GeometryDiagnostic> {
+        crate::scripting::validate_records(&self.script_records).map_err(|m| {
+            crate::derived_geometry::GeometryDiagnostic::error(
+                0,
+                "INVALID_PROJECT_INPUT",
+                "project",
+                m,
+            )
+        })?;
         self.validate_input_only().map_err(|failure| failure.0)
     }
+    /// Every stored SurfaceId must resolve in this project's table. Legacy
+    /// strings (`SurfaceRef::LegacyName`) are rejected after migration; they
+    /// exist only while loading an old document.
+    pub fn validate_surface_references(&self) -> Result<(), String> {
+        let check = |id: SurfaceId| {
+            if self.surfaces.surface(id).is_none() {
+                Err(format!("Surface {} is missing from the project", id.0))
+            } else {
+                Ok(())
+            }
+        };
+        check(self.plan_options.cutaway.attributes.surface)?;
+        for element in &self.elements {
+            check(element.material)?;
+            if let Shape::GsmObject { spec } = &element.shape {
+                for id in spec.material_bindings.values() {
+                    check(*id)?;
+                }
+            }
+            if let Some(settings) = &element.wall_settings {
+                for (name, reference) in [
+                    ("left", &settings.model.left_surface),
+                    ("right", &settings.model.right_surface),
+                    ("end", &settings.model.end_surface),
+                ] {
+                    match reference {
+                        crate::surfaces::SurfaceRef::Inherit => {}
+                        crate::surfaces::SurfaceRef::Id(id) => check(*id)?,
+                        crate::surfaces::SurfaceRef::LegacyName(value) => {
+                            return Err(format!("Wall {name} surface {value:?} was not migrated"));
+                        }
+                    }
+                }
+            }
+            if let Shape::Zone { spec } = &element.shape {
+                if let crate::zones::surfaces::ZoneSurface::Surface { id } = spec.surface {
+                    check(id)?;
+                }
+            }
+            if let Some(contour) = &element.slab_contour {
+                for edge in &contour.edge_settings {
+                    if let Some(id) = edge.surface {
+                        check(id)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_input_only(&self) -> Result<(), InputFailure> {
+        // Script source declarations contain no running code or authority.
+
+        for (id, level) in &self.edit_state.display_order {
+            if !(1..=14).contains(level) {
+                return Err(InputFailure::element(
+                    *id,
+                    "display_order",
+                    "Display order must be between 1 and 14".into(),
+                ));
+            }
+        }
         for e in &self.elements {
             if let Some(settings) = e.opening_joinery {
                 if !matches!(e.shape, Shape::Opening { .. }) {
@@ -769,6 +877,9 @@ impl Project {
         crate::site::boundary::outline_for(self, crate::site::boundary::Role::ControlRegion)?;
         self.drawings.validate(&self.stories)?;
         crate::external::validate(self)?;
+        crate::gsm::catalog::validate_registrations(&self.gsm_libraries)?;
+        self.surfaces.validate()?;
+        self.validate_surface_references()?;
         if self.schema_version != crate::precision::MODEL_SCHEMA_VERSION {
             return Err("Unsupported project schema".into());
         }
@@ -798,7 +909,7 @@ impl Project {
             (|| -> Result<(), String> {
                 if let Some(sheet) = e.worksheet {
                     if !self.drawings.worksheet_exists(sheet)
-                        || !matches!(e.shape, Shape::Polyline { .. })
+                        || !matches!(e.shape, Shape::Polyline { .. } | Shape::Drafting { .. })
                     {
                         return Err("Worksheets contain only 2D drawing elements".into());
                     }
@@ -825,6 +936,24 @@ impl Project {
                 }
                 let point_ok = crate::precision::GeometryContext::point_in_range;
                 let valid = match e.shape {
+                    Shape::Morph { ref spec } => {
+                        // Closed-shell/self-intersection checks run once in
+                        // the shared derived-geometry assessment below.
+                        spec.validate_input()?;
+                        true
+                    }
+                    Shape::Railing { ref spec } => {
+                        spec.validate_at_elevation(self.elevation(e.story))?;
+                        true
+                    }
+                    Shape::GsmObject { ref spec } => {
+                        spec.validate_input()?;
+                        true
+                    }
+                    Shape::Drafting { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
                     Shape::ConceptMass { ref spec } => {
                         spec.validate()?;
                         true

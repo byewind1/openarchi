@@ -19,6 +19,9 @@ pub enum NominalMeasure {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometrySource {
+    Morph(crate::morph::DerivedMorph),
+    GsmObject(crate::gsm::instance::Derived),
+    Drafting(crate::drafting::DerivedDrafting),
     ConceptMass(crate::slab_geometry::DerivedSlab),
     Zone(crate::slab_geometry::DerivedSlab),
     Wall(wall_solid::DerivedWall),
@@ -26,6 +29,7 @@ pub enum GeometrySource {
     Slab(crate::slab_geometry::DerivedSlab),
     Roof(crate::roof_geometry::DerivedRoof),
     Beam(crate::beam_geometry::DerivedBeam),
+    Railing(crate::railing::DerivedRailing),
     Column(crate::column_geometry::DerivedColumn),
     Stair(crate::stair_geometry::DerivedStair),
     Polyline(crate::polyline_geometry::DerivedPolyline),
@@ -34,13 +38,17 @@ impl GeometrySource {
     /// Pure derivation identity. Document context belongs to GeometryHandle.
     pub fn identity(&self) -> &GeometryIdentity {
         match self {
+            Self::Morph(g) => &g.identity,
+            Self::GsmObject(g) => &g.identity,
             Self::Wall(g) => &g.identity,
             Self::Opening(g) => &g.identity,
             Self::ConceptMass(g) | Self::Zone(g) | Self::Slab(g) => &g.identity,
             Self::Roof(g) => &g.identity,
             Self::Beam(g) => &g.identity,
+            Self::Railing(g) => &g.identity,
             Self::Column(g) => &g.identity,
             Self::Stair(g) => &g.identity,
+            Self::Drafting(g) => &g.identity,
             Self::Polyline(g) => &g.identity,
         }
     }
@@ -59,6 +67,8 @@ pub struct CacheStats {
     pub source_derivations: usize,
     pub plan_hits: usize,
     pub plan_derivations: usize,
+    pub cutaway_hits: usize,
+    pub cutaway_derivations: usize,
     pub retained_entries: usize,
     pub invalidated_ids: Vec<u64>,
 }
@@ -78,6 +88,12 @@ struct Entry {
     key: [u8; 32],
     result: Result<Arc<GeometrySource>, GeometryDiagnostic>,
     plans: Vec<PlanEntry>,
+    cutaways: Vec<CutawayEntry>,
+}
+#[derive(Clone)]
+struct CutawayEntry {
+    key: [u8; 32],
+    result: Result<Arc<crate::cutaway_geometry::CutawayMesh>, GeometryDiagnostic>,
 }
 #[derive(Clone)]
 pub struct DerivationCache {
@@ -87,6 +103,10 @@ pub struct DerivationCache {
     contexts: BTreeMap<u32, Arc<WallContext>>,
     keys: HashMap<u64, [u8; 32]>,
     entries: HashMap<u64, Entry>,
+    /// Only preview forks memoize local GDL results. Placement changes still
+    /// build and check the actual world snapshot. The authoritative cache does
+    /// not retain this additional payload.
+    local_gsm: Option<HashMap<u64, (String, Result<Arc<crate::gsm::Evaluation>, String>)>>,
     dependencies: DependencyIndex,
     stats: CacheStats,
 }
@@ -99,6 +119,7 @@ impl Default for DerivationCache {
             contexts: BTreeMap::new(),
             keys: HashMap::new(),
             entries: HashMap::new(),
+            local_gsm: None,
             dependencies: DependencyIndex::default(),
             stats: CacheStats::default(),
         }
@@ -113,6 +134,11 @@ impl DerivationCache {
         fork.stats = Default::default();
         fork
     }
+    pub(crate) fn fork_for_preview(&self, session: u64) -> Self {
+        let mut fork = self.fork_for_session(session);
+        fork.local_gsm = Some(HashMap::new());
+        fork
+    }
     pub fn set_enabled(&mut self, enabled: bool) {
         if self.enabled != enabled {
             self.clear();
@@ -123,6 +149,9 @@ impl DerivationCache {
         self.contexts.clear();
         self.keys.clear();
         self.entries.clear();
+        if let Some(local) = &mut self.local_gsm {
+            local.clear();
+        }
         self.dependencies = Default::default();
         self.session = None;
         self.stats = Default::default();
@@ -238,6 +267,32 @@ impl DerivationCache {
             }
             let base = project.elevation(e.story);
             let key = match &e.shape {
+                Shape::Morph { .. } => derived_geometry::input_fingerprint(
+                    &(
+                        &e.shape,
+                        e.story,
+                        e.worksheet,
+                        crate::morph::MORPH_DERIVATION_VERSION,
+                    ),
+                    base,
+                ),
+                Shape::GsmObject { spec } => derived_geometry::input_fingerprint(
+                    &(
+                        spec.bundle.identity(),
+                        &spec.parameters,
+                        &spec.material_bindings,
+                        spec.random_seed,
+                        crate::gsm::EVALUATOR_RULE_VERSION,
+                        spec.position,
+                        spec.rotation_degrees,
+                        spec.bottom_offset,
+                    ),
+                    base,
+                ),
+                Shape::Drafting { spec } => derived_geometry::input_fingerprint(
+                    &(spec, crate::drafting::DRAFTING_DERIVATION_VERSION),
+                    base,
+                ),
                 Shape::ConceptMass { spec } => derived_geometry::input_fingerprint(spec, base),
                 Shape::Zone { spec } => derived_geometry::input_fingerprint(spec, base),
                 Shape::Wall { .. } => {
@@ -276,6 +331,10 @@ impl DerivationCache {
                 ),
                 Shape::Roof { .. } => derived_geometry::input_fingerprint(
                     &(&e.shape, crate::roof_geometry::ROOF_DERIVATION_VERSION),
+                    base,
+                ),
+                Shape::Railing { .. } => derived_geometry::input_fingerprint(
+                    &(&e.shape, crate::railing::RAILING_DERIVATION_VERSION),
                     base,
                 ),
                 Shape::Beam { .. } => derived_geometry::input_fingerprint(
@@ -347,6 +406,9 @@ impl DerivationCache {
         self.entries
             .retain(|id, entry| keys.get(id) == Some(&entry.key));
         self.keys = keys;
+        if let Some(local) = &mut self.local_gsm {
+            local.retain(|id, _| self.keys.contains_key(id));
+        }
         self.dependencies = dependencies;
         self.stats.retained_entries = self.entries.len();
         Ok(GeometryRead {
@@ -372,6 +434,43 @@ pub struct GeometryRead<'a> {
     openings: HashMap<u64, Vec<&'a Element>>,
 }
 impl<'a> GeometryRead<'a> {
+    /// Two derived view clips per source, invalidated with that source. Repeated
+    /// hover rays and vertex-visibility rays never rebuild the same cap network.
+    /// The cache owns no Project and survives neither project nor source change.
+    pub fn cutaway_mesh(
+        &mut self,
+        id: u64,
+        polygon: Option<&[crate::model::Point]>,
+        range: Option<(f64, f64)>,
+        planes: &[crate::cutaway::CuttingPlane],
+    ) -> Result<Arc<crate::cutaway_geometry::CutawayMesh>, GeometryDiagnostic> {
+        let source = self.source(id)?;
+        let key = derived_geometry::input_fingerprint(&(polygon, range, planes), 0.)
+            .map_err(|m| failure(id, "CUTAWAY_VIEW_IDENTITY", m))?;
+        let entries = &mut self
+            .cache
+            .entries
+            .get_mut(&id)
+            .expect("source inserted")
+            .cutaways;
+        if let Some(entry) = entries.iter().find(|e| e.key == key) {
+            self.cache.stats.cutaway_hits += 1;
+            return entry.result.clone();
+        }
+        self.cache.stats.cutaway_derivations += 1;
+        let result = source
+            .source
+            .cutaway_mesh(polygon, range, planes)
+            .map(Arc::new);
+        if entries.len() >= 2 {
+            entries.remove(0);
+        }
+        entries.push(CutawayEntry {
+            key,
+            result: result.clone(),
+        });
+        result
+    }
     pub(crate) fn project(&self) -> &'a Project {
         self.project
     }
@@ -553,6 +652,7 @@ impl<'a> GeometryRead<'a> {
                     key,
                     result: result.clone(),
                     plans: Vec::new(),
+                    cutaways: Vec::new(),
                 },
             );
             self.cache.stats.retained_entries = self.cache.entries.len();
@@ -576,6 +676,41 @@ impl<'a> GeometryRead<'a> {
         }
         let base = self.project.elevation(e.story);
         Ok(match &e.shape {
+            Shape::GsmObject { spec } => {
+                if let Some(local) = &mut self.cache.local_gsm {
+                    // Placement failures must not poison a local input key:
+                    // moving back into range is a valid recovery without rerun.
+                    spec.validate_input().map_err(|m| {
+                        GeometryDiagnostic::error(e.id, "GSM_EVALUATION_FAILED", "object", m)
+                    })?;
+                    let key = crate::automation_journal::canonical_hash(&(
+                        spec.bundle.identity(),
+                        &spec.parameters,
+                        &spec.material_bindings,
+                        spec.random_seed,
+                        crate::gsm::EVALUATOR_RULE_VERSION,
+                    ))
+                    .map_err(|m| failure(e.id, "GEOMETRY_INPUT_IDENTITY", m))?;
+                    if local.get(&e.id).is_none_or(|(old, _)| *old != key) {
+                        // One retained local result per active preview instance;
+                        // bad inputs are memoized too, never retried every repaint.
+                        local.insert(e.id, (key, spec.evaluate_local_geometry().map(Arc::new)));
+                    }
+                    let result = local[&e.id].1.clone().map_err(|m| {
+                        GeometryDiagnostic::error(e.id, "GSM_EVALUATION_FAILED", "object", m)
+                    })?;
+                    GeometrySource::GsmObject(
+                        spec.snapshot_evaluated(e.id, base, &result).map_err(|m| {
+                            GeometryDiagnostic::error(e.id, "GSM_EVALUATION_FAILED", "object", m)
+                        })?,
+                    )
+                } else {
+                    GeometrySource::GsmObject(crate::gsm::instance::derive(e, base)?)
+                }
+            }
+            Shape::Drafting { .. } => {
+                GeometrySource::Drafting(crate::drafting::derive(self.project, e)?)
+            }
             Shape::Wall { .. } => GeometrySource::Wall(wall_solid::derive_from_inputs(
                 self.project,
                 e,
@@ -614,6 +749,10 @@ impl<'a> GeometryRead<'a> {
             Shape::Beam { .. } => {
                 GeometrySource::Beam(crate::beam_geometry::derive(self.project, e)?)
             }
+            Shape::Railing { .. } => {
+                GeometrySource::Railing(crate::railing::derive(self.project, e)?)
+            }
+            Shape::Morph { .. } => GeometrySource::Morph(crate::morph::derive(self.project, e)?),
             Shape::Column { .. } => {
                 GeometrySource::Column(crate::column_geometry::derive(self.project, e)?)
             }

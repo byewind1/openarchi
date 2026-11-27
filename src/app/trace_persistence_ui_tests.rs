@@ -761,7 +761,7 @@ mod trace_persistence {
                 "disabled palette control does not change document"
             );
             button(&ctx, &mut app, "Show Reference");
-            assert!(app.trace.enabled && app.view == View::Plan);
+            assert!(app.trace.enabled && app.view == View::Model);
             button(&ctx, &mut app, "Show Reference");
             assert!(!app.trace.enabled);
             let root = root();

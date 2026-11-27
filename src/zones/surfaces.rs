@@ -1,6 +1,9 @@
-//! Opaque presentation surfaces for authored spaces. Construction material stays
-//! independent. Prepared edits use the ordinary model transaction and locks.
-use crate::{command::ModelCommand, editor::Editor, model::Shape};
+//! Surface presentation for authored spaces now references the project's
+//! single surface table. The legacy `Solid` variant is accepted while loading
+//! old documents and migrated into a library entry before validation.
+use crate::model::Shape;
+use crate::surfaces::{SurfaceId, SurfaceLibrary};
+use crate::{command::ModelCommand, editor::Editor, model::Element};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -8,38 +11,46 @@ use serde::{Deserialize, Serialize};
 pub enum ZoneSurface {
     #[default]
     Inherit,
-    Solid {
-        name: String,
-        color: [u8; 3],
-    },
+    /// A reference into `Project.surfaces`.
+    Surface { id: SurfaceId },
+    /// Legacy inline colour, migrated on load; never created by current UI.
+    Solid { name: String, color: [u8; 3] },
 }
 impl ZoneSurface {
     pub fn is_inherit(&self) -> bool {
         matches!(self, Self::Inherit)
     }
     pub fn validate(&self) -> Result<(), String> {
-        if let Self::Solid { name, .. } = self {
-            if name.trim().is_empty() || name.len() > 256 {
-                return Err("Surface name must contain 1–256 bytes".into());
+        match self {
+            Self::Solid { name, .. } => {
+                if name.trim().is_empty() || name.len() > 256 {
+                    return Err("Surface name must contain 1–256 bytes".into());
+                }
             }
+            Self::Surface { id } if id.0 == 0 => {
+                return Err("Surface reference must be non-zero".into());
+            }
+            _ => {}
         }
         Ok(())
     }
-    pub fn color(&self, fallback: [f32; 3]) -> [f32; 3] {
+    pub fn color(&self, library: &SurfaceLibrary, fallback: [f32; 3]) -> [f32; 3] {
         match self {
             Self::Inherit => fallback,
+            Self::Surface { id } => library.color(*id),
             Self::Solid { color, .. } => color.map(|v| f32::from(v) / 255.),
         }
     }
 }
-pub fn element_color(e: &crate::model::Element) -> [f32; 3] {
+pub fn element_color(project: &crate::model::Project, e: &Element) -> [f32; 3] {
+    let fallback = project.surfaces.color(e.material);
     match &e.shape {
-        Shape::Zone { spec } => spec.surface.color(e.material.color()),
-        _ => e.material.color(),
+        Shape::Zone { spec } => spec.surface.color(&project.surfaces, fallback),
+        _ => fallback,
     }
 }
-/// Generate once on explicit request; actual RGB values are persisted. The seed
-/// belongs to this request, not a render frame. No geometry or identity changes.
+/// Assign distinct library surfaces on explicit request. Actual ids are
+/// persisted; no per-frame randomness and no geometry/identity changes.
 pub fn random_commands(
     editor: &Editor,
     ids: &[u64],
@@ -49,8 +60,12 @@ pub fn random_commands(
     if ids.is_empty() || ids.len() > 4096 {
         return Err("Select 1–4096 spaces for surface assignment".into());
     }
+    let available: Vec<SurfaceId> = editor.project.surfaces.ids().collect();
+    if available.is_empty() {
+        return Err("Surface library is empty".into());
+    }
     let mut seen = std::collections::BTreeSet::new();
-    let mut colors = std::collections::BTreeSet::new();
+    let mut used = std::collections::BTreeSet::new();
     let mut commands = Vec::with_capacity(ids.len());
     for &id in ids {
         if !seen.insert(id) {
@@ -66,21 +81,14 @@ pub fn random_commands(
         let Shape::Zone { spec } = &mut e.shape else {
             return Err("Surface assignment supports spaces only".into());
         };
-        let h = Sha256::digest(format!("{seed}/{id}"));
-        let mut color = [70 + h[0] % 160, 70 + h[1] % 160, 70 + h[2] % 160];
-        while !colors.insert(color) {
-            let n =
-                ((u32::from(color[0]) << 16) | (u32::from(color[1]) << 8) | u32::from(color[2]))
-                    .wrapping_add(1);
-            color = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        let digest = Sha256::digest(format!("{seed}/{id}/{}", available.len()));
+        let mut index = usize::from(digest[0]) % available.len();
+        while used.contains(&available[index]) && used.len() < available.len() {
+            index = (index + 1) % available.len();
         }
-        spec.surface = ZoneSurface::Solid {
-            name: format!(
-                "Zone {id} · #{:02X}{:02X}{:02X}",
-                color[0], color[1], color[2]
-            ),
-            color,
-        };
+        let surface = available[index];
+        used.insert(surface);
+        spec.surface = ZoneSurface::Surface { id: surface };
         commands.push(ModelCommand::UpdateElement { element: e });
     }
     Ok(commands)

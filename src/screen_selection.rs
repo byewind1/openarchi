@@ -13,6 +13,19 @@ fn surfaces(
     let xy = area.map(|a| a.vertices.as_slice());
     let z = area.and_then(|a| a.z_range);
     Ok(match source {
+        GeometrySource::Morph(g) => {
+            crate::cutaway_view::clip_morph_mesh(&g.geometry, xy, z)
+                .map_err(|m| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "MORPH_CLIP_FAILED",
+                        "selection",
+                        m,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::GsmObject(g) => g.clipped(xy, z)?.triangles,
         GeometrySource::Wall(g) => {
             g.geometry
                 .clipped(xy, z)
@@ -50,7 +63,20 @@ fn surfaces(
         GeometrySource::Beam(g) => g.clipped(xy, z)?.mesh.triangles,
         GeometrySource::Column(g) => g.clipped(xy, z)?.mesh.triangles,
         GeometrySource::Stair(g) => g.clipped(xy, z)?.geometry.mesh.triangles,
-        GeometrySource::Polyline(_) => Vec::new(),
+        GeometrySource::Railing(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "RAILING_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::Polyline(_) | GeometrySource::Drafting(_) => Vec::new(),
     })
 }
 
@@ -64,6 +90,19 @@ fn model_edges(
     let xy = area.map(|a| a.vertices.as_slice());
     let z = area.and_then(|a| a.z_range);
     Ok(match source {
+        GeometrySource::Morph(g) => {
+            crate::cutaway_view::clip_morph_mesh(&g.geometry, xy, z)
+                .map_err(|m| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "MORPH_CLIP_FAILED",
+                        "selection",
+                        m,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::GsmObject(g) => g.clipped(xy, z)?.edges,
         GeometrySource::Wall(g) => {
             g.geometry
                 .clipped(xy, z)
@@ -101,7 +140,20 @@ fn model_edges(
         GeometrySource::Beam(g) => g.clipped(xy, z)?.mesh.edges,
         GeometrySource::Column(g) => g.clipped(xy, z)?.mesh.edges,
         GeometrySource::Stair(g) => g.clipped(xy, z)?.geometry.mesh.edges,
-        GeometrySource::Polyline(_) => Vec::new(),
+        GeometrySource::Railing(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "RAILING_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::Polyline(_) | GeometrySource::Drafting(_) => Vec::new(),
     })
 }
 
@@ -440,6 +492,8 @@ mod tests {
                 Material::Concrete,
                 Shape::ConceptMass {
                     spec: crate::concept_mass::ConceptMassSpec {
+                        deformation: vec![],
+                        polyhedron: None,
                         outline: geometry::rectangle_polygon(
                             Point::new(-2., -2.),
                             Point::new(2., 2.),
@@ -781,6 +835,34 @@ impl crate::derivation_cache::GeometryBatch {
         for &id in ids {
             let g = &self.source(id)?.source;
             let triangles: Vec<[Point; 3]> = match g.as_ref() {
+                GeometrySource::GsmObject(g) => {
+                    paths.extend(g.plan_lines.iter().map(|line| SelectionPath {
+                        id,
+                        points: line.to_vec(),
+                    }));
+                    Vec::new()
+                }
+                GeometrySource::Drafting(g) => {
+                    for path in &g.geometry.plan_paths {
+                        if path.len() == 1 {
+                            paths.push(SelectionPath {
+                                id,
+                                points: vec![path[0], path[0]],
+                            });
+                        }
+                        paths.extend(path.windows(2).map(|w| SelectionPath {
+                            id,
+                            points: w.to_vec(),
+                        }));
+                    }
+                    // Each run owns a separate layout region. A union bounds
+                    // rectangle would make whitespace between labels selectable.
+                    let mut triangles = g.geometry.plan_triangles.clone();
+                    for bounds in &g.geometry.text_bounds {
+                        triangles.extend(geometry::triangulate_polygon(bounds));
+                    }
+                    triangles
+                }
                 GeometrySource::Wall(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Opening(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Slab(g)
@@ -789,6 +871,8 @@ impl crate::derivation_cache::GeometryBatch {
                 GeometrySource::Roof(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Beam(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Stair(g) => g.geometry.plan_triangles.to_vec(),
+                GeometrySource::Morph(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::Railing(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Column(_) => {
                     use crate::column_geometry::ColumnPlanView;
                     match &self.column_plan(id)?.view {
@@ -819,14 +903,109 @@ impl crate::derivation_cache::GeometryBatch {
     }
 }
 
+#[cfg(test)]
+mod annotation_selection_tests {
+    use super::*;
+    use crate::{
+        annotation::{AnnotationGeometry, AnnotationSpec},
+        derivation_cache::DerivationCache,
+        drafting::{DraftingGeometry, DraftingSpec},
+        model::{Material, Project, Shape},
+    };
+
+    #[test]
+    fn annotation_text_and_leaders_are_selectable_but_the_empty_middle_is_not() {
+        let spec = DraftingSpec {
+            geometry: DraftingGeometry::Annotation {
+                spec: AnnotationSpec {
+                    geometry: AnnotationGeometry::Linear {
+                        start: Point::new(0., 0.),
+                        end: Point::new(8., 0.),
+                        axis_degrees: 0.,
+                        offset_m: 2.,
+                    },
+                    ..Default::default()
+                },
+            },
+            style: Default::default(),
+            source_identity: None,
+        };
+        let snapshot = spec.snapshot(0.).unwrap();
+        let bounds = &snapshot.text_bounds[0];
+        let text_center = Point::new(
+            bounds.iter().map(|p| p.x).sum::<f64>() / bounds.len() as f64,
+            bounds.iter().map(|p| p.y).sum::<f64>() / bounds.len() as f64,
+        );
+        let mut project = Project::default();
+        let id = project.add(0, Material::Plaster, Shape::Drafting { spec });
+        let mut cache = DerivationCache::default();
+        let mut read = cache.read(&project, 0, 1).unwrap();
+        let batch = read.batch(&[id], Some(0));
+        let paths = batch.selection_plan_paths(&[id]).unwrap();
+        assert_eq!(pick_path(&paths, text_center, 0.001), Some(id));
+        assert_eq!(pick_path(&paths, Point::new(0., 1.), 0.001), Some(id));
+        assert_eq!(pick_path(&paths, Point::new(4., 1.), 0.001), None);
+        let empty = geometry::rectangle_polygon(Point::new(3., 0.5), Point::new(5., 1.5));
+        assert!(select_paths(&paths, &empty, false).is_empty());
+        let only_text = geometry::rectangle_polygon(
+            Point::new(text_center.x - 0.01, text_center.y - 0.01),
+            Point::new(text_center.x + 0.01, text_center.y + 0.01),
+        );
+        assert_eq!(select_paths(&paths, &only_text, false), vec![id]);
+        assert!(select_paths(&paths, &only_text, true).is_empty());
+        let all = geometry::rectangle_polygon(Point::new(-1., -1.), Point::new(10., 4.));
+        assert_eq!(select_paths(&paths, &all, true), vec![id]);
+    }
+}
+
+#[cfg(test)]
+mod morph_selection_tests {
+    use super::*;
+    use crate::{
+        derivation_cache::DerivationCache,
+        model::{Material, Project, Shape},
+    };
+
+    #[test]
+    fn morph_plan_and_model_selection_follow_the_shell_and_preserve_its_hole() {
+        let mut project = Project::default();
+        let id = project.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: crate::cutaway_view::morph_tube_test_spec(),
+            },
+        );
+        let mut cache = DerivationCache::default();
+        let mut read = cache.read(&project, 0, 1).unwrap();
+        let batch = read.batch(&[id], Some(0));
+        let paths = batch.selection_plan_paths(&[id]).unwrap();
+        assert_eq!(pick_path(&paths, Point::new(2., 2.), 0.001), None);
+        assert_eq!(pick_path(&paths, Point::new(0.5, 0.5), 0.001), Some(id));
+        let hole = geometry::rectangle_polygon(Point::new(1.5, 1.5), Point::new(2.5, 2.5));
+        assert!(select_paths(&paths, &hole, false).is_empty());
+        let source = batch.source(id).unwrap();
+        let mesh = crate::derived_geometry::SurfaceMesh {
+            triangles: surfaces(&source.source, geometry::ModelViewFilter::default()).unwrap(),
+            edges: model_edges(&source.source, geometry::ModelViewFilter::default()).unwrap(),
+        };
+        assert_eq!(mesh.triangles.len(), 32);
+        assert_eq!(
+            crate::morph::ray_hit_mesh(&mesh, DVec3::new(2., 2., 3.), -DVec3::Z).unwrap(),
+            None
+        );
+    }
+}
+
 /// Paper-coordinate fragments used by the existing figure painters. Source
 /// snapshots remain immutable; this only maps their displayed faces to IDs.
 pub fn diagram_selection_paths(
     figure: &crate::diagrams::Diagram,
+    library: &crate::surfaces::SurfaceLibrary,
 ) -> Result<Vec<SelectionPath>, String> {
     let mut paths = Vec::new();
     if figure.definition.presentation.is_axon() {
-        let page = crate::diagrams::axon::Page::new(figure)?;
+        let page = crate::diagrams::axon::Page::new(figure, library)?;
         for face in &page.faces {
             paths.push(SelectionPath {
                 id: face.element_id,

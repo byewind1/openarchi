@@ -30,6 +30,8 @@ pub struct ElementEdit {
 /// Project fields outside `elements`, captured only when they change.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectHeader {
+    pub gsm_libraries: Vec<crate::gsm::catalog::Registration>,
+    pub script_records: Vec<crate::scripting::Record>,
     // job_archive is immutable operation evidence, deliberately outside model
     // Undo/Redo headers. Restoring geometry must not delete saved job receipts.
     pub design_process: crate::design_process::Journal,
@@ -49,12 +51,15 @@ pub struct ProjectHeader {
     pub plan_options: PlanOptions,
     pub design_options: DesignOptions,
     pub layers: LayerDocument,
+    pub surfaces: crate::surfaces::SurfaceLibrary,
     pub transfer_settings: crate::transfer::TransferSettings,
 }
 
 impl ProjectHeader {
     pub(crate) fn capture(project: &Project) -> Self {
         Self {
+            gsm_libraries: project.gsm_libraries.clone(),
+            script_records: project.script_records.clone(),
             design_process: project.design_process.clone(),
             evidence: project.evidence.clone(),
             rules: project.rules.clone(),
@@ -72,11 +77,14 @@ impl ProjectHeader {
             plan_options: project.plan_options.clone(),
             design_options: project.design_options.clone(),
             layers: project.layers.clone(),
+            surfaces: project.surfaces.clone(),
             transfer_settings: project.transfer_settings.clone(),
         }
     }
 
     fn restore(&self, project: &mut Project) {
+        project.gsm_libraries.clone_from(&self.gsm_libraries);
+        project.script_records.clone_from(&self.script_records);
         project.design_process.clone_from(&self.design_process);
         project.evidence.clone_from(&self.evidence);
         project.rules.clone_from(&self.rules);
@@ -94,6 +102,7 @@ impl ProjectHeader {
         project.plan_options.clone_from(&self.plan_options);
         project.design_options.clone_from(&self.design_options);
         project.layers.clone_from(&self.layers);
+        project.surfaces.clone_from(&self.surfaces);
         project
             .transfer_settings
             .clone_from(&self.transfer_settings);
@@ -115,7 +124,9 @@ pub struct ProjectDelta {
 impl ProjectDelta {
     pub fn between(before: &Project, after: &Project) -> Self {
         let mut delta = Self::default();
-        if before.design_process != after.design_process
+        if before.gsm_libraries != after.gsm_libraries
+            || before.script_records != after.script_records
+            || before.design_process != after.design_process
             || before.rules != after.rules
             || before.evidence != after.evidence
             || before.program != after.program
@@ -132,6 +143,7 @@ impl ProjectDelta {
             || before.plan_options != after.plan_options
             || before.design_options != after.design_options
             || before.layers != after.layers
+            || before.surfaces != after.surfaces
             || before.transfer_settings != after.transfer_settings
         {
             delta.before_header = Some(Box::new(ProjectHeader::capture(before)));
@@ -340,6 +352,16 @@ fn reorder(elements: &mut [Element], order: &[u64]) {
 /// edits that are migrated over time; its exact payload lives in the record.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModelCommand {
+    SetGsmLibraries {
+        sources: Vec<crate::gsm::catalog::Registration>,
+    },
+    ScriptRecord {
+        record: crate::scripting::Record,
+    },
+    PatchSpatialElement {
+        id: u64,
+        patch: crate::spatial_edit::SpatialPatch,
+    },
     Constraint {
         edit: crate::constraints::Edit,
     },
@@ -381,8 +403,20 @@ pub enum ModelCommand {
     Diagram {
         edit: crate::diagrams::Edit,
     },
+    Publication {
+        edit: crate::publication::Edit,
+    },
+    SetLayers {
+        document: crate::layers::LayerDocument,
+    },
+    SetSurfaces {
+        library: crate::surfaces::SurfaceLibrary,
+    },
     SetDrawings {
         document: crate::drawings::DrawingDocument,
+    },
+    CadEdit {
+        edit: crate::cad_edit::CadEdit,
     },
     AddElement {
         element: Element,

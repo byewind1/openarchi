@@ -170,6 +170,10 @@ fn symbolic_forward_host_eight_types_update_move_remove_and_file_use_real_atomic
         element.name.push_str(" updated");
         let mut host = None;
         match &mut element.shape {
+            Shape::GsmObject { spec } => spec.rotation_degrees += 5.,
+            Shape::Drafting { spec } => spec.style.line_width_mm += 0.01,
+            Shape::Morph { spec } => spec.vertices[0][2] += 0.1,
+            Shape::Railing { spec } => spec.height += 0.1,
             Shape::ConceptMass { spec } => spec.height += 0.1,
             Shape::Zone { spec } => spec.height += 0.1,
             Shape::Wall { height, .. }
@@ -410,4 +414,41 @@ fn symbolic_existing_locked_host_id_exhaustion_and_stale_baselines_do_not_write(
         "ID_EXHAUSTED"
     );
     assert_eq!(state(&bounded), before);
+}
+
+#[test]
+fn native_drafting_template_participates_in_the_same_batch_history_and_versioned_roundtrip() {
+    let shape = Shape::Drafting {
+        spec: atelier_bim::drafting::DraftingSpec {
+            geometry: atelier_bim::drafting::DraftingGeometry::Path {
+                points: vec![p(0., 0.), p(0.0001, 0.)],
+                arcs: vec![],
+            },
+            style: Default::default(),
+            source_identity: Some("CAD:line-1".into()),
+        },
+    };
+    let request = BatchChange {
+        creates: vec![NamedElement {
+            name: "cad-line".into(),
+            template: template(shape),
+        }],
+        ..Default::default()
+    };
+    let mut e = Editor::new(Project::default());
+    let initial = e.project.clone();
+    let prepared = e.prepare_batch_change(e.revision, &request).unwrap();
+    e.commit_change("native-drafting-batch", &prepared).unwrap();
+    let expected = e.project.clone();
+    assert_eq!(e.undo.len(), 1);
+    assert_eq!(
+        JsonAdapter
+            .import(&JsonAdapter.export(&expected).unwrap())
+            .unwrap(),
+        expected
+    );
+    e.undo();
+    assert_eq!(e.project, initial);
+    e.redo();
+    assert_eq!(e.project, expected);
 }

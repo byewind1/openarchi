@@ -27,6 +27,24 @@ mod unix {
     #[derive(Deserialize)]
     #[serde(tag = "method", content = "params", deny_unknown_fields)]
     enum Request {
+        #[serde(rename = "detect_gsm_libraries")]
+        DetectGsm(GsmEmpty),
+        #[serde(rename = "list_installed_gsm_libraries")]
+        InstalledGsm(GsmEmpty),
+        #[serde(rename = "inspect_surface_catalog")]
+        InspectSurfaceCatalog(crate::gsm::surface_catalog::Inspect),
+        #[serde(rename = "inspect_gsm_library")]
+        InspectGsm(crate::gsm::catalog::Inspect),
+        #[serde(rename = "query_gsm_library")]
+        QueryGsm(crate::gsm::catalog::Query),
+        #[serde(rename = "get_object_tool")]
+        ObjectTool(Target),
+        #[serde(rename = "evaluate_gsm_object")]
+        EvaluateGsm(crate::gsm::query::Request),
+        #[serde(rename = "prepare_script")]
+        PrepareScript(crate::scripting::Prepare),
+        #[serde(rename = "inspect_script")]
+        InspectScript(crate::scripting::Inspect),
         // Host-owned continuation only. No wire client can supply an admission.
         #[serde(skip)]
         CitedReady {
@@ -60,6 +78,14 @@ mod unix {
         ObjectTaskOperations(ObjectTaskOperationsQuery),
         #[serde(rename = "query_model_figures")]
         QueryModelFigures(TaskUpdatesQuery),
+        #[serde(rename = "query_publication")]
+        QueryPublication(crate::publication_api::Query),
+        #[serde(rename = "prepare_publication_change")]
+        PreparePublication(crate::publication_api::Prepare),
+        #[serde(rename = "publish_pdf")]
+        PublishPdf(crate::publication_api::Publish),
+        #[serde(rename = "get_publication_result")]
+        PublicationResult(crate::publication_api::ResultQuery),
         #[serde(rename = "query_mass_spaces")]
         QueryMassSpaces(MassSpacesQuery),
         #[serde(rename = "prepare_mass_intent")]
@@ -123,6 +149,9 @@ mod unix {
         #[serde(rename = "get_target")]
         Target,
     }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct GsmEmpty {}
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct MassSpacesQuery {
@@ -192,16 +221,682 @@ mod unix {
         source_return: SyncSender<Pending>,
         pub files: Vec<FilePending>,
         pub workbench_pending: Vec<WorkbenchPending>,
+        /// Latest derived presentation effect; no second project or history.
+        pub worksheet_navigation_effects:
+            Option<crate::application_host::worksheet_navigation::WorksheetNavigationEffects>,
         workbench_receipts: std::collections::HashMap<String, WorkbenchReceipt>,
         pub documents: Vec<(crate::automation_change::Recover, SyncSender<Value>)>,
         service: ReadService,
         changes: std::rc::Rc<std::cell::RefCell<crate::automation_change::ChangeService>>,
         stop: Arc<AtomicBool>,
         source_read_busy: Arc<AtomicBool>,
+        publication_busy: Arc<AtomicBool>,
+        gsm_read_busy: Arc<AtomicBool>,
+        gsm_evaluation_busy: Arc<AtomicBool>,
         path: PathBuf,
         socket_identity: (u64, u64),
         worker: Option<thread::JoinHandle<()>>,
         wake: Arc<Mutex<Option<Wake>>>,
+    }
+    // Preserve complete aggregate schema within the existing 128 KiB bound.
+    // Redundant titles and command-schema descriptions are omitted here;
+    // describe_command retains full command documentation. Validation is unchanged.
+    fn raw_native_schema_response(environment_available: bool) -> Value {
+        json!({"result":{"publication_version":1,"workbench_invoke_schema":schemars::schema_for!(WorkbenchInvoke),"worksheet_navigation_schema":schemars::schema_for!(crate::application_host::worksheet_navigation::NavigateWorksheet),"object_tool_version":1,"object_tool_schema":schemars::schema_for!(Target),"gsm_evaluation_version":1,"gsm_evaluation_schema":schemars::schema_for!(crate::gsm::query::Request),"gsm_library_version":1,"surface_catalog_schema":schemars::schema_for!(crate::gsm::surface_catalog::Inspect),"gsm_inspect_schema":schemars::schema_for!(crate::gsm::catalog::Inspect),"gsm_query_schema":schemars::schema_for!(crate::gsm::catalog::Query),"script_version":1,"script_prepare_schema":schemars::schema_for!(crate::scripting::Prepare),"script_inspect_schema":schemars::schema_for!(crate::scripting::Inspect),"schema":crate::automation_registry::schema(),"discovered_schema":crate::automation_registry::discovered_schema(),"commands":crate::automation_registry::command_names(),"prepare_output_schema":crate::automation_registry::preview_schema(),"spatial_intent_schema":crate::automation::intent::schema(),"mass_intent_schema":crate::automation::intent::mass_schema(),"parametric_proposal_schema":crate::automation::intent::parametric_schema(),"declared_check_preview_checks_schema":schemars::schema_for!(Vec<crate::constraints::Preview>),"task_update_schema":crate::automation::intent::update_schema(),"plugin_job_read_version":1,"mass_space_read_version":1,"environment_proposal_version":if environment_available{1}else{0},"environment_proposal_schema":schemars::schema_for!(EnvironmentPropose),"version":1}})
+    }
+    fn native_schema_response(environment_available: bool) -> Value {
+        let mut response = raw_native_schema_response(environment_available);
+        for (name, value) in response["result"].as_object_mut().unwrap() {
+            if name == "schema" || name.ends_with("_schema") {
+                strip_schema_annotations(value, true, true);
+                share_repeated_schema_nodes(value);
+            }
+        }
+        response
+    }
+    fn strip_schema_annotations(schema: &mut Value, descriptions: bool, defaults: bool) {
+        let Some(object) = schema.as_object_mut() else {
+            return;
+        };
+        object.remove("title");
+        if descriptions {
+            object.remove("description");
+        }
+        // Defaults are annotations, never validation constraints. The
+        // aggregate omits them to retain the complete command schema inside
+        // the existing transport limit; describe_command keeps exact defaults.
+        // Do not descend into literal default/example data as schema nodes.
+        if defaults {
+            object.remove("default");
+            // An unrestricted additionalProperties schema is identical to omission.
+            if object.get("additionalProperties") == Some(&Value::Bool(true)) {
+                object.remove("additionalProperties");
+            }
+            // A string const already enforces its type. Retain every actual
+            // constraint while avoiding a repeated type on each tagged variant.
+            if object.get("const").is_some_and(Value::is_string)
+                && object.get("type").and_then(Value::as_str) == Some("string")
+            {
+                object.remove("type");
+            }
+            // A nonempty string enum already excludes every non-string value.
+            // Retain the enum and all length/pattern constraints unchanged.
+            if object.get("type").and_then(Value::as_str) == Some("string")
+                && object
+                    .get("enum")
+                    .and_then(Value::as_array)
+                    .is_some_and(|v| !v.is_empty() && v.iter().all(Value::is_string))
+            {
+                object.remove("type");
+            }
+            // Rust numeric format labels are nonstandard annotations. Keep
+            // actual type/minimum/maximum constraints and nonnumeric formats.
+            if object
+                .get("format")
+                .and_then(Value::as_str)
+                .is_some_and(|s| {
+                    ["int32", "int64", "uint32", "uint64", "float", "double"].contains(&s)
+                })
+            {
+                object.remove("format");
+            }
+        }
+        for key in [
+            "$defs",
+            "definitions",
+            "properties",
+            "patternProperties",
+            "dependentSchemas",
+        ] {
+            if let Some(children) = object.get_mut(key).and_then(Value::as_object_mut) {
+                for value in children.values_mut() {
+                    strip_schema_annotations(value, descriptions, defaults);
+                }
+            }
+        }
+        for key in [
+            "items",
+            "additionalProperties",
+            "not",
+            "contains",
+            "if",
+            "then",
+            "else",
+            "propertyNames",
+            "unevaluatedProperties",
+            "unevaluatedItems",
+            "contentSchema",
+        ] {
+            if let Some(child) = object.get_mut(key) {
+                strip_schema_annotations(child, descriptions, defaults);
+            }
+        }
+        for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
+            if let Some(children) = object.get_mut(key).and_then(Value::as_array_mut) {
+                for value in children {
+                    strip_schema_annotations(value, descriptions, defaults);
+                }
+            }
+        }
+        if defaults {
+            compact_required_closed_object(object);
+            lift_common_schema_assertions(object);
+        }
+    }
+
+    // When every declared property is required, the object must contain those
+    // N distinct names. maxProperties=N then excludes all other names exactly
+    // as additionalProperties=false does. Keep `properties` and `required`, so
+    // evaluated-property annotations and property validation are unchanged.
+    // Optional names or patternProperties invalidate this equivalence.
+    fn compact_required_closed_object(object: &mut serde_json::Map<String, Value>) {
+        if object.get("additionalProperties") != Some(&Value::Bool(false))
+            || object
+                .get("patternProperties")
+                .is_some_and(|v| v.as_object().is_none_or(|m| !m.is_empty()))
+        {
+            return;
+        }
+        let Some(properties) = object.get("properties").and_then(Value::as_object) else {
+            return;
+        };
+        let required = object.get("required").and_then(Value::as_array);
+        if object.get("required").is_some() && required.is_none()
+            || required.is_some_and(|a| a.iter().any(|v| !v.is_string()))
+            || properties
+                .keys()
+                .any(|name| !required.is_some_and(|a| a.contains(&json!(name))))
+        {
+            return;
+        }
+        let count = properties.len() as u64;
+        let count = match object.get("maxProperties") {
+            None => count,
+            Some(value) => match value.as_u64() {
+                Some(maximum) => maximum.min(count),
+                None => return,
+            },
+        };
+        object.remove("additionalProperties");
+        object.insert("maxProperties".into(), json!(count));
+    }
+
+    /// C AND oneOf(X_i) is identical to oneOf(C AND X_i); the same
+    /// distributive law holds for anyOf. Only lift independent assertions:
+    /// properties/additionalProperties/unevaluated* must retain their scopes.
+    fn lift_common_schema_assertions(object: &mut serde_json::Map<String, Value>) {
+        for keyword in ["oneOf", "anyOf"] {
+            let Some(branches) = object.get(keyword).and_then(Value::as_array) else {
+                continue;
+            };
+            if branches.len() < 2 || branches.iter().any(|v| !v.is_object()) {
+                continue;
+            }
+            let common_type = branches[0]
+                .get("type")
+                .filter(|value| {
+                    branches.iter().all(|b| b.get("type") == Some(*value))
+                        && object.get("type").is_none_or(|parent| parent == *value)
+                })
+                .cloned();
+            let parent_required_valid = object
+                .get("required")
+                .is_none_or(|v| v.as_array().is_some_and(|a| a.iter().all(Value::is_string)));
+            let common_required =
+                if parent_required_valid {
+                    branches[0]
+                        .get("required")
+                        .and_then(Value::as_array)
+                        .filter(|a| a.iter().all(Value::is_string))
+                        .map(|first| {
+                            first
+                                .iter()
+                                .filter(|field| {
+                                    branches.iter().all(|b| {
+                                        b.get("required").and_then(Value::as_array).is_some_and(
+                                            |a| a.iter().all(Value::is_string) && a.contains(field),
+                                        )
+                                    })
+                                })
+                                .cloned()
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+            if let Some(value) = &common_type {
+                object.insert("type".into(), value.clone());
+            }
+            if !common_required.is_empty() {
+                let required = object
+                    .entry("required")
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap();
+                for field in &common_required {
+                    if !required.contains(field) {
+                        required.push(field.clone());
+                    }
+                }
+            }
+            let branches = object.get_mut(keyword).unwrap().as_array_mut().unwrap();
+            for branch in branches {
+                let branch = branch.as_object_mut().unwrap();
+                if common_type.is_some() {
+                    branch.remove("type");
+                }
+                if !common_required.is_empty() {
+                    let required = branch.get_mut("required").unwrap().as_array_mut().unwrap();
+                    required.retain(|field| !common_required.contains(field));
+                    if required.is_empty() {
+                        branch.remove("required");
+                    }
+                }
+            }
+        }
+    }
+
+    // Factor identical schema nodes within each self-contained schema. Existing
+    // named definitions and validation constraints remain present. Never walk
+    // literal examples/defaults, nor move nodes introducing a reference scope.
+    fn share_repeated_schema_nodes(root: &mut Value) {
+        fn visit(value: &mut Value, action: &mut impl FnMut(&mut Value)) {
+            if !value.is_object() {
+                return;
+            }
+            action(value);
+            for key in [
+                "$defs",
+                "definitions",
+                "properties",
+                "patternProperties",
+                "dependentSchemas",
+            ] {
+                if let Some(map) = value.get_mut(key).and_then(Value::as_object_mut) {
+                    for child in map.values_mut() {
+                        visit(child, action);
+                    }
+                }
+            }
+            for key in [
+                "items",
+                "additionalProperties",
+                "not",
+                "contains",
+                "if",
+                "then",
+                "else",
+                "propertyNames",
+                "unevaluatedProperties",
+                "unevaluatedItems",
+                "contentSchema",
+            ] {
+                if let Some(child) = value.get_mut(key) {
+                    visit(child, action);
+                }
+            }
+            for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
+                if let Some(items) = value.get_mut(key).and_then(Value::as_array_mut) {
+                    for child in items {
+                        visit(child, action);
+                    }
+                }
+            }
+        }
+        if !root.is_object() {
+            return;
+        }
+        // Inspect actual schema positions only. A property named `$id`, or
+        // a literal example/default containing `$ref`, creates no schema scope.
+        // Walking arbitrary JSON values incorrectly disabled all factoring.
+        let mut has_scoped_references = false;
+        visit(root, &mut |value| {
+            let map = value.as_object().unwrap();
+            has_scoped_references |= [
+                "$id",
+                "$anchor",
+                "$dynamicRef",
+                "$dynamicAnchor",
+                "$recursiveRef",
+                "$recursiveAnchor",
+            ]
+            .iter()
+            .any(|key| map.contains_key(*key))
+                || map.get("$ref").is_some_and(|reference| {
+                    reference
+                        .as_str()
+                        .and_then(|s| s.strip_prefix("#/$defs/"))
+                        .is_none_or(|name| name.is_empty() || name.contains('/'))
+                });
+        });
+        // Nested resource identities or deep JSON pointers still require a
+        // scope-aware transformation and remain deliberately untouched.
+        if has_scoped_references {
+            return;
+        }
+        for sequence in 0..64 {
+            // Compact internal names keep standard self-contained JSON-pointer
+            // refs. Original named definitions are never renamed or removed.
+            let name = if sequence < 52 {
+                (b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[sequence] as char)
+                    .to_string()
+            } else {
+                format!("_{}", sequence - 52)
+            };
+            if root
+                .get("$defs")
+                .is_some_and(|defs| defs.get(&name).is_some())
+            {
+                continue;
+            }
+            let reference = json!({"$ref":format!("#/$defs/{name}")});
+            let reference_len = serde_json::to_vec(&reference).unwrap().len();
+            // Creating the first definitions map costs ten additional bytes
+            // beyond the per-entry estimate; otherwise tiny schemas can grow.
+            let definitions_overhead = if root.get("$defs").is_none() { 10 } else { 0 };
+            let mut counts = std::collections::BTreeMap::<String, usize>::new();
+            visit(root, &mut |value| {
+                let map = value.as_object().unwrap();
+                if ![
+                    "$defs",
+                    "definitions",
+                    "$id",
+                    "$anchor",
+                    "$dynamicRef",
+                    "$dynamicAnchor",
+                ]
+                .iter()
+                .any(|k| map.contains_key(*k))
+                {
+                    *counts
+                        .entry(serde_json::to_string(value).unwrap())
+                        .or_default() += 1;
+                }
+            });
+            let best = counts
+                .into_iter()
+                .filter_map(|(text, count)| {
+                    let gain = (text.len() as i64 - reference_len as i64) * count as i64
+                        - text.len() as i64
+                        - name.len() as i64
+                        - 4
+                        - definitions_overhead;
+                    (count > 1 && gain > 0).then_some((gain, text))
+                })
+                .max();
+            let Some((_, text)) = best else {
+                break;
+            };
+            let definition: Value = serde_json::from_str(&text).unwrap();
+            visit(root, &mut |value| {
+                if *value == definition {
+                    *value = reference.clone();
+                }
+            });
+            let definitions = root
+                .as_object_mut()
+                .unwrap()
+                .entry("$defs")
+                .or_insert_with(|| json!({}));
+            definitions
+                .as_object_mut()
+                .unwrap()
+                .insert(name, definition);
+        }
+    }
+    #[cfg(test)]
+    mod schema_budget_tests {
+        use super::*;
+        // Small independent truth-table evaluator for the assertion vocabulary
+        // exercised below. Unknown keywords panic rather than silently pass.
+        fn accepts(schema: &Value, instance: &Value) -> bool {
+            if let Some(value) = schema.as_bool() {
+                return value;
+            }
+            let schema = schema.as_object().unwrap();
+            for (key, value) in schema {
+                let pass = match key.as_str() {
+                    "type" => match value.as_str().unwrap() {
+                        "object" => instance.is_object(),
+                        "string" => instance.is_string(),
+                        "integer" => instance.as_i64().is_some() || instance.as_u64().is_some(),
+                        "null" => instance.is_null(),
+                        other => panic!("Unsupported truth-table type {other}"),
+                    },
+                    "required" => instance.as_object().is_none_or(|object| {
+                        value
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .all(|name| object.contains_key(name.as_str().unwrap()))
+                    }),
+                    "properties" => instance.as_object().is_none_or(|object| {
+                        value.as_object().unwrap().iter().all(|(name, schema)| {
+                            object.get(name).is_none_or(|v| accepts(schema, v))
+                        })
+                    }),
+                    "additionalProperties" => instance.as_object().is_none_or(|object| {
+                        value == &Value::Bool(true)
+                            || object.keys().all(|name| {
+                                schema
+                                    .get("properties")
+                                    .and_then(Value::as_object)
+                                    .is_some_and(|p| p.contains_key(name))
+                            })
+                    }),
+                    "maxProperties" => instance
+                        .as_object()
+                        .is_none_or(|object| object.len() as u64 <= value.as_u64().unwrap()),
+                    "const" => instance == value,
+                    "oneOf" => {
+                        value
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .filter(|branch| accepts(branch, instance))
+                            .count()
+                            == 1
+                    }
+                    "anyOf" => value
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|branch| accepts(branch, instance)),
+                    "allOf" => value
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .all(|branch| accepts(branch, instance)),
+                    "not" => !accepts(value, instance),
+                    other => panic!("Unsupported truth-table keyword {other}"),
+                };
+                if !pass {
+                    return false;
+                }
+            }
+            true
+        }
+
+        #[test]
+        fn lifted_assertions_preserve_boolean_empty_and_overlapping_branch_semantics() {
+            let branch_a = json!({"type":"object","properties":{"kind":{"const":"a"},"n":{"type":"integer"}},"required":["kind","n"],"additionalProperties":false});
+            let branch_b = json!({"type":"object","properties":{"kind":{"const":"b"},"n":{"type":"integer"}},"required":["kind","n"],"additionalProperties":false});
+            let cases = [
+                json!({"oneOf":[branch_a.clone(),branch_b.clone()]}),
+                json!({"anyOf":[branch_a.clone(),branch_b]}),
+                json!({"oneOf":[branch_a.clone(),branch_a.clone()]}),
+                json!({"anyOf":[branch_a.clone(),branch_a.clone()]}),
+                json!({"oneOf":[true,branch_a.clone()]}),
+                json!({"oneOf":[false,branch_a.clone()]}),
+                json!({"anyOf":[false,branch_a]}),
+                json!({"oneOf":[]}),
+                json!({"anyOf":[]}),
+                json!({"oneOf":[{},{}]}),
+                json!({"anyOf":[{},{}]}),
+                json!({"oneOf":[{"type":"object","required":["kind"]},{"type":"string"}]}),
+                json!({"type":"string","oneOf":[{"type":"object"},{"type":"object","required":["x"]}]}),
+                json!({"type":"object","properties":{"x":{}},"required":["x"],"additionalProperties":false,"maxProperties":0}),
+                json!({"type":"object","properties":{},"additionalProperties":false}),
+                json!({"type":"object","properties":{"x":{},"optional":{}},"required":["x"],"additionalProperties":false}),
+            ];
+            let values = [
+                json!(null),
+                json!(true),
+                json!(3),
+                json!("a"),
+                json!([]),
+                json!({}),
+                json!({"kind":"a"}),
+                json!({"kind":"a","n":1}),
+                json!({"kind":"b","n":2}),
+                json!({"kind":"a","n":"bad"}),
+                json!({"kind":"a","n":1,"extra":1}),
+                json!({"x":1}),
+                json!({"x":1,"optional":2}),
+                json!({"x":1,"extra":2}),
+            ];
+            for original in cases {
+                let mut compact = original.clone();
+                strip_schema_annotations(&mut compact, true, true);
+                for value in &values {
+                    assert_eq!(
+                        accepts(&original, value),
+                        accepts(&compact, value),
+                        "{original} -> {compact}, instance {value}"
+                    );
+                }
+            }
+            let mut pattern = json!({"properties":{"x":{}},"required":["x"],"patternProperties":{"^extra":{}},"additionalProperties":false});
+            let before = pattern.clone();
+            compact_required_closed_object(pattern.as_object_mut().unwrap());
+            assert_eq!(pattern, before, "Pattern properties can admit extra names");
+        }
+
+        #[test]
+        fn literal_scope_markers_are_not_schema_scopes_and_short_names_do_not_collide() {
+            let repeated = json!({"type":"integer","minimum":0,"maximum":10000000});
+            let original = json!({"$defs":{"a":{"type":"string"}},"properties":{"$id":repeated.clone(),"x":repeated.clone(),"y":repeated},"default":{"$id":"literal.json","$ref":"#/not-a-schema-reference"},"examples":[{"$anchor":"literal"}]});
+            let mut actual = original.clone();
+            share_repeated_schema_nodes(&mut actual);
+            assert!(
+                serde_json::to_vec(&actual).unwrap().len()
+                    < serde_json::to_vec(&original).unwrap().len()
+            );
+            assert_eq!(actual["$defs"]["a"], original["$defs"]["a"]);
+            assert_eq!(actual["default"], original["default"]);
+            let mut added = actual["$defs"].as_object().unwrap().clone();
+            added.remove("a");
+            actual["$defs"]
+                .as_object_mut()
+                .unwrap()
+                .retain(|name, _| name == "a");
+            expand_added_refs(&mut actual, &added, 0);
+            assert_eq!(actual, original);
+            let mut small = json!({"properties":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0}}});
+            let original_len = serde_json::to_vec(&small).unwrap().len();
+            share_repeated_schema_nodes(&mut small);
+            assert!(serde_json::to_vec(&small).unwrap().len() <= original_len);
+        }
+        fn expand_added_refs(
+            value: &mut Value,
+            definitions: &serde_json::Map<String, Value>,
+            depth: usize,
+        ) {
+            assert!(depth < 128, "factoring must not introduce cycles");
+            if let Some(name) = value
+                .as_object()
+                .filter(|map| map.len() == 1)
+                .and_then(|map| map.get("$ref"))
+                .and_then(Value::as_str)
+                .and_then(|reference| reference.strip_prefix("#/$defs/"))
+            {
+                if let Some(definition) = definitions.get(name) {
+                    *value = definition.clone();
+                    expand_added_refs(value, definitions, depth + 1);
+                    return;
+                }
+            }
+            match value {
+                Value::Object(map) => {
+                    for child in map.values_mut() {
+                        expand_added_refs(child, definitions, depth);
+                    }
+                }
+                Value::Array(items) => {
+                    for child in items {
+                        expand_added_refs(child, definitions, depth);
+                    }
+                }
+                _ => {}
+            }
+        }
+        #[test]
+        fn complete_native_schema_fits_the_unchanged_socket_budget() {
+            for available in [false, true] {
+                let raw = raw_native_schema_response(available);
+                let compact = native_schema_response(available);
+                let bytes = serde_json::to_vec(&compact).unwrap().len();
+                println!(
+                    "Native schema raw={} compact={bytes}",
+                    serde_json::to_vec(&raw).unwrap().len()
+                );
+                if let Some(path) = std::env::var_os("OPENARCHI_SCHEMA_EVIDENCE") {
+                    std::fs::write(path, serde_json::to_vec(&compact).unwrap()).unwrap();
+                }
+                assert!(
+                    bytes <= 128 * 1024,
+                    "Aggregate schema exceeds real IPC bound: {bytes}"
+                );
+                assert_eq!(raw["result"]["commands"], compact["result"]["commands"]);
+                assert_eq!(
+                    raw["result"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .collect::<Vec<_>>(),
+                    compact["result"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .collect::<Vec<_>>()
+                );
+                for name in ["schema", "discovered_schema", "prepare_output_schema"] {
+                    for key in raw["result"][name]["$defs"].as_object().unwrap().keys() {
+                        assert!(compact["result"][name]["$defs"].get(key).is_some());
+                    }
+                }
+                for (name, original) in raw["result"].as_object().unwrap() {
+                    if name != "schema" && !name.ends_with("_schema") {
+                        continue;
+                    }
+                    let mut expected = original.clone();
+                    strip_schema_annotations(&mut expected, true, true);
+                    let mut actual = compact["result"][name].clone();
+                    let added: serde_json::Map<String, Value> = actual
+                        .get("$defs")
+                        .and_then(Value::as_object)
+                        .into_iter()
+                        .flatten()
+                        .filter(|(key, _)| {
+                            expected
+                                .get("$defs")
+                                .and_then(|defs| defs.get(*key))
+                                .is_none()
+                        })
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect();
+                    if let Some(defs) = actual.get_mut("$defs").and_then(Value::as_object_mut) {
+                        for key in added.keys() {
+                            defs.remove(key);
+                        }
+                        if defs.is_empty() && expected.get("$defs").is_none() {
+                            actual.as_object_mut().unwrap().remove("$defs");
+                        }
+                    }
+                    expand_added_refs(&mut actual, &added, 0);
+                    assert_eq!(actual, expected, "factoring changed schema {name}");
+                }
+            }
+            let mut extras = json!({"additionalProperties":true,"properties":{"closed":{"additionalProperties":false}}});
+            strip_schema_annotations(&mut extras, true, true);
+            assert_eq!(
+                extras,
+                json!({"properties":{"closed":{"additionalProperties":false}}})
+            );
+            let mut numeric = json!({"type":"number","format":"double","minimum":0});
+            strip_schema_annotations(&mut numeric, true, true);
+            assert_eq!(numeric, json!({"type":"number","minimum":0}));
+            for scoped in [
+                json!({"properties":{"nested":{"$id":"nested.json","properties":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0}}}}}),
+                json!({"$defs":{"A":{"properties":{"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0}}}},"$ref":"#/$defs/A/properties/x"}),
+            ] {
+                let mut untouched = scoped.clone();
+                share_repeated_schema_nodes(&mut untouched);
+                assert_eq!(untouched, scoped);
+            }
+            let mut bounds = json!({"type":"number","default":1.5,"minimum":1,"maximum":3});
+            strip_schema_annotations(&mut bounds, true, true);
+            assert_eq!(bounds, json!({"type":"number","minimum":1,"maximum":3}));
+            let mut tag = json!({"type":"string","const":"copy_gsm","minLength":1});
+            strip_schema_annotations(&mut tag, true, true);
+            assert_eq!(tag, json!({"const":"copy_gsm","minLength":1}));
+            let mut enumeration = json!({"type":"string","enum":["left","right"],"minLength":1});
+            strip_schema_annotations(&mut enumeration, true, true);
+            assert_eq!(enumeration, json!({"enum":["left","right"],"minLength":1}));
+            let mut mismatch = json!({"type":"number","const":"must_still_reject"});
+            strip_schema_annotations(&mut mismatch, true, true);
+            assert_eq!(
+                mismatch,
+                json!({"type":"number","const":"must_still_reject"})
+            );
+            let mut schema = json!({"title":"annotation","type":"object","properties":{"title":{"title":"field annotation","type":"string"}},"default":{"title":"literal value"}});
+            strip_schema_annotations(&mut schema, true, false);
+            assert_eq!(
+                schema,
+                json!({"type":"object","properties":{"title":{"type":"string"}},"default":{"title":"literal value"}})
+            );
+        }
     }
     impl Endpoint {
         fn defer_cited_originals(
@@ -382,10 +1077,19 @@ mod unix {
                             }) {
                                 Err(code) => json!({"error":{"code":code}}),
                                 Ok(request) => {
+                                    let publication = match &request {
+                                        Request::PublishPdf(p) => Some(p.clone()),
+                                        _ => None,
+                                    };
                                     let job_read = matches!(
                                         &request,
                                         Request::PluginJobs(_) | Request::PluginJob(_)
                                     );
+                                    let gsm_evaluation =
+                                        matches!(&request, Request::EvaluateGsm(_));
+                                    let surface_import =
+                                        matches!(&request, Request::InspectSurfaceCatalog(_));
+                                    let gsm_read = matches!(&request, Request::InspectGsm(_));
                                     let source_read = matches!(
                                         &request,
                                         Request::ReadProjectSource(_) | Request::ProjectRules(_)
@@ -399,8 +1103,16 @@ mod unix {
                                             if let Some(callback) = callback {
                                                 callback();
                                             }
-                                            let deadline =
-                                                std::time::Instant::now() + Duration::from_secs(3);
+                                            let deadline = std::time::Instant::now()
+                                                + Duration::from_secs(if gsm_evaluation {
+                                                    30
+                                                } else if surface_import {
+                                                    600
+                                                } else if gsm_read {
+                                                    120
+                                                } else {
+                                                    3
+                                                });
                                             loop {
                                                 if flag.load(Ordering::Relaxed) {
                                                     break json!({"error":{"code":"HOST_STOPPED"}});
@@ -412,6 +1124,18 @@ mod unix {
                                                     }
                                                     Err(_) => {
                                                         if std::time::Instant::now() >= deadline {
+                                                            if let Some(p) = &publication {
+                                                                break json!({"error":{"code":"PUBLICATION_OUTCOME_UNKNOWN","retry_safe":false,"target":p.target,"request_id":p.request_id,"output_dir":p.output_dir,"read_tool":"get_publication_result","recovery":"Publication may still finish. Query the original request; never replay or change its identity."}});
+                                                            }
+                                                            if gsm_evaluation {
+                                                                break json!({"error":{"code":"GSM_EVALUATION_TIMEOUT","recovery":"Read-only immutable evaluation; no project operation was submitted. Inspect the original input identity and current target before requesting another evaluation."}});
+                                                            }
+                                                            if surface_import {
+                                                                break json!({"error":{"code":"SURFACE_IMPORT_TIMEOUT","recovery":"No project change. Installation may still finish; query action list_installed before taking another action. Never automatically repeat an unknown installation."}});
+                                                            }
+                                                            if gsm_read {
+                                                                break json!({"error":{"code":"GSM_READ_TIMEOUT","recovery":"Read-only file inspection; no model change. Native library loading may finish on its worker."}});
+                                                            }
                                                             if job_read {
                                                                 break json!({"error":{"code":"JOB_READ_TIMEOUT","recovery":"Readonly query only; inspect the same original project/request identity. No dispatch or model effect."}});
                                                             }
@@ -456,12 +1180,16 @@ mod unix {
                 source_return,
                 files: vec![],
                 workbench_pending: vec![],
+                worksheet_navigation_effects: None,
                 workbench_receipts: Default::default(),
                 documents: vec![],
                 changes: std::rc::Rc::new(std::cell::RefCell::new(changes)),
                 service: ReadService::new(identity),
                 stop,
                 source_read_busy: Arc::new(AtomicBool::new(false)),
+                publication_busy: Arc::new(AtomicBool::new(false)),
+                gsm_read_busy: Arc::new(AtomicBool::new(false)),
+                gsm_evaluation_busy: Arc::new(AtomicBool::new(false)),
                 path,
                 socket_identity,
                 worker: Some(worker),
@@ -483,7 +1211,7 @@ mod unix {
             editor: &mut Editor,
             repository: Option<&crate::project_repository::Repository>,
         ) {
-            self.poll_inner(editor, repository, None, None);
+            self.poll_inner(editor, repository, None, None, None, None);
         }
         /// Default native transport sees the same registration and durable job
         /// store as the UI. Legacy editor-only test hosts expose no job storage.
@@ -497,7 +1225,10 @@ mod unix {
                 repository,
                 Some((&host.plugins, host.jobs.as_ref())),
                 host.environment.as_ref(),
+                Some(host.gsm_catalogue.clone()),
+                Some(&host.object_tool),
             );
+            self.dispatch_host_workbench(host);
         }
         fn poll_inner(
             &mut self,
@@ -508,6 +1239,8 @@ mod unix {
                 Option<&crate::plugins::jobs::Jobs>,
             )>,
             environment: Option<&crate::workbench::environment::EnvironmentService>,
+            gsm_catalogue: Option<crate::gsm::catalog::SharedCatalogue>,
+            object_tool: Option<&crate::gsm::tool::Session>,
         ) {
             self.changes.borrow_mut().observe_document(editor);
             for _ in 0..8 {
@@ -543,6 +1276,143 @@ mod unix {
                     request => (request, None),
                 };
                 let request = match original {
+                    Request::EvaluateGsm(request) => {
+                        if let Err(error) = self.service.check_revision(
+                            editor,
+                            &request.target,
+                            request.expected_revision,
+                        ) {
+                            let _ = pending.reply.try_send(json!({"error":error}));
+                            continue;
+                        }
+                        let catalogue = gsm_catalogue
+                            .as_ref()
+                            .and_then(|s| s.lock().ok().and_then(|v| v.clone()));
+                        let instance = match request
+                            .instance
+                            .resolve(&editor.project, catalogue.as_deref())
+                        {
+                            Ok(instance) => instance,
+                            Err(message) => {
+                                let _=pending.reply.try_send(json!({"error":{"code":"GSM_EVALUATION_FAILED","message":message}}));
+                                continue;
+                            }
+                        };
+                        if self.gsm_evaluation_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"GSM_EVALUATOR_BUSY"}}));
+                            continue;
+                        }
+                        let busy = self.gsm_evaluation_busy.clone();
+                        thread::spawn(move || {
+                            let value = match crate::gsm::query::response(&request, &instance) {
+                                Ok(result) => json!({"result":result}),
+                                Err(message) => {
+                                    json!({"error":{"code":"GSM_EVALUATION_FAILED","message":message}})
+                                }
+                            };
+                            busy.store(false, Ordering::Release);
+                            let _ = pending.reply.try_send(value);
+                        });
+                        continue;
+                    }
+                    Request::QueryGsm(request) => {
+                        let result = gsm_catalogue
+                            .as_ref()
+                            .and_then(|s| s.lock().ok().and_then(|v| v.clone()))
+                            .ok_or_else(|| "GSM_LIBRARY_NOT_LOADED".to_owned())
+                            .and_then(|c| crate::gsm::catalog::query(&c, &request));
+                        let value = match result {
+                            Ok(v) => json!({"result":v}),
+                            Err(e) => json!({"error":{"code":"GSM_QUERY_FAILED","message":e}}),
+                        };
+                        let _ = pending.reply.try_send(value);
+                        continue;
+                    }
+
+                    Request::InspectSurfaceCatalog(request) => {
+                        if self.gsm_read_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"SURFACE_CATALOG_BUSY"}}));
+                            continue;
+                        }
+                        let busy = self.gsm_read_busy.clone();
+                        let cancelled = self.stop.clone();
+                        thread::spawn(move || {
+                            let result = crate::gsm::surface_catalog::inspect(&request, &cancelled)
+                                .and_then(|r| r.readback());
+                            let value = match result {
+                                Ok(v) => json!({"result":v}),
+                                Err(e) => {
+                                    json!({"error":{"code":"SURFACE_CATALOG_FAILED","message":e}})
+                                }
+                            };
+                            busy.store(false, Ordering::Release);
+                            let _ = pending.reply.try_send(value);
+                        });
+                        continue;
+                    }
+                    Request::InstalledGsm(_) => {
+                        thread::spawn(move || {
+                            let result = crate::gsm::catalog::list_installed();
+                            let value = match result {
+                                Ok(v) => json!({"result":v}),
+                                Err(e) => {
+                                    json!({"error":{"code":"GSM_LIBRARY_LIST_FAILED","message":e}})
+                                }
+                            };
+                            let _ = pending.reply.try_send(value);
+                        });
+                        continue;
+                    }
+                    Request::DetectGsm(_) => {
+                        thread::spawn(move || {
+                            let result = crate::gsm::catalog::detect();
+                            let value = match result {
+                                Ok(v) => json!({"result":v}),
+                                Err(e) => {
+                                    json!({"error":{"code":"GSM_DETECTION_FAILED","message":e}})
+                                }
+                            };
+                            let _ = pending.reply.try_send(value);
+                        });
+                        continue;
+                    }
+                    Request::InspectGsm(request) => {
+                        if self.gsm_read_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"GSM_LIBRARY_BUSY"}}));
+                            continue;
+                        }
+                        let busy = self.gsm_read_busy.clone();
+                        let cancelled = self.stop.clone();
+                        let shared = gsm_catalogue.clone();
+                        thread::spawn(move || {
+                            let result = crate::gsm::catalog::inspect(&request, &cancelled)
+                                .and_then(|c| {
+                                    let response = crate::gsm::catalog::response(&request, &c)?;
+                                    if let Some(shared) = shared {
+                                        if let Ok(mut state) = shared.lock() {
+                                            *state = Some(Arc::new(c));
+                                        }
+                                    }
+                                    Ok(response)
+                                });
+                            let value = match result {
+                                Ok(v) => json!({"result":v}),
+                                Err(e) => {
+                                    json!({"error":{"code":"GSM_LIBRARY_FAILED","message":e}})
+                                }
+                            };
+                            busy.store(false, Ordering::Release);
+                            let _ = pending.reply.try_send(value);
+                        });
+                        continue;
+                    }
+
                     Request::ProjectRules(request) => {
                         let result = self.service.project_rules(editor, &request);
                         let Ok(mut value) = result else {
@@ -710,6 +1580,104 @@ mod unix {
                             }
                         };
                         let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::PreparePublication(p) => {
+                        let response = self.changes.borrow_mut().prepare_publication(editor, p);
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::QueryPublication(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            json!({"result":crate::publication::query(&editor.project)})
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::PublishPdf(p) => {
+                        if self.service.target(editor) != p.target {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        if editor.revision != p.expected_revision {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"REVISION_CONFLICT"}}));
+                            continue;
+                        }
+                        if let Err(error) = self
+                            .changes
+                            .borrow_mut()
+                            .unrestricted_write_authorization(editor)
+                        {
+                            let _ = pending.reply.try_send(error);
+                            continue;
+                        }
+                        if self.publication_busy.load(Ordering::Acquire) {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"PUBLISHER_BUSY"}}));
+                            continue;
+                        }
+                        let plan = match crate::publication::output::prepare(
+                            &editor.project,
+                            p.set_id,
+                        )
+                        .and_then(|plan| plan.bind_request(&p))
+                        {
+                            Ok(plan) => plan,
+                            Err(message) => {
+                                let _ = pending.reply.try_send(json!({"error":{"code":"INVALID_PUBLICATION","message":message}}));
+                                continue;
+                            }
+                        };
+                        self.publication_busy.store(true, Ordering::Release);
+                        let busy = self.publication_busy.clone();
+                        let reply = pending.reply.clone();
+                        if thread::Builder::new().name("openarchi-pdf".into()).spawn(move || {
+                            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| plan.execute(&p.output_dir, &p.request_id)));
+                            let response = match result {
+                                Ok(Ok(receipt)) => json!({"result":receipt}),
+                                Ok(Err(message)) => json!({"error":{"code":"PUBLICATION_FAILED","message":message,"request_id":p.request_id}}),
+                                Err(_) => json!({"error":{"code":"PUBLICATION_WORKER_FAILED","request_id":p.request_id}}),
+                            };
+                            busy.store(false, Ordering::Release);
+                            let _ = reply.try_send(response);
+                        }).is_err() {
+                            self.publication_busy.store(false, Ordering::Release);
+                            let _ = pending.reply.try_send(json!({"error":{"code":"PUBLICATION_WORKER_UNAVAILABLE"}}));
+                        }
+                        continue;
+                    }
+                    Request::PublicationResult(p) => {
+                        if self.service.target(editor).instance_id != p.target.instance_id {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        let reply = pending.reply.clone();
+                        if thread::Builder::new().name("openarchi-pdf-readback".into()).spawn(move || {
+                            let response = match crate::publication::output::status(&p.output_dir, &p.request_id) {
+                                Ok(receipt) => {
+                                    let value=serde_json::to_value(receipt).expect("publication status serializes");
+                                    let original=value.get("receipt").and_then(|v|v.get("original_request")).or_else(||value.get("original_request")).filter(|v|!v.is_null());
+                                    if original.is_some_and(|v| v.get("target") != Some(&json!(p.target))) {
+                                        json!({"error":{"code":"ORIGINAL_TARGET_MISMATCH"}})
+                                    } else {json!({"result":value})}
+                                },
+                                Err(message) => json!({"error":{"code":"PUBLICATION_READBACK_FAILED","message":message}}),
+                            };
+                            let _ = reply.try_send(response);
+                        }).is_err() {
+                            let _ = pending.reply.try_send(json!({"error":{"code":"PUBLICATION_WORKER_UNAVAILABLE"}}));
+                        }
                         continue;
                     }
                     Request::QueryModelFigures(p) => {
@@ -1020,7 +1988,7 @@ mod unix {
                         break;
                     }
                     Request::InvokeWorkbench(p) => {
-                        self.enqueue_workbench(editor, p, pending.reply);
+                        self.enqueue_workbench(editor, p, pending.reply, object_tool);
                         break;
                     }
                     Request::WorkbenchOperation(p) => {
@@ -1036,12 +2004,25 @@ mod unix {
                         let _ = pending.reply.try_send(response);
                         continue;
                     }
+                    Request::ObjectTool(target) => {
+                        let response = if self.service.target(editor) != target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if let Some(session) = object_tool {
+                            json!({"result":session.readback(editor.document_session())})
+                        } else {
+                            json!({"error":{"code":"HOST_SESSION_UNAVAILABLE"}})
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
                     Request::Instances => {
                         let _=pending.reply.try_send(json!({"result":{"instances":[{"target":self.service.target(editor),"build_version":env!("CARGO_PKG_VERSION"),"build_identity":self.build_identity,"capability_version":crate::automation::CAPABILITY_VERSION,"connected":true}]}}));
                         continue;
                     }
                     Request::NativeSchema => {
-                        let _=pending.reply.try_send(json!({"result":{"schema":crate::automation_registry::schema(),"discovered_schema":crate::automation_registry::discovered_schema(),"commands":crate::automation_registry::command_names(),"prepare_output_schema":crate::automation_registry::preview_schema(),"spatial_intent_schema":crate::automation::intent::schema(),"mass_intent_schema":crate::automation::intent::mass_schema(),"parametric_proposal_schema":crate::automation::intent::parametric_schema(),"declared_check_preview_checks_schema":schemars::schema_for!(Vec<crate::constraints::Preview>),"task_update_schema":crate::automation::intent::update_schema(),"plugin_job_read_version":1,"mass_space_read_version":1,"environment_proposal_version":if environment.is_some(){1}else{0},"environment_proposal_schema":schemars::schema_for!(EnvironmentPropose),"version":1}}));
+                        let _ = pending
+                            .reply
+                            .try_send(native_schema_response(environment.is_some()));
                         continue;
                     }
                     Request::Search(p) => {
@@ -1089,7 +2070,7 @@ mod unix {
                                 json!({"error":{"code":"INVALID_CURSOR"}})
                             } else {
                                 let end = (offset + p.limit).min(matches.len());
-                                json!({"result":{"commands":matches[offset..end].iter().map(|name|json!({"name":name,"version":1,"native_type":*name!="story_elevation"})).collect::<Vec<_>>(),"next_cursor":(end<matches.len()).then(||format!("{binding}:{end}"))}})
+                                json!({"result":{"commands":matches[offset..end].iter().map(|name|json!({"name":name,"version":1,"native_type":crate::automation_registry::COMMANDS.contains(name)})).collect::<Vec<_>>(),"next_cursor":(end<matches.len()).then(||format!("{binding}:{end}"))}})
                             }
                         };
                         let _ = pending.reply.try_send(value);
@@ -1131,16 +2112,30 @@ mod unix {
                         }
                         continue;
                     }
+                    Request::PrepareScript(p) => {
+                        let result = self.changes.borrow_mut().prepare_script(editor, p);
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::InspectScript(p) => {
+                        let result = self.changes.borrow_mut().inspect_script(editor, p);
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
                     Request::PrepareNative(p) => {
-                        let result = self.changes.borrow_mut().prepare_native_with_originals(
+                        let catalogue = gsm_catalogue
+                            .as_ref()
+                            .and_then(|s| s.lock().ok().and_then(|s| s.clone()));
+                        let result = self.changes.borrow_mut().prepare_native_with_catalogue(
                             editor,
                             p.clone(),
                             admission.as_ref(),
+                            catalogue.as_deref(),
                         );
                         if admission.is_none()
                             && result["error"]["code"] == "CITED_ORIGINAL_ADMISSION_REQUIRED"
                         {
-                            match p.change.lower(editor).map_err(|message|json!({"error":{"code":"INVALID_NATIVE_COMMAND","message":message}})).and_then(|batch|editor.resolve_batch_commands(p.expected_revision,&batch).map(|(commands,_)|commands).map_err(|e|json!({"error":e}))) {
+                            match p.change.lower_with_catalogue(editor,catalogue.as_deref()).map_err(|message|json!({"error":{"code":"INVALID_NATIVE_COMMAND","message":message}})).and_then(|batch|editor.resolve_batch_commands(p.expected_revision,&batch).map(|(commands,_)|commands).map_err(|e|json!({"error":e}))) {
                                 Ok(commands) => self.defer_cited_originals(editor, repository, Request::PrepareNative(p), commands, pending.reply),
                                 Err(error) => { let _ = pending.reply.try_send(error); }
                             }
@@ -1230,6 +2225,14 @@ mod unix {
                     Request::Validate(query) => self.service.validate(editor, &query),
                     Request::CitedReady { .. } => {
                         unreachable!("internal continuation was unwrapped before dispatch")
+                    }
+                    Request::InstalledGsm(_)
+                    | Request::DetectGsm(_)
+                    | Request::InspectSurfaceCatalog(_)
+                    | Request::InspectGsm(_)
+                    | Request::QueryGsm(_)
+                    | Request::EvaluateGsm(_) => {
+                        unreachable!()
                     }
                     Request::Target => Ok(json!({"target":self.service.target(editor)})),
                     Request::Context(target) => {
@@ -1432,6 +2435,8 @@ mod unix {
                 Material::Plaster,
                 Shape::ConceptMass {
                     spec: crate::concept_mass::ConceptMassSpec {
+                        deformation: vec![],
+                        polyhedron: None,
                         arcs: vec![],
                         hole_arcs: vec![],
                         outline: vec![

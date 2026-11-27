@@ -65,6 +65,8 @@ impl AtelierApp {
             || self.guide_ui.values.is_some()
             || self.site_dialog.is_some()
             || self.process_ui.preview.is_some()
+            || self.host.object_tool.open
+            || self.gsm_manager_open()
             || self.workbench.configuration_open
             || egui::Popup::is_any_open(ctx)
     }
@@ -165,6 +167,9 @@ impl AtelierApp {
         let eligible = enabled && !self.canvas_keyboard_blocked(ui);
         let inside = position.is_some_and(|p| rect.contains(p))
             && (response.hovered() || response.is_pointer_button_down_on());
+        if inside && eligible {
+            self.remember_selection_window(owner, scope);
+        }
         let active = eligible && inside && self.canvas_selection_context(ui);
         let had_hover = self
             .canvas_pick
@@ -364,11 +369,7 @@ impl AtelierApp {
                 .map(|p| pos2(p.x as f32, p.y as f32))
                 .collect();
             if points.len() >= 3 {
-                painter.add(egui::Shape::convex_polygon(
-                    points.clone(),
-                    color.gamma_multiply(0.13),
-                    Stroke::NONE,
-                ));
+                Self::paint_selection_fragment(&painter, &points, color.gamma_multiply(0.13));
             }
             if points.len() == 2 {
                 painter.add(egui::Shape::line(points, Stroke::new(2., color)));
@@ -426,6 +427,23 @@ impl AtelierApp {
         );
         painter.galley(at + vec2(8., 6.), galley, INK);
     }
+
+    /// Fill an already triangulated (or camera-clipped convex) fragment.
+    /// Feathering each cap triangle produces unbounded miters at acute corners;
+    /// use its original vertices, as in the shared model/plan mesh painters.
+    pub(super) fn paint_selection_fragment(painter: &Painter, points: &[Pos2], color: Color32) {
+        if points.len() < 3 || points.iter().any(|p| !p.is_finite()) {
+            return;
+        }
+        let mut mesh = egui::Mesh::default();
+        for &point in points {
+            mesh.colored_vertex(point, color);
+        }
+        for i in 1..points.len() - 1 {
+            mesh.add_triangle(0, i as u32, i as u32 + 1);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
     pub(super) fn ensure_canvas_selection_mode(&mut self) {
         if self.host.document.editor.tool != Tool::Select {
             self.activate_named_tool_legacy("Arrow");
@@ -442,11 +460,15 @@ impl AtelierApp {
         let owner = Id::new(("figure_selection", figure.id));
         let response = ui.interact(rect, owner, Sense::click_and_drag());
         if status != crate::diagrams::Status::Current {
+            self.remember_selection_window(owner, &[]);
             self.selection_drag(ui, rect, &response, owner, false);
             self.canvas_candidate_input(ui, rect, &response, owner, Vec::new(), &[], false);
             return;
         }
-        if let Ok(mut paths) = crate::screen_selection::diagram_selection_paths(figure) {
+        if let Ok(mut paths) = crate::screen_selection::diagram_selection_paths(
+            figure,
+            &self.host.document.editor.project.surfaces,
+        ) {
             paths.retain(|p| {
                 self.host.document.editor.project.elements.iter().any(|e| {
                     e.id == p.id
@@ -466,14 +488,15 @@ impl AtelierApp {
             self.selection_paths_input(ui, rect, &response, owner, &paths, true);
             let selected = self.host.document.editor.selection_ids();
             for path in paths.iter().filter(|p| selected.contains(&p.id)) {
-                ui.painter_at(rect).add(egui::Shape::convex_polygon(
-                    path.points
+                Self::paint_selection_fragment(
+                    &ui.painter_at(rect),
+                    &path
+                        .points
                         .iter()
                         .map(|p| pos2(p.x as f32, p.y as f32))
-                        .collect(),
+                        .collect::<Vec<_>>(),
                     Color32::from_rgba_unmultiplied(25, 120, 65, 65),
-                    Stroke::NONE,
-                ));
+                );
             }
         }
     }

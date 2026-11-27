@@ -102,6 +102,8 @@ fn mass(p: &mut Project, x: f64, y: f64) -> u64 {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: vec![

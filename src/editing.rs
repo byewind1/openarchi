@@ -10,11 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EditState {
-    /// Outer groups precede inner groups; each membership is an element id.
+    /// Each membership is an element id; nesting follows set containment.
     pub groups: Vec<Vec<u64>>,
     pub locked: BTreeSet<u64>,
     pub suspend_groups: bool,
     pub autogroup: bool,
+    /// Explicit 2D display levels (1 front, 14 back); absent uses the type default.
+    pub display_order: BTreeMap<u64, u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +74,14 @@ pub enum EditCommand {
 }
 
 pub fn bounds(project: &Project, element: &Element) -> Option<(Point, Point)> {
-    let points = geometry::element_plan_outline(project, element);
+    let points = if let Shape::Morph { spec } = &element.shape {
+        spec.vertices
+            .iter()
+            .map(|p| Point::new(p[0], p[1]))
+            .collect()
+    } else {
+        geometry::element_plan_outline(project, element)
+    };
     if points.is_empty() {
         return None;
     }
@@ -114,6 +123,10 @@ fn intersection(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
 fn segment(e: &Element) -> Option<(Point, Point)> {
     match &e.shape {
         Shape::Wall { start, end, .. } if e.wall_contour.is_none() => Some((*start, *end)),
+        Shape::Drafting { spec } => spec
+            .path()
+            .filter(|(points, arcs)| points.len() == 2 && arcs.iter().all(Option::is_none))
+            .map(|(points, _)| (points[0], points[1])),
         Shape::Polyline { points, arcs }
             if points.len() == 2 && arcs.iter().all(Option::is_none) =>
         {
@@ -124,6 +137,17 @@ fn segment(e: &Element) -> Option<(Point, Point)> {
 }
 fn set_segment(e: &mut Element, a: Point, b: Point) {
     match &mut e.shape {
+        Shape::Drafting { spec } => {
+            if matches!(
+                spec.geometry,
+                crate::drafting::DraftingGeometry::Path { .. }
+            ) {
+                spec.geometry = crate::drafting::DraftingGeometry::Path {
+                    points: vec![a, b],
+                    arcs: vec![],
+                };
+            }
+        }
         Shape::Wall { start, end, .. } => {
             *start = a;
             *end = b;
@@ -165,6 +189,18 @@ pub(crate) fn transform(
         return Ok(());
     }
     match &mut e.shape {
+        Shape::GsmObject { spec } => {
+            if mirror || (scale - 1.).abs() > 1e-8 {
+                return Err(
+                    "GSM instances support move and rotate; resizing requires object parameters"
+                        .into(),
+                );
+            }
+            spec.position = f(spec.position);
+            spec.rotation_degrees += angle;
+        }
+
+        Shape::Drafting { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
         Shape::ConceptMass { spec } => spec.transform(f),
         Shape::Zone { spec } => spec.transform(f),
         Shape::Roof { spec } => {
@@ -207,6 +243,16 @@ pub(crate) fn transform(
             *min = Point::new(a.x.min(b.x), a.y.min(b.y));
             *max = Point::new(a.x.max(b.x), a.y.max(b.y));
         }
+        Shape::Morph { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::Railing { spec } => {
+            spec.start = f(spec.start);
+            spec.end = f(spec.end);
+            spec.post_spacing *= scale;
+            spec.post_width *= scale;
+            spec.post_depth *= scale;
+            spec.rail_width *= scale;
+            spec.validate()?;
+        }
         Shape::Stair { spec } => {
             spec.start = f(spec.start);
             spec.end = f(spec.end);
@@ -248,68 +294,25 @@ impl Editor {
 
     // Scope-aware selection setters must expand a new group's membership
     // independently of the previous viewport's allowed set.
-    pub(crate) fn expanded_selection_unscoped(&self, mut ids: Vec<u64>) -> Vec<u64> {
-        if !self.project.edit_state.suspend_groups {
-            loop {
-                let n = ids.len();
-                for group in &self.project.edit_state.groups {
-                    if group.iter().any(|id| ids.contains(id)) {
-                        ids.extend(group);
-                    }
-                }
-                ids.sort_unstable();
-                ids.dedup();
-                if n == ids.len() {
-                    break;
-                }
-            }
-        }
-        ids.retain(|id| {
-            self.project
-                .elements
-                .iter()
-                .any(|e| e.id == *id && e.worksheet == self.project.plan_options.active_worksheet)
-        });
-        ids
+    pub(crate) fn expanded_selection_unscoped(&self, ids: Vec<u64>) -> Vec<u64> {
+        expanded_selection_in(&self.project, ids)
     }
     pub fn edit(&mut self, command: EditCommand) -> Result<usize, String> {
         let ids = self.selection_ids();
-        if ids.is_empty()
-            && !matches!(
-                command,
-                EditCommand::UnlockAll | EditCommand::SuspendGroups | EditCommand::Autogroup
-            )
-        {
-            return Err("Select elements first".into());
-        }
-        let mut affected = ids.clone();
-        // Hosted elements follow their selected wall in every geometry operation.
-        for e in &self.project.elements {
-            if let Shape::Opening { host_wall, .. } = e.shape {
-                if ids.contains(&host_wall) {
-                    affected.push(e.id);
-                }
+        let context = self
+            .gsm_creation_context
+            .as_deref()
+            .unwrap_or_else(|| self.project_identity());
+        let (candidate, result, count) = match plan_edit(&self.project, &ids, &command, context) {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.status = error.clone();
+                return Err(error);
             }
-        }
-        affected.sort_unstable();
-        affected.dedup();
-        if !matches!(
-            command,
-            EditCommand::Unlock
-                | EditCommand::UnlockAll
-                | EditCommand::SuspendGroups
-                | EditCommand::Autogroup
-        ) && affected.iter().any(|id| self.locked_element(*id))
-        {
-            return Err("Selection contains locked elements".into());
-        }
-        let mut candidate = self.project.clone();
-        let result = apply_edit(&mut candidate, &affected, &command)?;
-        candidate.validate()?;
+        };
         let before = std::mem::replace(&mut self.project, candidate);
+        // One complete cached geometry/input/transition guard, one history entry.
         if !self.commit_checked(before) {
-            // The shared transition/geometry guard already restored the project.
-            // Preserve its refusal and do not turn a rolled-back edit into success.
             return Err(self.status.clone());
         }
         if let Some(ids) = result {
@@ -317,9 +320,109 @@ impl Editor {
         }
         self.last_edit = Some(command);
         self.status = "Edit applied".into();
-        Ok(affected.len())
+        Ok(count)
+    }
+    pub(crate) fn preview_edit(
+        &self,
+        ids: &[u64],
+        command: &EditCommand,
+    ) -> Result<(Project, Vec<u64>), String> {
+        let ids = expanded_selection_in(&self.project, ids.to_vec());
+        let context = self
+            .gsm_creation_context
+            .as_deref()
+            .unwrap_or_else(|| self.project_identity());
+        let (candidate, selection, _) = plan_edit(&self.project, &ids, command, context)?;
+        self.validate_preview_geometry(&candidate)?;
+        Ok((candidate, selection.unwrap_or(ids)))
     }
 }
+
+pub(crate) fn expanded_selection_in(project: &Project, mut ids: Vec<u64>) -> Vec<u64> {
+    if !project.edit_state.suspend_groups {
+        loop {
+            let n = ids.len();
+            for group in &project.edit_state.groups {
+                if group.iter().any(|id| ids.contains(id)) {
+                    ids.extend(group);
+                }
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            if n == ids.len() {
+                break;
+            }
+        }
+    }
+    ids.retain(|id| {
+        project
+            .elements
+            .iter()
+            .any(|e| e.id == *id && e.worksheet == project.plan_options.active_worksheet)
+    });
+    ids
+}
+
+/// Pure candidate planning, shared by pointer/numeric previews and commits.
+/// Input/source validation belongs to the calling Editor or reference candidate.
+pub(crate) fn plan_edit(
+    project: &Project,
+    ids: &[u64],
+    command: &EditCommand,
+    document: &str,
+) -> Result<(Project, Option<Vec<u64>>, usize), String> {
+    if ids.is_empty()
+        && !matches!(
+            command,
+            EditCommand::UnlockAll | EditCommand::SuspendGroups | EditCommand::Autogroup
+        )
+    {
+        return Err("Select elements first".into());
+    }
+    let mut affected = ids.to_vec();
+    for e in &project.elements {
+        if let Shape::Opening { host_wall, .. } = e.shape {
+            if ids.contains(&host_wall) {
+                affected.push(e.id);
+            }
+        }
+    }
+    affected.sort_unstable();
+    affected.dedup();
+    if !matches!(
+        command,
+        EditCommand::Unlock
+            | EditCommand::UnlockAll
+            | EditCommand::SuspendGroups
+            | EditCommand::Autogroup
+    ) && affected
+        .iter()
+        .any(|id| Editor::element_is_locked(project, *id))
+    {
+        return Err("Selection contains locked elements".into());
+    }
+    let mut candidate = project.clone();
+    let selection = apply_edit(&mut candidate, &affected, command)?;
+    candidate
+        .edit_state
+        .display_order
+        .retain(|id, _| candidate.elements.iter().any(|e| e.id == *id));
+    let existing = project
+        .elements
+        .iter()
+        .map(|e| e.id)
+        .collect::<std::collections::HashSet<_>>();
+    for e in &mut candidate.elements {
+        if !existing.contains(&e.id) {
+            if let Shape::GsmObject { spec } = &mut e.shape {
+                spec.random_seed = crate::gsm::tool::instance_random_seed(document, e.id);
+            }
+        }
+    }
+    crate::design_process::service::guard_transition(project, &candidate, false)?;
+    Ok((candidate, selection, affected.len()))
+}
+
 pub(crate) fn apply_edit(
     p: &mut Project,
     ids: &[u64],
@@ -421,6 +524,22 @@ pub(crate) fn apply_edit(
                 return Err("Invalid edit parameters".into());
             }
             for e in p.elements.iter_mut().filter(|e| ids.contains(&e.id)) {
+                if matches!(e.shape, Shape::Drafting { .. }) {
+                    e.shape = crate::polyline_edit::changed_shape(
+                        e,
+                        Some(node),
+                        None,
+                        if chamfer {
+                            crate::polyline_edit::PolylineChange::Chamfer(radius)
+                        } else {
+                            crate::polyline_edit::PolylineChange::Fillet(radius)
+                        },
+                        Point::default(),
+                        Point::default(),
+                    )?;
+                    continue;
+                }
+
                 let Shape::Polyline { points, arcs } = &mut e.shape else {
                     return Err("Select straight polylines".into());
                 };
@@ -495,10 +614,13 @@ pub(crate) fn apply_edit(
                     .iter()
                     .enumerate()
                     .filter(|(_, g)| g.iter().any(|id| ids.contains(id)))
-                    .filter(|(i, g)| {
-                        !p.edit_state.groups[..*i]
-                            .iter()
-                            .any(|parent| g.iter().all(|id| parent.contains(id)))
+                    .filter(|(_, g)| {
+                        // Membership, rather than saved order, determines an
+                        // outer group. A subgroup can be created while groups
+                        // are suspended and precede its containing group.
+                        !p.edit_state.groups.iter().any(|parent| {
+                            parent.len() > g.len() && g.iter().all(|id| parent.contains(id))
+                        })
                     })
                     .map(|(i, _)| i)
                     .collect();
@@ -515,26 +637,7 @@ pub(crate) fn apply_edit(
         EditCommand::Lock => p.edit_state.locked.extend(ids),
         EditCommand::Unlock => p.edit_state.locked.retain(|id| !ids.contains(id)),
         EditCommand::UnlockAll => p.edit_state.locked.clear(),
-        EditCommand::Order(order) => match order {
-            0 => p.elements.sort_by_key(|e| e.id),
-            2 => p.elements.sort_by_key(|e| ids.contains(&e.id)),
-            -2 => p.elements.sort_by_key(|e| !ids.contains(&e.id)),
-            1 => {
-                for i in (0..p.elements.len().saturating_sub(1)).rev() {
-                    if ids.contains(&p.elements[i].id) && !ids.contains(&p.elements[i + 1].id) {
-                        p.elements.swap(i, i + 1);
-                    }
-                }
-            }
-            -1 => {
-                for i in 1..p.elements.len() {
-                    if ids.contains(&p.elements[i].id) && !ids.contains(&p.elements[i - 1].id) {
-                        p.elements.swap(i, i - 1);
-                    }
-                }
-            }
-            _ => return Err("Invalid edit parameters".into()),
-        },
+        EditCommand::Order(order) => crate::display_order::apply(p, ids, order)?,
         EditCommand::Transform {
             offset,
             origin,
@@ -602,6 +705,9 @@ pub(crate) fn apply_edit(
                             mirror && n % 2 == 1,
                             Point::new(offset.x * n as f64, offset.y * n as f64),
                         )?;
+                        if let Some(level) = p.edit_state.display_order.get(&e.id).copied() {
+                            p.edit_state.display_order.insert(copy.id, level);
+                        }
                         added.push(copy.id);
                         p.elements.push(copy);
                     }
@@ -907,6 +1013,11 @@ pub(crate) fn apply_edit(
                 return Err("Invalid edit parameters".into());
             }
             for e in p.elements.iter_mut().filter(|e| ids.contains(&e.id)) {
+                if let Shape::Drafting { spec } = &mut e.shape {
+                    *spec = spec.offset_path(distance)?;
+                    continue;
+                }
+
                 if let Shape::Polyline { points, arcs } = &mut e.shape {
                     if distance.abs() < 1e-6 {
                         continue;
@@ -999,6 +1110,74 @@ pub(crate) fn apply_edit(
     }
     Ok(None)
 }
+
+/// A finite display candidate for independent GSM whole-object edits. Reuses
+/// apply_edit/transform, with no full Project copy, validation or undo history.
+/// Confirmation still executes the normal authoritative edit transaction.
+pub(crate) fn gsm_preview_elements(
+    editor: &Editor,
+    ids: &[u64],
+    command: &EditCommand,
+) -> Result<Vec<Element>, String> {
+    if ids.is_empty() || ids.iter().any(|id| editor.locked_element(*id)) {
+        return Err("Selection contains locked elements".into());
+    }
+    let elements = editor
+        .project
+        .elements
+        .iter()
+        .filter(|e| ids.contains(&e.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if elements.len() != ids.len()
+        || elements
+            .iter()
+            .any(|e| !matches!(e.shape, Shape::GsmObject { .. }))
+    {
+        return Err("GSM whole-object preview requires objects".into());
+    }
+    let copies = match command {
+        EditCommand::Transform { copies, .. } => *copies,
+        EditCommand::Elevate(_) => 0,
+        _ => return Err("Unsupported GSM preview command".into()),
+    };
+    if editor
+        .project
+        .elements
+        .len()
+        .saturating_add(elements.len().saturating_mul(copies))
+        > 100_000
+    {
+        return Err("Invalid project size".into());
+    }
+    // Only the selection and metadata needed by the shared pure edit planner.
+    let mut input = Project {
+        elements,
+        next_id: editor.project.next_id,
+        stories: editor.project.stories.clone(),
+        edit_state: editor.project.edit_state.clone(),
+        ..Project::default()
+    };
+    let selected = apply_edit(&mut input, ids, command)?.unwrap_or_else(|| ids.to_vec());
+    let context = editor
+        .gsm_creation_context
+        .as_deref()
+        .unwrap_or_else(|| editor.project_identity());
+    let mut output = Vec::with_capacity(selected.len());
+    for mut element in input
+        .elements
+        .into_iter()
+        .filter(|e| selected.contains(&e.id))
+    {
+        if !ids.contains(&element.id)
+            && let Shape::GsmObject { spec } = &mut element.shape
+        {
+            spec.random_seed = crate::gsm::tool::instance_random_seed(context, element.id);
+        }
+        output.push(element);
+    }
+    Ok(output)
+}
 fn elevate(e: &mut Element, dz: f64) -> Result<(), String> {
     if matches!(e.shape, Shape::Slab { .. }) {
         let mut c = crate::slab_geometry::contour(e);
@@ -1006,8 +1185,11 @@ fn elevate(e: &mut Element, dz: f64) -> Result<(), String> {
         return crate::slab_geometry::sync(e, c);
     }
     match &mut e.shape {
-        Shape::ConceptMass { spec } => spec.bottom_offset += dz,
+        Shape::ConceptMass { spec } => {
+            spec.set_envelope(spec.envelope_height(), spec.envelope_bottom() + dz)?
+        }
         Shape::Zone { spec } => spec.bottom_offset += dz,
+        Shape::GsmObject { spec } => spec.bottom_offset += dz,
         Shape::Wall { .. } => {
             let geometry = &mut e
                 .wall_settings
@@ -1261,12 +1443,18 @@ mod tests {
         e.set_selection(vec![1]);
         e.edit(EditCommand::Order(2)).unwrap();
         assert_eq!(
-            e.project.elements.iter().map(|e| e.id).collect::<Vec<_>>(),
+            crate::display_order::elements(&e.project)
+                .iter()
+                .map(|e| e.id)
+                .collect::<Vec<_>>(),
             vec![2, 3, 1]
         );
         e.undo();
         assert_eq!(
-            e.project.elements.iter().map(|e| e.id).collect::<Vec<_>>(),
+            crate::display_order::elements(&e.project)
+                .iter()
+                .map(|e| e.id)
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
     }

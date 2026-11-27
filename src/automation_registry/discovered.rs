@@ -34,6 +34,22 @@ pub struct RegisteredCreate {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RegisteredEdit {
+    Worksheet {
+        edit: crate::worksheet::WorksheetEdit,
+    },
+    ImportSurfaces {
+        candidate_ids: Vec<String>,
+    },
+    CopyGsm {
+        targets: Vec<u64>,
+        offset: XY,
+        #[serde(default = "one_copy")]
+        copies: usize,
+    },
+    PatchSpatial {
+        target: Reference,
+        patch: crate::spatial_edit::SpatialPatch,
+    },
     Constraint {
         edit: crate::constraints::Edit,
     },
@@ -65,6 +81,9 @@ pub enum RegisteredEdit {
     },
     Set3dStyle {
         style: crate::view_settings::Model3dStyle,
+    },
+    Cutaway {
+        edit: crate::cutaway::CutawayEdit,
     },
     SetStoryElevation {
         story: u32,
@@ -118,6 +137,23 @@ impl DiscoveredBatch {
             .iter()
             .map(|e| {
                 Ok(match e {
+                    RegisteredEdit::Worksheet { edit } => Edit::Worksheet { edit: edit.clone() },
+                    RegisteredEdit::ImportSurfaces { candidate_ids } => Edit::ImportSurfaces {
+                        candidate_ids: candidate_ids.clone(),
+                    },
+                    RegisteredEdit::CopyGsm {
+                        targets,
+                        offset,
+                        copies,
+                    } => Edit::CopyGsm {
+                        targets: targets.clone(),
+                        offset: *offset,
+                        copies: *copies,
+                    },
+                    RegisteredEdit::PatchSpatial { target, patch } => Edit::PatchSpatial {
+                        target: target.clone(),
+                        patch: patch.clone(),
+                    },
                     RegisteredEdit::Terrain { edit } => Edit::Terrain { edit: edit.clone() },
                     RegisteredEdit::Evidence { edit } => Edit::Evidence { edit: edit.clone() },
                     RegisteredEdit::MassSpace { edit } => Edit::MassSpace { edit: edit.clone() },
@@ -138,6 +174,7 @@ impl DiscoveredBatch {
                         context: context.clone(),
                     },
                     RegisteredEdit::Set3dStyle { style } => Edit::Set3dStyle { style: *style },
+                    RegisteredEdit::Cutaway { edit } => Edit::Cutaway { edit: edit.clone() },
                     RegisteredEdit::SetStoryElevation { story, elevation } => {
                         Edit::SetStoryElevation {
                             story: *story,

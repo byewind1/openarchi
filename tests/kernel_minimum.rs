@@ -67,6 +67,30 @@ fn create(kind: &str, origin: f64, delta: f64) -> Result<Editor, String> {
         "polyline" => {
             e.place_polyline(vec![p(0., 0.), p(0.01 + delta, 0.)], vec![])?;
         }
+        "drafting_text" => {
+            let mut candidate = Project::default();
+            candidate.add(
+                0,
+                atelier_bim::model::Material::Plaster,
+                atelier_bim::model::Shape::Drafting {
+                    spec: atelier_bim::drafting::DraftingSpec {
+                        geometry: atelier_bim::drafting::DraftingGeometry::Text {
+                            position: p(0., 0.),
+                            text: "CAD label".into(),
+                            height: 0.2,
+                            angle_degrees: 0.,
+                            width_factor: 1.,
+                        },
+                        style: Default::default(),
+                        source_identity: Some("test:drafting-label".into()),
+                    },
+                },
+            );
+            e.apply(ModelCommand::AddElements {
+                elements: candidate.elements,
+                group: false,
+            })?;
+        }
         _ => unreachable!(),
     }
     Ok(e)
@@ -269,7 +293,15 @@ fn seeded_supported_transform_roundtrips_keep_eight_families_valid() {
 fn invalid_updates_identify_each_family_and_preserve_real_redo_and_ids() {
     use atelier_bim::model::Shape;
     for kind in [
-        "wall", "slab", "column", "beam", "roof", "stair", "opening", "polyline",
+        "wall",
+        "slab",
+        "column",
+        "beam",
+        "roof",
+        "stair",
+        "opening",
+        "polyline",
+        "drafting_text",
     ] {
         let mut e = create(kind, 0., 0.).unwrap();
         let ids = e.project.elements.iter().map(|e| e.id).collect();
@@ -287,6 +319,12 @@ fn invalid_updates_identify_each_family_and_preserve_real_redo_and_ids() {
         let selection = e.selection_ids();
         let mut bad = e.project.elements[if kind == "opening" { 1 } else { 0 }].clone();
         match &mut bad.shape {
+            Shape::GsmObject { spec } => {
+                spec.parameters.insert("__unsupported".into(), 0.);
+            }
+            Shape::Drafting { spec } => spec.style.line_width_mm = -1.,
+            Shape::Morph { spec } => spec.faces[0][0] = u32::MAX,
+            Shape::Railing { spec } => spec.height = 0.,
             Shape::ConceptMass { spec } => spec.height = 0.,
             Shape::Zone { spec } => spec.height = 0.,
             Shape::Wall { height, .. }

@@ -10,7 +10,11 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-pub const PARSER_VERSION: u32 = 3;
+#[path = "cad_import_preferences.rs"]
+pub mod import_preferences;
+pub mod model_display;
+
+pub const PARSER_VERSION: u32 = 4;
 pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Blob {
@@ -113,6 +117,9 @@ pub struct Underlay {
     pub worksheet: u64,
     pub source: u64,
     pub transform: Transform,
+    /// Optional exact visibility boundary in immutable source coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<crate::cad_frame::CadFrame>,
     pub visible: bool,
     pub show_3d: bool,
     #[serde(default)]
@@ -130,16 +137,44 @@ impl Underlay {
         &'a self,
         data: &'a Data,
     ) -> impl Iterator<Item = [glam::DVec3; 2]> + 'a {
+        self.model_segments_at(data, &self.transform)
+    }
+    /// Render a derived Trace placement without mutating the source placement.
+    pub fn model_segments_at<'a>(
+        &'a self,
+        data: &'a Data,
+        transform: &'a Transform,
+    ) -> impl Iterator<Item = [glam::DVec3; 2]> + 'a {
+        let frame = self.frame.as_ref().map(|frame| frame.geometry());
         data.primitives
             .iter()
             .filter(|p| p.text.is_none() && !self.hidden_layers.contains(&p.layer))
             .flat_map(|p| p.points.windows(2))
-            .map(|pair| {
-                std::array::from_fn(|i| {
-                    let p = self.transform.world(pair[i]);
-                    glam::DVec3::new(p.x, p.y, self.transform.elevation)
+            .flat_map(move |pair| {
+                let a = Point::new(pair[0][0], pair[0][1]);
+                let b = Point::new(pair[1][0], pair[1][1]);
+                let pieces = match &frame {
+                    None => SegmentPieces::Whole(Some([a, b])),
+                    Some(Ok(geometry)) => {
+                        SegmentPieces::Clipped(geometry.clip_segment(a, b).into_iter())
+                    }
+                    Some(Err(_)) => SegmentPieces::Whole(None),
+                };
+                pieces.map(move |pair| {
+                    pair.map(|p| {
+                        let p = transform.world([p.x, p.y]);
+                        glam::DVec3::new(p.x, p.y, transform.elevation)
+                    })
                 })
             })
+    }
+    /// A frame may include blank source area; do not intersect its bounds with
+    /// the original report extents or the user's chosen frame would disappear.
+    pub fn visible_native_bounds(&self, source_bounds: Option<[f64; 4]>) -> Option<[f64; 4]> {
+        match &self.frame {
+            Some(frame) => frame.geometry().ok().map(|g| g.bounds),
+            None => source_bounds,
+        }
     }
     pub fn grey(&self) -> u8 {
         40u8.saturating_add(self.fade)
@@ -150,6 +185,19 @@ impl Underlay {
                 Some(w) => self.worksheet == w,
                 None => self.show_plan,
             }
+    }
+}
+enum SegmentPieces {
+    Whole(Option<[Point; 2]>),
+    Clipped(std::vec::IntoIter<[Point; 2]>),
+}
+impl Iterator for SegmentPieces {
+    type Item = [Point; 2];
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Whole(pair) => pair.take(),
+            Self::Clipped(parts) => parts.next(),
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -206,12 +254,28 @@ pub struct Text {
     pub height: f64,
     pub angle: f64,
 }
+/// Exact editable source geometry. Display samples remain independent derived data.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExactPrimitive {
+    pub identity: String,
+    pub layer: String,
+    pub spec: crate::drafting::DraftingSpec,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Data {
     pub version: u32,
     #[serde(default)]
     pub source_sha256: String,
     pub primitives: Vec<Primitive>,
+    #[serde(default)]
+    pub exact_primitives: Vec<ExactPrimitive>,
+    /// True only when the original entity stream was examined for exact conversion.
+    #[serde(default)]
+    pub exact_complete: bool,
+    #[serde(default)]
+    pub exact_losses: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub exact_warnings: BTreeSet<String>,
     pub report: Report,
     #[serde(skip)]
     pub index: rstar::RTree<Indexed>,
@@ -232,6 +296,10 @@ impl PartialEq for Data {
         self.version == other.version
             && self.source_sha256 == other.source_sha256
             && self.primitives == other.primitives
+            && self.exact_primitives == other.exact_primitives
+            && self.exact_complete == other.exact_complete
+            && self.exact_losses == other.exact_losses
+            && self.exact_warnings == other.exact_warnings
             && self.report == other.report
     }
 }
@@ -414,7 +482,7 @@ pub fn store(bytes: &[u8], directory: &Path, extension: &str) -> Result<Blob, St
 fn cached_data(blob: &Blob, dxf_hash: &str, allow_previous: bool) -> Result<Data, String> {
     let bytes = blob.bytes()?;
     let data: Data = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if (data.version != PARSER_VERSION && !(allow_previous && data.version == 2))
+    if (data.version != PARSER_VERSION && !(allow_previous && matches!(data.version, 2 | 3)))
         || data.source_sha256 != dxf_hash
     {
         return Err("CAD cache does not match its source".into());
@@ -443,6 +511,18 @@ impl Source {
                     Ok(data)
                 },
             )?;
+            if !data.exact_complete {
+                // Rebuild only from the frozen, hash-checked DXF, never from sampled paths.
+                data = crate::dxf::reference::parse(&dxf)?;
+                if data.report.text_encoding.as_deref() != Some("UTF-8")
+                    && data.report.text_encoding != self.report.text_encoding
+                {
+                    return Err(
+                        "CAD text interpretation changed; update the source to review layers"
+                            .into(),
+                    );
+                }
+            }
             data.rebuild_index();
             self.data = Some(Arc::new(data));
             Ok(())
@@ -451,6 +531,46 @@ impl Source {
             self.load_error = Some(error.clone());
         }
         result
+    }
+}
+fn exact_valid(p: &ExactPrimitive) -> bool {
+    use crate::drafting::DraftingGeometry;
+    let point = |p: &Point| p.finite() && p.x.abs() <= 1e12 && p.y.abs() <= 1e12;
+    let geometry = match &p.spec.geometry {
+        DraftingGeometry::Annotation { .. }
+        | DraftingGeometry::Spline { .. }
+        | DraftingGeometry::GridElement { .. } => false,
+        DraftingGeometry::Path { points, arcs } => {
+            points.iter().all(point)
+                && arcs
+                    .iter()
+                    .flatten()
+                    .all(|a| a.radius.is_finite() && a.radius > 0.)
+        }
+        DraftingGeometry::Fill { rings } => rings.iter().flatten().all(point),
+        DraftingGeometry::Point { position } => point(position),
+        DraftingGeometry::Text {
+            position,
+            height,
+            angle_degrees,
+            width_factor,
+            ..
+        } => {
+            point(position)
+                && height.is_finite()
+                && *height > 0.
+                && angle_degrees.is_finite()
+                && width_factor.is_finite()
+        }
+    };
+    geometry && p.spec.style.line_width_mm.is_finite() && p.spec.style.line_width_mm >= 0.
+}
+fn exact_points(p: &ExactPrimitive) -> usize {
+    use crate::drafting::DraftingGeometry;
+    match &p.spec.geometry {
+        DraftingGeometry::Path { points, .. } => points.len(),
+        DraftingGeometry::Fill { rings } => rings.iter().map(Vec::len).sum(),
+        _ => 1,
     }
 }
 pub fn validate_data(data: &Data) -> Result<(), String> {
@@ -466,6 +586,14 @@ pub fn validate_data(data: &Data) -> Result<(), String> {
             .source_sha256
             .bytes()
             .all(|v| v.is_ascii_hexdigit() && !v.is_ascii_uppercase())
+        || data.exact_primitives.len() > 1_000_000
+        || data.exact_primitives.iter().any(|p| !exact_valid(p))
+        || data
+            .exact_primitives
+            .iter()
+            .map(exact_points)
+            .sum::<usize>()
+            > 4_000_000
         || data.primitives.len() > 1_000_000
         || data
             .primitives
@@ -536,6 +664,9 @@ pub fn validate(doc: &DrawingDocument) -> Result<(), String> {
     }
     for u in &doc.cad_underlays {
         u.transform.validate()?;
+        if let Some(frame) = &u.frame {
+            frame.validate()?;
+        }
         if u.id == 0
             || !ids.insert(u.id)
             || !doc.worksheet_exists(u.worksheet)
@@ -586,6 +717,12 @@ pub fn snap_underlay(
     point: Point,
     tolerance: f64,
 ) -> Option<Point> {
+    let frame = underlay
+        .frame
+        .as_ref()
+        .map(|frame| frame.geometry())
+        .transpose()
+        .ok()?;
     let q = transform.native(point);
     let radius = tolerance / transform.metres_per_unit;
     let mut best = None;
@@ -595,6 +732,12 @@ pub fn snap_underlay(
             continue;
         }
         for &endpoint in &primitive.endpoints {
+            if frame
+                .as_ref()
+                .is_some_and(|g| !g.contains(Point::new(endpoint[0], endpoint[1]), 0.))
+            {
+                continue;
+            }
             let world = transform.world(endpoint);
             let d = world.distance(point);
             if d < distance {
@@ -624,7 +767,7 @@ pub fn prepare(path: &Path, converter: Option<&Path>, cache: &Path) -> Result<So
     let mut conversion_ms = 0.;
     let dxf_bytes = if ext == "dwg" {
         let exe = converter.ok_or(
-            "DWG converter unavailable. Choose a local LibreDWG dwg2dxf executable in this dialog.",
+            "DWG converter unavailable. Configure it in Work Environment > DWG / DXF import settings.",
         )?;
         let exe = exe
             .canonicalize()
@@ -830,10 +973,11 @@ pub fn attach(
         worksheet,
         source: source.id,
         transform,
+        frame: None,
         visible: true,
         show_3d: false,
         show_plan: false,
-        locked: true,
+        locked: false,
         fade: 60,
         xray: false,
         hidden_layers: BTreeSet::new(),

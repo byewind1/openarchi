@@ -107,7 +107,13 @@ fn registry_is_generated_from_wire_and_rejects_unknown_fields() {
     for name in COMMANDS {
         let d = describe(name).expect(name);
         assert_eq!(d["name"], name);
-        assert_eq!(d["units"]["angle"], "degrees");
+        assert!(
+            d["units"].is_object(),
+            "{name} must declare its applicable units"
+        );
+        if let Some(angle) = d["units"].get("angle") {
+            assert_eq!(angle, "degrees", "{name}");
+        }
     }
     assert!(describe("shell").is_none());
     let mut b = batch();

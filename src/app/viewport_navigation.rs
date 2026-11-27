@@ -314,38 +314,26 @@ impl AtelierApp {
                     );
                 }
                 for page in &project.drawings.pages {
-                    if page
-                        .placement
-                        .as_ref()
-                        .is_some_and(|p| p.visible && p.worksheet.is_none())
-                    {
-                        points.extend(
-                            [
-                                [0., 0.],
-                                [page.pixels[0] as f64, 0.],
-                                [0., page.pixels[1] as f64],
-                                [page.pixels[0] as f64, page.pixels[1] as f64],
-                            ]
-                            .map(|p| self.source_world(page.id, p)),
-                        );
+                    if page.placement.as_ref().is_some_and(|p| {
+                        p.visible
+                            && p.worksheet.is_none()
+                            && p.story == self.host.document.editor.story
+                    }) {
+                        points.extend(self.drawing_frame_points(page.id, false));
                     }
                 }
                 for u in &project.drawings.cad_underlays {
                     if u.visible_in_plan(None) {
-                        if let Some(b) = project
+                        let source_bounds = project
                             .drawings
                             .cad_sources
                             .iter()
                             .find(|s| s.id == u.source)
-                            .and_then(|s| s.report.bounds)
-                        {
-                            points.extend(
-                                [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]
-                                    .map(|p| u.transform.world(p)),
-                            );
-                        }
+                            .and_then(|s| s.report.bounds);
+                        points.extend(self.cad_visible_plan_points(u, source_bounds));
                     }
                 }
+                points.extend(self.trace_content_points());
                 self.fit_plan_points_in_viewport(points, size);
             }
         }
@@ -619,16 +607,34 @@ impl AtelierApp {
         if self.navigation.owner != Some(pane) || self.navigation.mode == Mode::Edit {
             return;
         }
-        if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| r.contains(p))) {
-            ui.ctx().set_cursor_icon(match self.navigation.mode {
-                Mode::Zoom => CursorIcon::ZoomIn,
-                Mode::Orbit => CursorIcon::Grab,
-                Mode::Explore if self.navigation.explore_pan_anchor.is_some() => {
-                    CursorIcon::Grabbing
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let on_canvas = ui.input(|i| i.focused)
+            && ui.rect_contains_pointer(r)
+            && !egui::Popup::is_any_open(ui.ctx())
+            && !self.menu_gated();
+        if on_canvas && let Some(pos) = pointer.filter(|p| r.contains(*p)) {
+            if self.navigation.mode == Mode::Orbit {
+                let panning = ui.input(|i| {
+                    i.pointer.button_down(PointerButton::Secondary)
+                        || i.pointer.button_down(PointerButton::Middle)
+                });
+                if panning {
+                    ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                } else {
+                    let dragging = ui.input(|i| i.pointer.button_down(PointerButton::Primary));
+                    ui.ctx().set_cursor_icon(CursorIcon::None);
+                    crate::transfer_cursor::paint_orbit_state(&ui.painter_at(r), pos, dragging);
                 }
-                Mode::Explore => CursorIcon::Crosshair,
-                Mode::Edit => CursorIcon::Default,
-            });
+            } else {
+                ui.ctx().set_cursor_icon(match self.navigation.mode {
+                    Mode::Zoom => CursorIcon::ZoomIn,
+                    Mode::Explore if self.navigation.explore_pan_anchor.is_some() => {
+                        CursorIcon::Grabbing
+                    }
+                    Mode::Explore => CursorIcon::Crosshair,
+                    _ => CursorIcon::Default,
+                });
+            }
         }
         if let Some(a) = self.navigation.zoom_start
             && let Some(b) = ui.input(|i| i.pointer.latest_pos())
@@ -1140,6 +1146,79 @@ mod tests {
             .drawings
             .cad_underlays
             .push(u);
+    }
+
+    #[test]
+    fn viewport_navigation_fit_includes_transformed_cad_and_cropped_raster_reference() {
+        let (_, mut a) = app();
+        reference_scene(&mut a);
+        a.host.document.editor.project.drawings.cad_sources[0]
+            .report
+            .bounds = Some([0., 0., 120., 80.]);
+        a.host
+            .document
+            .editor
+            .project
+            .drawings
+            .pages
+            .push(crate::drawings::SourcePage {
+                id: 93,
+                name: "Cropped image".into(),
+                sha256: "test".into(),
+                path: "memory".into(),
+                pixels: [100000, 100000],
+                display_scale: [1., 1.],
+                linked_source: None,
+                placement: Some(crate::drawings::DrawingPlacement {
+                    worksheet: Some(92),
+                    story: 0,
+                    origin: Point::new(100., 100.),
+                    angle: 90.,
+                    visible: true,
+                    opacity: 255,
+                    frame: Some([10., 20., 30., 60.]),
+                }),
+            });
+        a.host.document.editor.project.add(
+            0,
+            Material::Concrete,
+            Shape::Slab {
+                min: Point::new(-2., -2.),
+                max: Point::new(2., 2.),
+                thickness: 0.2,
+            },
+        );
+        a.trace.enabled = true;
+        a.trace.reference = crate::trace::TraceReference::Worksheet(92);
+        a.trace.pivot = Some(Point::default());
+        a.trace.rotation_deg = 90.;
+        a.trace.offset = Point::new(5000., -2000.);
+        let before = serde_json::to_value(&a.host.document.editor.project).unwrap();
+        for size in [vec2(400., 800.), vec2(1200., 400.)] {
+            let rect = Rect::from_min_size(Pos2::ZERO, size);
+            a.navigation.plan_rect = Some(rect);
+            a.navigation_fit();
+            for point in [
+                Point::new(-2., -2.),
+                Point::new(2., 2.),
+                Point::new(5000., -2000.),
+                Point::new(4920., -1880.),
+                Point::new(4899.9, -1899.8),
+                Point::new(4899.7, -1899.4),
+            ] {
+                assert!(rect.shrink(5.).contains(a.screen(rect, point)), "{point:?}");
+            }
+            // The full uncropped 1 km image must not enlarge the displayed 0.2 x 0.4 m frame.
+            assert!((a.plan_center.x - 2499.).abs() < 0.01);
+            assert!((a.plan_center.y + 999.).abs() < 0.01);
+        }
+        a.trace.visibility.drawings = false;
+        a.navigation_fit();
+        assert!(a.plan_center.distance(Point::default()) < 0.01);
+        assert_eq!(
+            serde_json::to_value(&a.host.document.editor.project).unwrap(),
+            before
+        );
     }
 
     #[test]

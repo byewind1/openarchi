@@ -6,8 +6,38 @@ use crate::{
     model::*,
 };
 
+#[path = "resize.rs"]
+mod resize;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReshapeCommand {
+    MassSurfaceCut {
+        id: u64,
+        face: usize,
+        line: [glam::DVec3; 2],
+    },
+    MassFacePush {
+        id: u64,
+        face: crate::concept_mass::MassFace,
+        anchor: glam::DVec3,
+        distance: f64,
+    },
+    MassEdgeInsert {
+        id: u64,
+        edge: crate::concept_mass::MassEdge,
+        point: glam::DVec3,
+    },
+    MassVertexMove {
+        id: u64,
+        index: usize,
+        upper: bool,
+        delta: glam::DVec3,
+    },
+    MassEdgeMove {
+        id: u64,
+        edge: crate::concept_mass::MassEdge,
+        delta: glam::DVec3,
+    },
     MassFootprint {
         id: u64,
         index: usize,
@@ -80,6 +110,7 @@ pub enum ReshapeCommand {
         origin: Point,
         scale: f64,
         thickness: bool,
+        text: bool,
     },
 }
 fn sub(a: Point, b: Point) -> Point {
@@ -100,6 +131,10 @@ pub fn intersect(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f64)> {
 pub fn straight_path(e: &Element) -> Option<Vec<Point>> {
     match &e.shape {
         Shape::Wall { start, end, .. } if e.wall_contour.is_none() => Some(vec![*start, *end]),
+        Shape::Drafting { spec } => spec
+            .path()
+            .filter(|(_, arcs)| arcs.iter().all(Option::is_none))
+            .map(|(points, _)| points.to_vec()),
         Shape::Polyline { points, arcs } if arcs.iter().all(Option::is_none) => {
             Some(points.clone())
         }
@@ -146,6 +181,12 @@ pub fn edge_at(
 }
 fn set_path(e: &mut Element, ps: Vec<Point>) {
     match &mut e.shape {
+        Shape::Drafting { spec } => {
+            if let crate::drafting::DraftingGeometry::Path { points, arcs } = &mut spec.geometry {
+                *arcs = vec![None; ps.len() - 1];
+                *points = ps;
+            }
+        }
         Shape::Wall { start, end, .. } => {
             *start = ps[0];
             *end = *ps.last().unwrap();
@@ -406,8 +447,117 @@ pub fn candidate(
     project: &Project,
     command: &ReshapeCommand,
 ) -> Result<(Project, Vec<u64>), String> {
+    candidate_in_document(project, command, "offline-reshape-preview")
+}
+/// Native previews and commits must use their document's stable context,
+/// including GDL random state on newly copied instances.
+pub fn candidate_in_document(
+    project: &Project,
+    command: &ReshapeCommand,
+    document_id: &str,
+) -> Result<(Project, Vec<u64>), String> {
+    candidate_validated(project, command, document_id, &mut |p| p.validate())
+}
+fn candidate_validated(
+    project: &Project,
+    command: &ReshapeCommand,
+    document_id: &str,
+    validate: &mut dyn FnMut(&Project) -> Result<(), String>,
+) -> Result<(Project, Vec<u64>), String> {
+    if let ReshapeCommand::SelectionEdit { ids, command } = command {
+        let ids = crate::editing::expanded_selection_in(project, ids.clone());
+        let (p, selection, _) = crate::editing::plan_edit(project, &ids, command, document_id)?;
+        validate(&p)?;
+        if p == *project {
+            return Err("No elements changed".into());
+        }
+        return Ok((p, selection.unwrap_or(ids)));
+    }
     let mut p = project.clone();
     let ids = match command {
+        ReshapeCommand::MassSurfaceCut { id, face, line } => {
+            editable(&p, &[*id], true)?;
+            let e = p
+                .elements
+                .iter()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            let base = p.elevation(e.story);
+            let result = crate::concept_mass::surface::split_face(
+                e,
+                *face,
+                line.map(|v| v - glam::DVec3::Z * base),
+            )?;
+            *p.elements.iter_mut().find(|e| e.id == *id).unwrap() = result;
+            vec![*id]
+        }
+        ReshapeCommand::MassFacePush {
+            id,
+            face,
+            anchor,
+            distance,
+        } => {
+            editable(&p, &[*id], true)?;
+            let e = p
+                .elements
+                .iter()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            let base = p.elevation(e.story);
+            let candidate = crate::concept_mass::pushed_face(
+                e,
+                *face,
+                *anchor - glam::DVec3::Z * base,
+                *distance,
+            )?;
+            *p.elements.iter_mut().find(|e| e.id == *id).unwrap() = candidate;
+            vec![*id]
+        }
+        ReshapeCommand::MassEdgeInsert { id, edge, point } => {
+            editable(&p, &[*id], true)?;
+            let base = p
+                .elements
+                .iter()
+                .find(|e| e.id == *id)
+                .map(|e| p.elevation(e.story))
+                .ok_or("Element not found")?;
+            let e = p
+                .elements
+                .iter_mut()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            *e = crate::concept_mass::deformation::inserted_edge_node(
+                e,
+                *edge,
+                *point - glam::DVec3::Z * base,
+            )?;
+            vec![*id]
+        }
+        ReshapeCommand::MassVertexMove {
+            id,
+            index,
+            upper,
+            delta,
+        } => {
+            editable(&p, &[*id], true)?;
+            let e = p
+                .elements
+                .iter_mut()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            *e = crate::concept_mass::deformation::moved_vertex(e, *index, *upper, *delta)?;
+            vec![*id]
+        }
+        ReshapeCommand::MassEdgeMove { id, edge, delta } => {
+            editable(&p, &[*id], true)?;
+            let e = p
+                .elements
+                .iter_mut()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            *e = crate::concept_mass::deformation::moved_edge(e, *edge, *delta)?;
+            vec![*id]
+        }
         ReshapeCommand::MassFootprint {
             id,
             index,
@@ -534,13 +684,15 @@ pub fn candidate(
                     p.validate_wall_reference_line(*id, a, b)?;
                     set_path(&mut p.elements[index], vec![a, b]);
                 } else {
-                    let (next, split_ids) = candidate(
+                    let (next, split_ids) = candidate_validated(
                         &p,
                         &ReshapeCommand::InsertWallNode {
                             id: *id,
                             point: *point,
                             split: t,
                         },
+                        document_id,
+                        validate,
                     )?;
                     p = next;
                     result.extend(
@@ -573,13 +725,8 @@ pub fn candidate(
             e.wall_contour = contour.clone();
             vec![*id]
         }
-        ReshapeCommand::SelectionEdit { ids, command } => {
-            let mut editor = Editor::new(p);
-            editor.set_selection(ids.clone());
-            editor.edit(command.clone())?;
-            let ids = editor.selection_ids();
-            p = editor.project;
-            ids
+        ReshapeCommand::SelectionEdit { .. } => {
+            unreachable!("selection planning is handled before cloning")
         }
         ReshapeCommand::WallTrapezoidNode { id, point } => {
             if !point.finite() {
@@ -615,13 +762,15 @@ pub fn candidate(
                 ((point.x - start.x) * delta.x + (point.y - start.y) * delta.y) / length_squared;
             // Reuse node insertion's opening-span checks, host reassignment, group
             // membership and id allocation. Both reference segments remain collinear.
-            let (next, ids) = candidate(
+            let (next, ids) = candidate_validated(
                 &p,
                 &ReshapeCommand::InsertWallNode {
                     id: *id,
                     point: lerp(start, end, split),
                     split,
                 },
+                document_id,
+                validate,
             )?;
             p = next;
             for (wall, a, b) in [(ids[0], outer_start, *point), (ids[1], *point, outer_end)] {
@@ -826,6 +975,7 @@ pub fn candidate(
             origin,
             scale,
             thickness,
+            text,
         } => {
             editable(&p, ids, true)?;
             let mut affected = ids.clone();
@@ -837,43 +987,54 @@ pub fn candidate(
                 }
             }
             editable(&p, &affected, false)?;
-            editing::apply_edit(
-                &mut p,
-                &affected,
-                &EditCommand::Transform {
-                    offset: Point::default(),
-                    origin: *origin,
-                    angle: 0.,
-                    scale: *scale,
-                    mirror: false,
-                    copies: 0,
-                },
-            )?;
-            if *thickness {
-                for e in &mut p.elements {
-                    if ids.contains(&e.id)
-                        && let Shape::Wall {
-                            thickness, height, ..
-                        } = &mut e.shape
-                    {
-                        *thickness *= *scale;
-                        *height *= *scale;
-                    }
-                }
-            }
+            resize::apply(&mut p, &affected, ids, *origin, *scale, *thickness, *text)?;
             ids.clone()
         }
     };
-    p.validate()?;
+    validate(&p)?;
     if p == *project {
         return Err("No elements changed".into());
     }
     Ok((p, ids))
 }
 impl Editor {
+    pub(crate) fn preview_reshape(
+        &self,
+        command: &ReshapeCommand,
+    ) -> Result<(Project, Vec<u64>), String> {
+        let context = self
+            .gsm_creation_context
+            .as_deref()
+            .unwrap_or_else(|| self.project_identity());
+        candidate_validated(&self.project, command, context, &mut |p| {
+            self.validate_preview_geometry(p)
+        })
+    }
     pub fn reshape(&mut self, command: ReshapeCommand) -> Result<(), String> {
-        let (candidate, ids) = candidate(&self.project, &command)?;
-        if let ReshapeCommand::MassFootprint { id, .. } = command {
+        // Whole-selection edits already have a complete typed transaction.
+        // Do not run a second temporary Editor/undo history and then commit it
+        // again. All normal edit validation and protection remain in edit().
+        if let ReshapeCommand::SelectionEdit { ids, command } = &command
+            && *ids == self.selection_ids()
+        {
+            self.edit(command.clone())?;
+            self.last_edit = None;
+            return Ok(());
+        }
+        let (candidate, ids) = candidate_in_document(
+            &self.project,
+            &command,
+            self.gsm_creation_context
+                .as_deref()
+                .unwrap_or_else(|| self.project_identity()),
+        )?;
+        if let ReshapeCommand::MassFootprint { id, .. }
+        | ReshapeCommand::MassEdgeMove { id, .. }
+        | ReshapeCommand::MassEdgeInsert { id, .. }
+        | ReshapeCommand::MassVertexMove { id, .. }
+        | ReshapeCommand::MassSurfaceCut { id, .. }
+        | ReshapeCommand::MassFacePush { id, .. } = command
+        {
             let element = candidate
                 .elements
                 .into_iter()
@@ -1844,6 +2005,7 @@ mod tests {
                     origin: Point::new(1., 1.),
                     scale: 2.,
                     thickness,
+                    text: true,
                 },
             )
             .unwrap();
@@ -1869,7 +2031,8 @@ mod tests {
                     ids: vec![id],
                     origin: Point::default(),
                     scale: f64::NAN,
-                    thickness: true
+                    thickness: true,
+                    text: true,
                 }
             )
             .is_err()

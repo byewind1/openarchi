@@ -662,7 +662,13 @@ impl AtelierApp {
             .auto_shrink([false, false])
             .max_height((ui.available_height() - 28.).max(100.))
             .show(ui, |ui| {
-                let rect = Self::paint_figure(ui, &figure, l, width);
+                let rect = Self::paint_figure(
+                    ui,
+                    &figure,
+                    l,
+                    width,
+                    &self.host.document.editor.project.surfaces,
+                );
                 self.figure_selection_input(ui, &figure, status, rect);
             });
         ui.collapsing(l.translate("Basis, declarations and unknowns"), |ui| {
@@ -943,6 +949,7 @@ impl AtelierApp {
         figure: &Diagram,
         language: UiLanguage,
         width: f32,
+        library: &crate::surfaces::SurfaceLibrary,
     ) -> Rect {
         let (rect, _) = ui.allocate_exact_size(vec2(width, width * 2. / 3.), Sense::hover());
         let painter = ui.painter_at(rect);
@@ -1071,7 +1078,7 @@ impl AtelierApp {
             return rect;
         }
         if figure.definition.presentation.is_axon() {
-            match diagrams::axon::Page::new(figure) {
+            match diagrams::axon::Page::new(figure, library) {
                 Ok(page) => {
                     for f in &page.faces {
                         let c = f.color;
@@ -1144,7 +1151,7 @@ impl AtelierApp {
                 geo::LineString::from(r.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>())
             };
             let polygon = geo::Polygon::new(ring(&outer), holes.iter().map(ring).collect());
-            let rgb = figure.element_color(e);
+            let rgb = figure.element_color(e, library);
             let color = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 153);
             for triangle in crate::derived_geometry::triangulate_with_boundary(&polygon) {
                 let points = triangle

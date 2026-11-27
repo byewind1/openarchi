@@ -7,7 +7,9 @@ from pathlib import Path
 import shutil
 
 FILES = ('tools/mcp-adapter/server.py', 'tools/mcp-adapter/http_transport.py', 'tools/mcp-adapter/task_guard.py', 'tools/mcp-adapter/pyproject.toml',
-         'tools/mcp-adapter/uv.lock', 'scripts/openarchi-mcp.py')
+         'tools/mcp-adapter/uv.lock', 'scripts/openarchi-mcp.py', 'scripts/openarchi-cli.py', 'scripts/openarchi-script.py',
+         'tools/python-sdk/openarchi/__init__.py', 'tools/python-sdk/openarchi/runner.py',
+         'examples/scripts/three_masses.py')
 
 def package(repo: Path, resources: Path):
     destination = resources / 'OpenArchiMCP'
@@ -30,6 +32,7 @@ def package(repo: Path, resources: Path):
     (destination / 'manifest.json').write_text(json.dumps({
         'schema': 1, 'capability_version': 8, 'files': hashes,
         'environment': 'External Python environment required; set UV_PROJECT_ENVIRONMENT outside signed bundle',
+        'cli': 'scripts/openarchi-cli.py --socket EXPLICIT_SOCKET; Python stdlib; shared native endpoint; immutable write receipts',
         'transport': 'Official MCP SDK stdio and authenticated loopback Streamable HTTP; shared authorized native Unix socket',
     }, indent=2) + '\n')
     return destination

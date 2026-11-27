@@ -103,7 +103,7 @@ fn equal_axis_projection_keeps_real_height_holes_and_model_unchanged() {
     close(f.total().0, 64.);
     close(f.total().1, 212.);
     assert!(f.function_groups().is_empty());
-    let page = Page::new(f).unwrap();
+    let page = Page::new(f, &e.project.surfaces).unwrap();
     close(page.origin.z, 7.);
     assert_eq!(page.labels.len(), 2);
     assert!(page.faces.len() > 24);
@@ -228,7 +228,7 @@ fn invalid_or_foreign_offsets_reject_without_mutation() {
         assert_eq!(e.project, before);
     }
     create(&mut e, Presentation::ExplodedAxon { offsets_mm: vec![] }).unwrap();
-    assert!(Page::new(&e.project.drawings.diagrams[0]).is_ok());
+    assert!(Page::new(&e.project.drawings.diagrams[0], &e.project.surfaces).is_ok());
 }
 #[test]
 fn configuration_does_not_refresh_source_and_foreign_record_cannot_replace() {
@@ -290,8 +290,8 @@ fn local_projection_is_stable_for_large_project_coordinates() {
         let ids = e.project.elements.iter().map(|e| e.id).collect::<Vec<_>>();
         create(e, style(&ids, 1000)).unwrap();
     }
-    let a = Page::new(&small.project.drawings.diagrams[0]).unwrap();
-    let b = Page::new(&large.project.drawings.diagrams[0]).unwrap();
+    let a = Page::new(&small.project.drawings.diagrams[0], &small.project.surfaces).unwrap();
+    let b = Page::new(&large.project.drawings.diagrams[0], &large.project.surfaces).unwrap();
     assert_eq!(a.faces.len(), b.faces.len());
     close(a.pixels_per_m, b.pixels_per_m);
     for (a, b) in a.faces.iter().zip(&b.faces) {
@@ -313,6 +313,8 @@ fn mass_axon_uses_same_checked_prism_and_explicit_xyz_offsets() {
         Material::Concrete,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(10., 20., 6., 4.),
@@ -344,7 +346,7 @@ fn mass_axon_uses_same_checked_prism_and_explicit_xyz_offsets() {
     let d = &e.project.drawings.diagrams[0];
     close(d.total().0, 22.);
     close(d.total().1, 132.);
-    let page = Page::new(d).unwrap();
+    let page = Page::new(d, &e.project.surfaces).unwrap();
     assert_eq!(page.origin, DVec3::new(10., 20., 7.));
     let top = project(DVec3::new(14., 18., 14.) - page.origin);
     assert!(page.faces.iter().any(|f| f.points.contains(&top)));

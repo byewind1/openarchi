@@ -25,6 +25,8 @@ fn fixture() -> (Project, u64, u64, u64) {
         Material::Concrete,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(0., 0., 10.),
@@ -39,6 +41,8 @@ fn fixture() -> (Project, u64, u64, u64) {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(4., 4., 2.),
@@ -58,6 +62,8 @@ fn fixture() -> (Project, u64, u64, u64) {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(5., 5., 1.),

@@ -9,7 +9,7 @@ mod canvas_navigation_tests;
 #[derive(Default)]
 pub(super) struct AiWorkspaceUi {
     pub enabled: bool,
-    details: bool,
+    pub(super) details: bool,
     operations: bool,
     feedback: String,
     document_session: Option<u64>,
@@ -100,7 +100,10 @@ impl AtelierApp {
         pane: viewport_navigation::Pane,
     ) -> Option<Rect> {
         self.navigation_canvas_rect(pane, r);
-        if !self.ai_workspace.enabled || r.width() < 1. || r.height() < 1. {
+        if (!self.ai_workspace.enabled && !Self::compact_viewport(ui.ctx()))
+            || r.width() < 1.
+            || r.height() < 1.
+        {
             return None;
         }
         let index = match pane {
@@ -117,7 +120,11 @@ impl AtelierApp {
                 ui.set_max_width((r.width() - 32.).max(1.));
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.add_enabled_ui(!self.menu_gated(), |ui| {
-                        self.navigation_bar_for_pane(ui, pane);
+                        if r.width() < 260. || r.height() < 240. {
+                            ui.menu_button("⋯", |ui| self.navigation_bar_for_pane(ui, pane));
+                        } else {
+                            self.navigation_bar_for_pane(ui, pane);
+                        }
                     });
                 });
             });
@@ -182,7 +189,7 @@ impl AtelierApp {
         ui.separator();
     }
 
-    fn collaboration_switch_available(&self) -> bool {
+    pub(super) fn collaboration_switch_available(&self) -> bool {
         !self.workbench_pointer_active()
             && !self.menu_gated()
             && !self.pending_design_parameters()
@@ -228,7 +235,7 @@ impl AtelierApp {
 
     pub(super) fn ai_workspace_header(&mut self, ui: &mut Ui) {
         self.refresh_ai_workspace_document();
-        if !self.ai_workspace.enabled {
+        if !self.ai_workspace.enabled || Self::compact_viewport(ui.ctx()) {
             return;
         }
         let language = self.language;
@@ -332,10 +339,11 @@ impl AtelierApp {
     }
 
     pub(super) fn ai_workspace_panel(&mut self, ui: &mut Ui) {
-        let language = self.language;
         // An idle canvas remains unobstructed. The user opens records or object
         // details explicitly; no persistent empty inspector or tool palette.
-        if !self.ai_workspace.operations && !self.ai_workspace.details {
+        if Self::compact_viewport(ui.ctx())
+            || (!self.ai_workspace.operations && !self.ai_workspace.details)
+        {
             return;
         }
         let width = (ui.available_width() * 0.32).clamp(220., 360.);
@@ -344,189 +352,185 @@ impl AtelierApp {
             .size_range(200.0..=420.0)
             .frame(Frame::new().fill(PANEL).inner_margin(12))
             .show(ui, |ui| {
-                if self.ai_workspace.details {
-                    self.inspector_contents(ui, 0.);
-                    return;
-                }
-                ui.heading(language.translate("Changes"));
-                let status = self
-                    .host
-                    .operations
-                    .borrow()
-                    .authorization_status(&self.host.document.editor);
-                let label = match status["status"].as_str().unwrap_or("") {
-                    "authorized" => "Remote writes authorized",
-                    "paused_by_user" => "Remote writes paused",
-                    "read_only" => "Read-only collaboration",
-                    _ => "Remote writes need attention",
-                };
-                ui.label(language.translate(label));
-                ui.small(
-                    language.translate("Endpoint permission is not an Agent connection status."),
-                );
-                let result = self
-                    .host
-                    .operations
-                    .borrow_mut()
-                    .operation_rows(&self.host.document.editor);
-                match result {
-                    Err(error) => {
-                        ui.label(error.to_string());
-                    }
-                    Ok(rows) => {
-                        if rows.operations.is_empty() && rows.previews.is_empty() {
-                            ui.label(
-                                language.translate("No operations recorded for this project."),
-                            );
-                        }
-                        if !rows.previews.is_empty() {
-                            ui.label(format!(
-                                "{}: {}",
-                                language.translate("Pending preview"),
-                                rows.previews.len()
-                            ));
-                        }
-                        ScrollArea::vertical().show(ui, |ui| {
-                            for row in rows.operations {
-                                ui.push_id(
-                                    (
-                                        &row.original_target.instance_id,
-                                        row.original_target.document_session_id,
-                                        &row.request_id,
-                                    ),
-                                    |ui| {
-                                        ui.separator();
-                                        ui.strong(language.translate(if row.native_confirmation {
-                                            "Native confirmation"
-                                        } else {
-                                            "Automation operation"
-                                        }));
-                                        let phase = match row.phase.as_str() {
-                                            "committed" => "Committed",
-                                            "undone" => "Undone",
-                                            "cancelled" => "Cancelled",
-                                            "intent" => "Commit pending",
-                                            "undo_intent" => "Undo pending",
-                                            _ => "Outcome unknown",
-                                        };
-                                        ui.label(language.translate(phase));
-                                        ui.label(format!(
-                                            "{}: {}",
-                                            language.translate("Changed elements"),
-                                            row.changed_ids.len()
-                                        ));
-                                        for element in self
-                                            .host
-                                            .document
-                                            .editor
-                                            .project
-                                            .elements
-                                            .iter()
-                                            .filter(|e| row.changed_ids.contains(&e.id))
-                                            .take(5)
-                                        {
-                                            ui.label(&element.name);
-                                        }
-                                        ui.collapsing(
-                                            language.translate("Operation details"),
-                                            |ui| {
-                                                ui.label(&row.request_id);
-                                                ui.label(format!("{:?}", row.changed_ids));
-                                            },
-                                        );
-                                        let idle = self.collaboration_switch_available();
-                                        ui.horizontal_wrapped(|ui| {
-                                            if ui
-                                                .add_enabled(
-                                                    idle && !row.changed_ids.is_empty(),
-                                                    Button::new(
-                                                        language.translate("Locate changes"),
-                                                    ),
-                                                )
-                                                .clicked()
-                                            {
-                                                let ids = row
-                                                    .changed_ids
-                                                    .iter()
-                                                    .copied()
-                                                    .filter(|id| {
-                                                        self.host
-                                                            .document
-                                                            .editor
-                                                            .project
-                                                            .elements
-                                                            .iter()
-                                                            .any(|e| e.id == *id)
-                                                    })
-                                                    .collect::<Vec<_>>();
-                                                if let Some(first) = ids.first().and_then(|id| {
-                                                    self.host
-                                                        .document
-                                                        .editor
-                                                        .project
-                                                        .elements
-                                                        .iter()
-                                                        .find(|e| e.id == *id)
-                                                }) {
-                                                    let story = first.story;
-                                                    self.host.document.editor.story = story;
-                                                    self.host.document.editor.set_selection(ids);
-                                                    self.fit_selection();
-                                                } else {
-                                                    self.ai_workspace.feedback =
-                                                        "Changed objects are no longer present"
-                                                            .into();
-                                                }
-                                            }
-                                            if ui
-                                                .add_enabled(
-                                                    idle && row.phase == "committed",
-                                                    Button::new(language.translate("Safe Undo")),
-                                                )
-                                                .clicked()
-                                            {
-                                                let value =
-                                                    self.host.operations.borrow_mut().undo_current(
-                                                        &mut self.host.document.editor,
-                                                        row.request_id.clone(),
-                                                        row.original_target.clone(),
-                                                    );
-                                                self.ai_workspace.feedback =
-                                                    super::automation_ui::automation_result(&value);
-                                            }
-                                            if ui
-                                                .button(language.translate("Inspect operation"))
-                                                .clicked()
-                                            {
-                                                let value = self
-                                                    .host
-                                                    .operations
-                                                    .borrow_mut()
-                                                    .inspect_current(
-                                                        &self.host.document.editor,
-                                                        row.request_id.clone(),
-                                                        row.original_target.clone(),
-                                                    );
-                                                self.ai_workspace.feedback =
-                                                    super::automation_ui::automation_result(&value);
-                                            }
-                                        });
-                                    },
-                                );
-                            }
-                        });
-                    }
-                }
-                if !self.ai_workspace.feedback.is_empty() {
-                    ui.separator();
-                    let label = match self.ai_workspace.feedback.as_str() {
-                        "committed" => "Committed",
-                        "undone" => "Undone",
-                        "cancelled" => "Cancelled",
-                        value => value,
-                    };
-                    ui.label(language.translate(label));
-                }
+                self.ai_context_contents(ui, self.ai_workspace.details);
             });
+    }
+    pub(super) fn ai_context_contents(&mut self, ui: &mut Ui, details: bool) {
+        let language = self.language;
+        if details {
+            self.inspector_contents(ui, 0.);
+            return;
+        }
+        ui.heading(language.translate("Changes"));
+        let status = self
+            .host
+            .operations
+            .borrow()
+            .authorization_status(&self.host.document.editor);
+        let label = match status["status"].as_str().unwrap_or("") {
+            "authorized" => "Remote writes authorized",
+            "paused_by_user" => "Remote writes paused",
+            "read_only" => "Read-only collaboration",
+            _ => "Remote writes need attention",
+        };
+        ui.label(language.translate(label));
+        ui.small(language.translate("Endpoint permission is not an Agent connection status."));
+        let result = self
+            .host
+            .operations
+            .borrow_mut()
+            .operation_rows(&self.host.document.editor);
+        match result {
+            Err(error) => {
+                ui.label(error.to_string());
+            }
+            Ok(rows) => {
+                if rows.operations.is_empty() && rows.previews.is_empty() {
+                    ui.label(language.translate("No operations recorded for this project."));
+                }
+                if !rows.previews.is_empty() {
+                    ui.label(format!(
+                        "{}: {}",
+                        language.translate("Pending preview"),
+                        rows.previews.len()
+                    ));
+                }
+                ScrollArea::vertical().show(ui, |ui| {
+                    for row in rows.operations {
+                        ui.push_id(
+                            (
+                                &row.original_target.instance_id,
+                                row.original_target.document_session_id,
+                                &row.request_id,
+                            ),
+                            |ui| {
+                                ui.separator();
+                                ui.strong(language.translate(if row.native_confirmation {
+                                    "Native confirmation"
+                                } else {
+                                    "Automation operation"
+                                }));
+                                let phase = match row.phase.as_str() {
+                                    "committed" => "Committed",
+                                    "undone" => "Undone",
+                                    "cancelled" => "Cancelled",
+                                    "intent" => "Commit pending",
+                                    "undo_intent" => "Undo pending",
+                                    _ => "Outcome unknown",
+                                };
+                                ui.label(language.translate(phase));
+                                ui.label(format!(
+                                    "{}: {}",
+                                    language.translate("Changed elements"),
+                                    row.changed_ids.len()
+                                ));
+                                for element in self
+                                    .host
+                                    .document
+                                    .editor
+                                    .project
+                                    .elements
+                                    .iter()
+                                    .filter(|e| row.changed_ids.contains(&e.id))
+                                    .take(5)
+                                {
+                                    ui.label(&element.name);
+                                }
+                                ui.collapsing(language.translate("Operation details"), |ui| {
+                                    ui.label(&row.request_id);
+                                    ui.label(format!("{:?}", row.changed_ids));
+                                });
+                                let idle = self.collaboration_switch_available();
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            idle && !row.changed_ids.is_empty(),
+                                            Button::new(language.translate("Locate changes")),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.locate_changed_objects(&row.changed_ids);
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            idle && row.phase == "committed",
+                                            Button::new(language.translate("Safe Undo")),
+                                        )
+                                        .clicked()
+                                    {
+                                        let value = self.host.operations.borrow_mut().undo_current(
+                                            &mut self.host.document.editor,
+                                            row.request_id.clone(),
+                                            row.original_target.clone(),
+                                        );
+                                        self.ai_workspace.feedback =
+                                            super::automation_ui::automation_result(&value);
+                                    }
+                                    if ui.button(language.translate("Inspect operation")).clicked()
+                                    {
+                                        let value =
+                                            self.host.operations.borrow_mut().inspect_current(
+                                                &self.host.document.editor,
+                                                row.request_id.clone(),
+                                                row.original_target.clone(),
+                                            );
+                                        self.ai_workspace.feedback =
+                                            super::automation_ui::automation_result(&value);
+                                    }
+                                });
+                            },
+                        );
+                    }
+                });
+            }
+        }
+        if !self.ai_workspace.feedback.is_empty() {
+            ui.separator();
+            let label = match self.ai_workspace.feedback.as_str() {
+                "committed" => "Committed",
+                "undone" => "Undone",
+                "cancelled" => "Cancelled",
+                value => value,
+            };
+            ui.label(language.translate(label));
+        }
+    }
+}
+
+impl AtelierApp {
+    /// Both task history and ordinary MCP operations use the same navigation.
+    /// Selection/camera only; no model transaction, save or permission renewal.
+    pub(super) fn locate_changed_objects(&mut self, changed: &[u64]) {
+        if !self.collaboration_switch_available() {
+            return;
+        }
+        let ids: Vec<_> = changed
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .any(|e| e.id == *id)
+            })
+            .collect();
+        if let Some(first) = ids.first().and_then(|id| {
+            self.host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .find(|e| e.id == *id)
+        }) {
+            self.host.document.editor.story = first.story;
+            self.host.document.editor.set_selection(ids);
+            self.fit_selection();
+        } else {
+            self.ai_workspace.feedback = "Changed objects are no longer present".into();
+        }
     }
 }

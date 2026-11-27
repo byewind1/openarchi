@@ -211,7 +211,7 @@ pub fn prepare_edit(
         spec.validate()?;
     } else if let Shape::ConceptMass { spec } = &mut e.shape {
         if let Some(height) = height {
-            spec.height = height;
+            spec.set_envelope(height, spec.envelope_bottom())?;
         }
         spec.validate()?;
     } else {
@@ -390,7 +390,7 @@ pub(crate) fn selected_space(editor: &Editor) -> Option<(u64, f64)> {
         })
         .and_then(|e| match &e.shape {
             Shape::Zone { spec } => Some((e.id, spec.height)),
-            Shape::ConceptMass { spec } => Some((e.id, spec.height)),
+            Shape::ConceptMass { spec } => Some((e.id, spec.envelope_height())),
             _ => None,
         })
 }

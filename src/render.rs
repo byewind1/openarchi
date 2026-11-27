@@ -12,12 +12,16 @@ use wgpu::util::DeviceExt;
 struct GpuVertex {
     position: [f32; 3],
     color: [f32; 3],
+    uv: [f32; 2],
+    texture_layer: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Vertex {
     position: [f64; 3],
     color: [f32; 3],
+    uv: [f32; 2],
+    texture_layer: f32,
 }
 
 fn gpu_vertices(vertices: &[Vertex], origin: glam::DVec3) -> Vec<GpuVertex> {
@@ -27,6 +31,8 @@ fn gpu_vertices(vertices: &[Vertex], origin: glam::DVec3) -> Vec<GpuVertex> {
             position: crate::precision::RenderOrigin(origin)
                 .position(glam::DVec3::from_array(v.position)),
             color: v.color,
+            uv: v.uv,
+            texture_layer: v.texture_layer,
         })
         .collect()
 }
@@ -35,6 +41,8 @@ fn vertex(p: glam::DVec3, color: [f32; 3]) -> Vertex {
     Vertex {
         position: p.to_array(),
         color,
+        uv: [0.; 2],
+        texture_layer: 0.,
     }
 }
 
@@ -87,12 +95,13 @@ fn append_slab_prism(
     bottom: f64,
     top: f64,
     base: [f32; 3],
+    library: &crate::surfaces::SurfaceLibrary,
     vertices: &mut Vec<Vertex>,
     lines: &mut Vec<Vertex>,
 ) -> Result<(), GeometryDiagnostic> {
     let story_base = top - crate::slab_geometry::contour(e).elevation;
     let geometry = crate::slab_geometry::derive(e, story_base)?;
-    append_slab_snapshot(&geometry, top, base, vertices, lines);
+    append_slab_snapshot(&geometry, top, base, library, vertices, lines);
     let _ = bottom;
     Ok(())
 }
@@ -100,21 +109,24 @@ fn append_slab_snapshot(
     geometry: &crate::slab_geometry::DerivedSlab,
     top: f64,
     base: [f32; 3],
+    library: &crate::surfaces::SurfaceLibrary,
     vertices: &mut Vec<Vertex>,
     lines: &mut Vec<Vertex>,
 ) {
+    let _ = top;
     for [a, b, c] in &geometry.caps {
-        let color = if (a.z - top).abs() < 1e-5 {
+        let nz = (*b - *a).cross(*c - *a).normalize_or_zero().z;
+        let color = if nz > 1e-8 {
             base
         } else {
-            base.map(|x| x * 0.48)
+            base.map(|x| x * if nz < -1e-8 { 0.48 } else { 0.73 })
         };
         push_triangle(vertices, *a, *b, *c, color);
     }
     for (setting, q) in &geometry.sides {
         let side = setting
             .surface
-            .map_or(base, |m| m.color())
+            .map_or(base, |m| library.color(m))
             .map(|x| x * 0.73);
         push_triangle(vertices, q[0], q[1], q[2], side);
         push_triangle(vertices, q[0], q[2], q[3], side);
@@ -148,12 +160,11 @@ fn wall_level_groups(project: &Project, walls: &[&Element]) -> Vec<(f64, f64, Ve
 fn append_joined_wall_prism(
     bottom: f64,
     top: f64,
-    material: Material,
+    base: [f32; 3],
     outline: Vec<Point>,
     vertices: &mut Vec<Vertex>,
     lines: &mut Vec<Vertex>,
 ) -> bool {
-    let base = material.color();
     append_wall_polygon_prism(
         &outline,
         bottom,
@@ -178,6 +189,12 @@ fn append_element_checked(
 ) -> Result<(), GeometryDiagnostic> {
     use crate::derivation_cache::GeometrySource as S;
     let source = match &element.shape {
+        Shape::GsmObject { .. } => S::GsmObject(crate::gsm::instance::derive(
+            element,
+            project.elevation(element.story),
+        )?),
+        Shape::Morph { .. } => S::Morph(crate::morph::derive(project, element)?),
+        Shape::Drafting { .. } => S::Drafting(crate::drafting::derive(project, element)?),
         Shape::ConceptMass { .. } => S::ConceptMass(crate::concept_mass::derive(
             element,
             project.elevation(element.story),
@@ -199,14 +216,100 @@ fn append_element_checked(
         Shape::Column { .. } => S::Column(crate::column_geometry::derive(project, element)?),
         Shape::Beam { .. } => S::Beam(crate::beam_geometry::derive(project, element)?),
         Shape::Stair { .. } => S::Stair(crate::stair_geometry::derive(project, element)?),
+        Shape::Railing { .. } => S::Railing(crate::railing::derive(project, element)?),
         Shape::Polyline { .. } => S::Polyline(crate::polyline_geometry::derive(project, element)?),
     };
-    append_source_checked(&source, clip, base, vertices, lines)
+    append_source_checked(
+        &source,
+        clip,
+        base,
+        &project.surfaces,
+        Some(element.material),
+        vertices,
+        lines,
+    )
+}
+// Display adaptation only. Wall geometry and its joins remain authoritative.
+fn wall_has_surface_attributes(p: &Project, e: &Element) -> bool {
+    e.wall_settings
+        .as_ref()
+        .is_some_and(|s| s.model.override_surfaces)
+        || p.surfaces
+            .surface(e.material)
+            .is_some_and(|s| s.imported.is_some())
+}
+fn apply_wall_surface_attributes(p: &Project, e: &Element, vertices: &mut [Vertex]) {
+    let Shape::Wall { start, end, .. } = e.shape else {
+        return;
+    };
+    if !wall_has_surface_attributes(p, e) {
+        return;
+    }
+    let direction = glam::DVec3::new(end.x - start.x, end.y - start.y, 0.).normalize_or_zero();
+    let left = glam::DVec3::new(-direction.y, direction.x, 0.);
+    let bottom = crate::wall_solid::vertical_range(p, e).map_or(p.elevation(e.story), |v| v.0);
+    for triangle in vertices.chunks_exact_mut(3) {
+        let points = [
+            glam::DVec3::from_array(triangle[0].position),
+            glam::DVec3::from_array(triangle[1].position),
+            glam::DVec3::from_array(triangle[2].position),
+        ];
+        let normal = (points[1] - points[0])
+            .cross(points[2] - points[0])
+            .normalize_or_zero();
+        let mut id = e.material;
+        if let Some(settings) = &e.wall_settings
+            && settings.model.override_surfaces
+            && e.wall_contour.is_none()
+        {
+            let model = &settings.model;
+            let surface = if normal.dot(left) > 0.5 {
+                &model.left_surface
+            } else if normal.dot(left) < -0.5 {
+                &model.right_surface
+            } else {
+                &model.end_surface
+            };
+            id = surface.id().unwrap_or(e.material);
+        }
+        let Some(surface) = p.surfaces.surface(id) else {
+            continue;
+        };
+        let color = surface.rgb_f32();
+        let shade = if normal.z > 0.999 {
+            1.
+        } else if normal.z < -0.999 {
+            0.55
+        } else {
+            0.65 + 0.2 * normal.dot(glam::DVec3::new(0.6, -0.8, 0.)).abs() as f32
+        };
+        for (v, point) in triangle.iter_mut().zip(points) {
+            v.color = color.map(|c| c * shade);
+            if let Some(image) = surface.imported.as_ref().and_then(|s| s.texture.as_ref()) {
+                let relative = point - glam::DVec3::new(start.x, start.y, bottom);
+                let uv = if normal.z.abs() > 0.5 {
+                    [relative.dot(direction), relative.dot(left)]
+                } else if normal.dot(direction).abs() > 0.5 {
+                    [relative.dot(left), relative.z]
+                } else {
+                    [relative.dot(direction), relative.z]
+                };
+                v.uv = [
+                    (uv[0] * 1000. / image.size_mm[0] as f64) as f32,
+                    (uv[1] * 1000. / image.size_mm[1] as f64) as f32,
+                ];
+                v.texture_layer = texture_layer(&p.surfaces, id);
+                v.color = [shade; 3];
+            }
+        }
+    }
 }
 fn append_source_checked(
     source: &crate::derivation_cache::GeometrySource,
     clip: Option<&MarqueeArea>,
     base: [f32; 3],
+    library: &crate::surfaces::SurfaceLibrary,
+    fallback: Option<Material>,
     vertices: &mut Vec<Vertex>,
     lines: &mut Vec<Vertex>,
 ) -> Result<(), GeometryDiagnostic> {
@@ -217,7 +320,79 @@ fn append_source_checked(
     crate::geometry_validation::validate_clip_context(xy, z)
         .map_err(|m| GeometryDiagnostic::error(id, "INVALID_VIEW_CLIP", "clipping", m))?;
     match source {
-        S::Polyline(_) => {}
+        S::GsmObject(g) => {
+            if g.triangle_materials.len() != g.mesh.triangles.len() {
+                return Err(GeometryDiagnostic::error(
+                    id,
+                    "GSM_MATERIAL_ALIGNMENT",
+                    "materials",
+                    "GSM face/material count mismatch",
+                ));
+            }
+            if xy.is_none() && z.is_none() {
+                for (tri, material) in g.mesh.triangles.iter().zip(&g.triangle_materials) {
+                    let surface = material.and_then(|m| library.surface(m)).or_else(|| {
+                        fallback
+                            .and_then(|m| library.surface(m))
+                            .filter(|s| s.imported.is_some())
+                    });
+                    let color = surface.map_or(base, |s| s.rgb_f32());
+                    let start = vertices.len();
+                    append_lit_surfaces(&[*tri], &[], color, MeshStyle::Section, vertices, lines);
+                    if let Some(surface) = surface {
+                        if let Some(image) =
+                            surface.imported.as_ref().and_then(|i| i.texture.as_ref())
+                        {
+                            let layer = texture_layer(library, surface.id);
+                            let local = g.texture_inverse;
+                            let points = tri.map(|p| local.transform_point3(p));
+                            let normal = (points[1] - points[0]).cross(points[2] - points[0]).abs();
+                            for (v, p) in vertices[start..].iter_mut().zip(points) {
+                                let uv = if normal.z >= normal.x && normal.z >= normal.y {
+                                    [p.x, p.y]
+                                } else if normal.x >= normal.y {
+                                    [p.y, p.z]
+                                } else {
+                                    [p.x, p.z]
+                                };
+                                v.uv = [
+                                    (uv[0] * 1000. / image.size_mm[0] as f64) as f32,
+                                    (uv[1] * 1000. / image.size_mm[1] as f64) as f32,
+                                ];
+                                v.texture_layer = layer;
+                                // Basic image supplies albedo; vertex color carries light only.
+                                let shade = v
+                                    .color
+                                    .iter()
+                                    .zip(color)
+                                    .find_map(|(v, c)| (c > 0.).then_some(*v / c))
+                                    .unwrap_or(1.);
+                                v.color = [shade; 3];
+                            }
+                        }
+                    }
+                }
+                append_lit_surfaces(
+                    &[],
+                    &g.mesh.edges,
+                    base,
+                    MeshStyle::Section,
+                    vertices,
+                    lines,
+                );
+            } else if g.triangle_materials.iter().any(Option::is_some) {
+                return Err(GeometryDiagnostic::error(
+                    id,
+                    "GSM_MATERIAL_CLIP_UNVERIFIED",
+                    "materials",
+                    "Attributed GSM marquee clipping is not yet verified",
+                ));
+            } else {
+                let mesh = g.clipped(xy, z)?;
+                append_lit_mesh(&mesh, base, MeshStyle::Section, vertices, lines);
+            }
+        }
+        S::Polyline(_) | S::Drafting(_) => {}
         S::Opening(g) => {
             for (role, part) in &g.geometry.joinery {
                 let mesh = part.clipped(xy, z).map_err(|m| {
@@ -272,7 +447,7 @@ fn append_source_checked(
                     ]);
                 }
             } else {
-                append_slab_snapshot(g, g.bounds[1].z, base, vertices, lines);
+                append_slab_snapshot(g, g.bounds[1].z, base, library, vertices, lines);
             }
         }
         S::Roof(g) => {
@@ -301,6 +476,32 @@ fn append_source_checked(
                 &g.geometry.mesh
             } else {
                 clipped = g.clipped(xy, z)?.mesh;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
+        S::Morph(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = crate::cutaway_view::clip_morph_mesh(&g.geometry, xy, z).map_err(
+                    |message| {
+                        GeometryDiagnostic::error(id, "MORPH_CLIP_FAILED", "clipping", message)
+                    },
+                )?;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
+        S::Railing(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "RAILING_CLIP_FAILED", "clipping", message)
+                })?;
                 &clipped
             };
             append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
@@ -486,6 +687,12 @@ impl CpuScene {
                 for value in vertex.position {
                     hash.update(value.to_le_bytes());
                 }
+                if vertex.texture_layer != 0. {
+                    hash.update(vertex.texture_layer.to_le_bytes());
+                    for v in vertex.uv {
+                        hash.update(v.to_le_bytes());
+                    }
+                }
                 for value in vertex.color {
                     hash.update(value.to_le_bytes());
                 }
@@ -513,8 +720,28 @@ pub struct SceneView<'a> {
 pub fn prepare_scene(
     p: &Project,
     view: SceneView<'_>,
-    mut cached: Option<&mut crate::derivation_cache::GeometryRead<'_>>,
+    cached: Option<&mut crate::derivation_cache::GeometryRead<'_>>,
 ) -> CpuScene {
+    prepare_scene_with_cutaway(p, view, cached, None)
+}
+pub fn prepare_scene_with_cutaway(
+    p: &Project,
+    view: SceneView<'_>,
+    mut cached: Option<&mut crate::derivation_cache::GeometryRead<'_>>,
+    cutaway_override: Option<&crate::cutaway::CutawayDocument>,
+) -> CpuScene {
+    let cutaway = cutaway_override.unwrap_or(&p.plan_options.cutaway);
+    if let Err(message) = cutaway.validate() {
+        return CpuScene {
+            diagnostics: vec![GeometryDiagnostic::error(
+                0,
+                "INVALID_CUTAWAY",
+                "cutaway",
+                message,
+            )],
+            ..Default::default()
+        };
+    }
     if cached
         .as_deref()
         .is_some_and(|read| !read.matches_project(p))
@@ -609,10 +836,14 @@ pub fn prepare_scene(
         for line in grid.lines_in_local(min_u - pad, max_u + pad, min_v - pad, max_v + pad) {
             let color = line_rgb(line.main);
             lines.push(Vertex {
+                uv: [0.; 2],
+                texture_layer: 0.,
                 position: [line.start.x, line.start.y, z],
                 color,
             });
             lines.push(Vertex {
+                uv: [0.; 2],
+                texture_layer: 0.,
                 position: [line.end.x, line.end.y, z],
                 color,
             });
@@ -629,7 +860,10 @@ pub fn prepare_scene(
             _ => None,
         })
         .collect();
-    let join_3d_display = marquee.is_none() && !outside_marquee && !selection_only;
+    let join_3d_display = marquee.is_none()
+        && !outside_marquee
+        && !selection_only
+        && cutaway.active_planes().is_empty();
     let stories: Vec<u32> = story.map_or_else(
         || p.stories.iter().map(|item| item.id).collect(),
         |id| vec![id],
@@ -659,7 +893,10 @@ pub fn prepare_scene(
             continue;
         };
         let story_polygons_by_id = &wall_context.joined_footprints;
-        for material in Material::ALL {
+        let mut materials: Vec<Material> = story_walls.iter().map(|e| e.material).collect();
+        materials.sort();
+        materials.dedup();
+        for material in materials {
             let walls: Vec<_> = story_walls
                 .iter()
                 .copied()
@@ -674,6 +911,7 @@ pub fn prepare_scene(
                     selected.contains(&wall.id)
                         || hovered == Some(wall.id)
                         || walls_with_openings.contains(&wall.id)
+                        || wall_has_surface_attributes(p, wall)
                 })
             {
                 for (bottom, top, indices) in wall_level_groups(p, &walls) {
@@ -697,7 +935,7 @@ pub fn prepare_scene(
                         if append_joined_wall_prism(
                             bottom,
                             top,
-                            material,
+                            p.surfaces.color(material),
                             outlines.into_iter().next().unwrap(),
                             &mut vertices,
                             &mut lines,
@@ -768,7 +1006,7 @@ pub fn prepare_scene(
             continue;
         }
         let base = if matches!(e.shape, Shape::Zone { .. }) {
-            let color = crate::zones::surfaces::element_color(e);
+            let color = crate::zones::surfaces::element_color(p, e);
             if hovered == Some(e.id) {
                 color.map(|v| v * 0.8 + 0.2)
             } else if selected.contains(&e.id) {
@@ -781,12 +1019,79 @@ pub fn prepare_scene(
         } else if selected.contains(&e.id) {
             [0.31, 0.70, 0.70]
         } else {
-            crate::zones::surfaces::element_color(e)
+            crate::zones::surfaces::element_color(p, e)
         };
         let clip = marquee.filter(|_| !outside_marquee && !selection_only);
+        let starts = (vertices.len(), lines.len());
+        let cut_opening =
+            !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Opening { .. });
+        let cut_railing =
+            !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Railing { .. });
         let result = if let Some(read) = cached.as_deref_mut() {
             read.source(e.id).and_then(|handle| {
-                append_source_checked(&handle.source, clip, base, &mut vertices, &mut lines)
+                if cut_opening
+                    && let crate::derivation_cache::GeometrySource::Opening(g) =
+                        handle.source.as_ref()
+                {
+                    return append_cut_opening(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                if cut_railing
+                    && let crate::derivation_cache::GeometrySource::Railing(g) =
+                        handle.source.as_ref()
+                {
+                    return append_cut_railing(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        base,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                append_source_checked(
+                    &handle.source,
+                    clip,
+                    base,
+                    &p.surfaces,
+                    Some(e.material),
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
+        } else if cut_opening {
+            wall_queries.opening(e.id).and_then(|g| {
+                append_cut_opening(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
+        } else if cut_railing {
+            crate::railing::derive(p, e).and_then(|g| {
+                append_cut_railing(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    base,
+                    &mut vertices,
+                    &mut lines,
+                )
             })
         } else {
             append_element_checked(
@@ -799,7 +1104,28 @@ pub fn prepare_scene(
                 &mut wall_queries,
             )
         };
+        let result = result.and_then(|()| {
+            if matches!(e.shape, Shape::Wall { .. }) {
+                apply_wall_surface_attributes(p, e, &mut vertices[starts.0..]);
+            }
+            if cut_opening || cut_railing {
+                Ok(())
+            } else {
+                apply_cutaway_vertices(
+                    p,
+                    cutaway,
+                    e.id,
+                    base,
+                    starts,
+                    true,
+                    &mut vertices,
+                    &mut lines,
+                )
+            }
+        });
         if let Err(diagnostic) = result {
+            vertices.truncate(starts.0);
+            lines.truncate(starts.1);
             diagnostics.push(diagnostic);
         }
     }
@@ -826,6 +1152,7 @@ pub fn prepare_scene(
                     clip.map(|a| a.vertices.as_slice()),
                     clip.and_then(|a| a.z_range),
                 )?;
+                let starts = (vertices.len(), lines.len());
                 append_lit_mesh(
                     &mesh,
                     [0.49, 0.57, 0.38],
@@ -833,6 +1160,17 @@ pub fn prepare_scene(
                     &mut vertices,
                     &mut lines,
                 );
+                apply_cutaway_vertices(
+                    p,
+                    cutaway,
+                    0,
+                    [0.49, 0.57, 0.38],
+                    starts,
+                    false,
+                    &mut vertices,
+                    &mut lines,
+                )
+                .map_err(|d| d.message)?;
                 Ok(())
             })();
             if let Err(message) = result {
@@ -856,6 +1194,315 @@ pub fn prepare_scene(
         lines,
         grid_vertices: grid_line_count,
         diagnostics,
+    }
+}
+
+/// Clip the exact colored triangles already emitted by the shared source
+/// adapters. Input face colors survive; only new caps receive cut attributes.
+fn apply_cutaway_vertices(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    element_color: [f32; 3],
+    starts: (usize, usize),
+    cap: bool,
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let planes = cutaway.active_planes();
+    if planes.is_empty() {
+        return Ok(());
+    }
+    let triangles: Vec<_> = vertices[starts.0..]
+        .chunks_exact(3)
+        .map(|t| [0, 1, 2].map(|i| glam::DVec3::from_array(t[i].position)))
+        .collect();
+    let edges = lines[starts.1..]
+        .chunks_exact(2)
+        .map(|e| {
+            [
+                glam::DVec3::from_array(e[0].position),
+                glam::DVec3::from_array(e[1].position),
+            ]
+        })
+        .collect();
+    let source_vertices: Vec<_> = vertices[starts.0..]
+        .chunks_exact(3)
+        .map(|t| [t[0], t[1], t[2]])
+        .collect();
+    let line_colors: Vec<_> = lines[starts.1..]
+        .chunks_exact(2)
+        .map(|e| e[0].color)
+        .collect();
+    let clipped = crate::cutaway_geometry::clip_mesh(
+        &crate::derived_geometry::SurfaceMesh { triangles, edges },
+        planes,
+        cap,
+    );
+    vertices.truncate(starts.0);
+    lines.truncate(starts.1);
+    let clipped = clipped
+        .map_err(|m| GeometryDiagnostic::error(id, "CUTAWAY_DISPLAY_INVALID", "cutaway", m))?;
+    let cap_color = if cutaway.attributes.use_element_attributes {
+        element_color
+    } else {
+        project.surfaces.color(cutaway.attributes.surface)
+    };
+    for triangle in clipped.triangles {
+        let [a, b, c] = triangle.points;
+        match triangle.source {
+            crate::cutaway_geometry::SurfaceOrigin::Input(index) => {
+                let source = &source_vertices[index];
+                for point in [a, b, c] {
+                    vertices.push(clipped_material_vertex(point, source));
+                }
+            }
+            crate::cutaway_geometry::SurfaceOrigin::Cap(_) => {
+                push_triangle(vertices, a, b, c, cap_color)
+            }
+        }
+    }
+    let edge_color = if cutaway.attributes.use_element_attributes {
+        element_color.map(|c| c * 0.42)
+    } else {
+        cut_pen_color(cutaway.attributes.pen)
+    };
+    for ([a, b], source) in clipped.edges.into_iter().zip(clipped.edge_sources) {
+        let color = match source {
+            crate::cutaway_geometry::SurfaceOrigin::Input(index) => line_colors[index],
+            crate::cutaway_geometry::SurfaceOrigin::Cap(_) => edge_color,
+        };
+        lines.extend([vertex(a, color), vertex(b, color)]);
+    }
+    Ok(())
+}
+
+/// Clip-generated points stay on their original face. Interpolate its UVs in
+/// object-space projection rather than resetting the texture at the cut line.
+fn clipped_material_vertex(point: glam::DVec3, source: &[Vertex; 3]) -> Vertex {
+    let [a, b, c] = source.map(|v| glam::DVec3::from_array(v.position));
+    let (u, v, w) = (b - a, c - a, point - a);
+    let (uu, uv, vv, wu, wv) = (u.dot(u), u.dot(v), v.dot(v), w.dot(u), w.dot(v));
+    let determinant = uu * vv - uv * uv;
+    let mut result = vertex(point, source[0].color);
+    if determinant.abs() > f64::MIN_POSITIVE {
+        let beta = (vv * wu - uv * wv) / determinant;
+        let gamma = (uu * wv - uv * wu) / determinant;
+        let alpha = 1. - beta - gamma;
+        result.uv = std::array::from_fn(|i| {
+            (alpha * f64::from(source[0].uv[i])
+                + beta * f64::from(source[1].uv[i])
+                + gamma * f64::from(source[2].uv[i])) as f32
+        });
+        result.texture_layer = source[0].texture_layer;
+    }
+    result
+}
+
+// Original indexed palette until OpenArchi has a project-wide pen table.
+// These are explicit OpenArchi colors, not Archicad project attribute values.
+fn cut_pen_color(pen: u16) -> [f32; 3] {
+    const COLORS: [[f32; 3]; 8] = [
+        [0.08, 0.08, 0.08],
+        [0.75, 0.12, 0.12],
+        [0.12, 0.5, 0.18],
+        [0.12, 0.28, 0.8],
+        [0.65, 0.18, 0.65],
+        [0.1, 0.6, 0.65],
+        [0.75, 0.55, 0.1],
+        [0.45, 0.45, 0.45],
+    ];
+    COLORS[usize::from(pen.saturating_sub(1)) % COLORS.len()]
+}
+
+/// Closed joinery pieces and an open glass sheet have different cap semantics.
+/// A sheet must never make otherwise valid window frames disappear.
+fn append_cut_opening(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    opening: &crate::opening_geometry::OpeningSnapshot,
+    clip: Option<&MarqueeArea>,
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|a| a.vertices.as_slice());
+    let z = clip.and_then(|a| a.z_range);
+    for (role, part) in &opening.joinery {
+        let mesh = part
+            .clipped(xy, z)
+            .map_err(|m| GeometryDiagnostic::error(id, "OPENING_CLIP_FAILED", "cutaway", m))?;
+        let color = match role {
+            crate::opening_joinery::PartRole::Frame => [0.72, 0.70, 0.64],
+            crate::opening_joinery::PartRole::Leaf => [0.62, 0.43, 0.27],
+        };
+        let starts = (vertices.len(), lines.len());
+        append_lit_mesh(&mesh, color, MeshStyle::Wall, vertices, lines);
+        apply_cutaway_vertices(project, cutaway, id, color, starts, true, vertices, lines)?;
+    }
+    if let Some(pane) = &opening.pane {
+        let mesh = pane
+            .clipped(xy, z)
+            .map_err(|m| GeometryDiagnostic::error(id, "OPENING_CLIP_FAILED", "cutaway", m))?;
+        let starts = (vertices.len(), lines.len());
+        let color = [0.55, 0.74, 0.82];
+        for [a, b, c] in mesh.triangles {
+            push_triangle(vertices, a, b, c, color);
+        }
+        let cap = pane.representation == crate::opening_geometry::PaneRepresentation::DisplayBox;
+        apply_cutaway_vertices(project, cutaway, id, color, starts, cap, vertices, lines)?;
+    }
+    Ok(())
+}
+/// Railing members can intersect. Apply cuts to each member so cap generation
+/// never treats the combined overlapping mesh as a single closed solid.
+fn append_cut_railing(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    railing: &crate::railing::RailingSnapshot,
+    clip: Option<&MarqueeArea>,
+    color: [f32; 3],
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|area| area.vertices.as_slice());
+    let z = clip.and_then(|area| area.z_range);
+    for component in &railing.components {
+        let mesh = component.clipped(xy, z).map_err(|message| {
+            GeometryDiagnostic::error(id, "RAILING_CLIP_FAILED", "cutaway", message)
+        })?;
+        let starts = (vertices.len(), lines.len());
+        append_lit_mesh(&mesh, color, MeshStyle::Section, vertices, lines);
+        apply_cutaway_vertices(project, cutaway, id, color, starts, true, vertices, lines)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod railing_display_tests {
+    use super::*;
+
+    #[test]
+    fn railing_render_cut_caps_each_member_and_keeps_the_low_gap_open() {
+        let project = Project::default();
+        let spec = crate::railing::RailingSpec {
+            rail_top_heights: vec![0.5],
+            ..Default::default()
+        };
+        let railing = crate::railing::snapshot(&spec, 0.).unwrap();
+        let cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [1., 0., 0.], 1.5).unwrap()],
+            next_id: 2,
+            ..Default::default()
+        };
+        let mut vertices = Vec::new();
+        let mut lines = Vec::new();
+        append_cut_railing(
+            &project,
+            &cutaway,
+            1,
+            &railing,
+            None,
+            [0.5; 3],
+            &mut vertices,
+            &mut lines,
+        )
+        .unwrap();
+        let expected: usize = railing
+            .components
+            .iter()
+            .map(|component| {
+                crate::cutaway_geometry::clip_mesh(component.mesh(), cutaway.active_planes(), true)
+                    .unwrap()
+                    .triangles
+                    .len()
+            })
+            .sum();
+        assert_eq!(vertices.len(), expected * 3);
+        assert!(!vertices.is_empty() && !lines.is_empty());
+        assert!(
+            vertices
+                .iter()
+                .all(|vertex| vertex.position[0] <= 1.5 + 1e-9)
+        );
+        let origin = glam::DVec3::new(0.5, -1., 0.2);
+        assert!(vertices.chunks_exact(3).all(|triangle| {
+            let [a, b, c] = [0, 1, 2].map(|i| glam::DVec3::from_array(triangle[i].position));
+            crate::geometry::ray_triangle(origin, glam::DVec3::Y, a, b, c).is_none()
+        }));
+    }
+}
+
+#[cfg(test)]
+mod morph_display_tests {
+    use super::*;
+
+    #[test]
+    fn morph_render_emits_actual_shell_and_cutaway_keeps_the_tunnel() {
+        let mut project = Project::default();
+        let id = project.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: crate::cutaway_view::morph_tube_test_spec(),
+            },
+        );
+        let element = project.elements.iter().find(|e| e.id == id).unwrap();
+        let source = crate::derivation_cache::GeometrySource::Morph(
+            crate::morph::derive(&project, element).unwrap(),
+        );
+        let mut vertices = Vec::new();
+        let mut lines = Vec::new();
+        append_source_checked(
+            &source,
+            None,
+            [0.5; 3],
+            &project.surfaces,
+            Some(element.material),
+            &mut vertices,
+            &mut lines,
+        )
+        .unwrap();
+        assert_eq!(vertices.len() / 3, 32);
+        let cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [0., 0., 1.], 1.).unwrap()],
+            next_id: 2,
+            ..Default::default()
+        };
+        apply_cutaway_vertices(
+            &project,
+            &cutaway,
+            id,
+            [0.5; 3],
+            (0, 0),
+            true,
+            &mut vertices,
+            &mut lines,
+        )
+        .unwrap();
+        let mesh = crate::derived_geometry::SurfaceMesh {
+            triangles: vertices
+                .chunks_exact(3)
+                .map(|v| [0, 1, 2].map(|i| glam::DVec3::from_array(v[i].position)))
+                .collect(),
+            edges: vec![],
+        };
+        assert!(
+            (crate::derived_geometry::inspect_closed_surface(&mesh.triangles)
+                .unwrap()
+                .signed_volume_m3
+                - 12.)
+                .abs()
+                < 1e-8
+        );
+        assert_eq!(
+            crate::morph::ray_hit_mesh(&mesh, glam::DVec3::new(2., 2., 3.), -glam::DVec3::Z)
+                .unwrap(),
+            None
+        );
     }
 }
 fn apply_model_style(
@@ -961,6 +1608,8 @@ impl CpuSceneCache {
                     selected,
                     inputs,
                     p.plan_options.model_3d_style,
+                    &p.plan_options.cutaway,
+                    &p.surfaces.readback(),
                 ),
                 0.,
             )
@@ -988,6 +1637,7 @@ impl CpuSceneCache {
                 .iter()
                 .find(|e| e.id == *id)
                 .expect("validated comparison object");
+            let starts = (scene.vertices.len(), scene.lines.len());
             let result = read.source(*id).and_then(|g| {
                 append_source_checked(
                     &g.source,
@@ -995,8 +1645,22 @@ impl CpuSceneCache {
                     if selected.contains(id) {
                         [0.18, 0.68, 0.40]
                     } else {
-                        crate::zones::surfaces::element_color(e)
+                        crate::zones::surfaces::element_color(p, e)
                     },
+                    &p.surfaces,
+                    Some(e.material),
+                    &mut scene.vertices,
+                    &mut scene.lines,
+                )
+            });
+            let result = result.and_then(|()| {
+                apply_cutaway_vertices(
+                    p,
+                    &p.plan_options.cutaway,
+                    *id,
+                    crate::zones::surfaces::element_color(p, e),
+                    starts,
+                    true,
                     &mut scene.vertices,
                     &mut scene.lines,
                 )
@@ -1026,6 +1690,15 @@ impl CpuSceneCache {
         view: SceneView<'_>,
         read: &mut crate::derivation_cache::GeometryRead<'_>,
     ) -> &CpuScene {
+        self.prepare_with_cutaway(p, view, read, None)
+    }
+    pub fn prepare_with_cutaway(
+        &mut self,
+        p: &Project,
+        view: SceneView<'_>,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        cutaway: Option<&crate::cutaway::CutawayDocument>,
+    ) -> &CpuScene {
         if !read.matches_project(p) {
             self.key = None;
             self.scene = CpuScene {
@@ -1049,6 +1722,7 @@ impl CpuSceneCache {
                     e.worksheet,
                     e.renovation,
                     e.design_option,
+                    e.wall_settings.as_ref().map(|s| &s.model),
                 )
             })
             .collect();
@@ -1071,13 +1745,17 @@ impl CpuSceneCache {
                 &p.grid_settings,
                 &p.site.terrain.as_ref().map(|t| &t.geometry),
                 &p.plan_options,
+                cutaway,
+                &p.surfaces.readback(),
                 &p.design_options,
-                view.selected,
-                view.hovered,
-                view.story,
-                clip,
-                view.outside_marquee,
-                view.selection_only,
+                (
+                    view.selected,
+                    view.hovered,
+                    view.story,
+                    clip,
+                    view.outside_marquee,
+                    view.selection_only,
+                ),
             ),
             0.,
         );
@@ -1101,11 +1779,136 @@ impl CpuSceneCache {
             self.stats.hits += 1;
             return &self.scene;
         }
-        self.scene = prepare_scene(p, view, Some(read));
+        self.scene = prepare_scene_with_cutaway(p, view, Some(read), cutaway);
         self.key = Some(key);
         self.stats.builds += 1;
         &self.scene
     }
+}
+fn material_key(
+    library: &crate::surfaces::SurfaceLibrary,
+) -> Vec<(
+    crate::surfaces::SurfaceId,
+    std::sync::Arc<crate::surfaces::ImportedSurface>,
+)> {
+    library
+        .surfaces
+        .iter()
+        .filter_map(|s| {
+            s.imported
+                .as_ref()
+                .filter(|i| i.texture.is_some())
+                .map(|i| (s.id, i.clone()))
+        })
+        .collect()
+}
+fn texture_layer(library: &crate::surfaces::SurfaceLibrary, id: crate::surfaces::SurfaceId) -> f32 {
+    library
+        .surfaces
+        .iter()
+        .filter(|s| s.imported.as_ref().is_some_and(|i| i.texture.is_some()))
+        .position(|s| s.id == id)
+        .map_or(0., |i| (i + 1) as f32)
+}
+fn material_bind(
+    state: &RenderState,
+    layout: &wgpu::BindGroupLayout,
+    key: &[(
+        crate::surfaces::SurfaceId,
+        std::sync::Arc<crate::surfaces::ImportedSurface>,
+    )],
+) -> Result<wgpu::BindGroup, String> {
+    if key.len() > 128 {
+        return Err("SURFACE_GPU_TEXTURE_LIMIT".into());
+    }
+    let layers = key.len() as u32 + 1;
+    let texture = state.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Embedded surface images"),
+        size: wgpu::Extent3d {
+            width: 256,
+            height: 256,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for layer in 0..layers {
+        let bytes = if layer == 0 {
+            vec![255; 256 * 256 * 4]
+        } else {
+            let image = key[layer as usize - 1]
+                .1
+                .texture
+                .as_ref()
+                .ok_or("SURFACE_IMAGE_MISSING")?;
+            let bytes = crate::gsm::surface_catalog::hex_decode(&image.png_hex)?;
+            let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .map_err(|e| e.to_string())?;
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(512);
+            limits.max_image_height = Some(512);
+            limits.max_alloc = Some(4 * 1024 * 1024);
+            reader.limits(limits);
+            let image = reader.decode().map_err(|e| e.to_string())?;
+            image
+                .resize_exact(256, 256, image::imageops::FilterType::Triangle)
+                .to_rgba8()
+                .into_raw()
+        };
+        state.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(1024),
+                rows_per_image: Some(256),
+            },
+            wgpu::Extent3d {
+                width: 256,
+                height: 256,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let sampler = state.device.create_sampler(&wgpu::SamplerDescriptor {
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    Ok(state.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Material textures"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+        ],
+    }))
 }
 pub struct SceneRenderer {
     scene: CpuSceneCache,
@@ -1116,6 +1919,12 @@ pub struct SceneRenderer {
     cad_xray: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
+    material_bind: wgpu::BindGroup,
+    material_layout: wgpu::BindGroupLayout,
+    material_key: Vec<(
+        crate::surfaces::SurfaceId,
+        std::sync::Arc<crate::surfaces::ImportedSurface>,
+    )>,
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     multisample: wgpu::TextureView,
@@ -1124,6 +1933,9 @@ pub struct SceneRenderer {
     size: [u32; 2],
 }
 impl SceneRenderer {
+    pub(crate) fn preview_renderer(&self) -> Self {
+        Self::new(self.state.clone())
+    }
     pub fn new(state: RenderState) -> Self {
         let device = &state.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1169,9 +1981,32 @@ impl SceneRenderer {
                 resource: cad_uniform.as_entire_binding(),
             }],
         });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Surface images"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let material_bind =
+            material_bind(&state, &material_layout, &[]).expect("white material image");
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&material_layout)],
             immediate_size: 0,
         });
         let make = |topology, write, bias, compare| {
@@ -1183,9 +2018,9 @@ impl SceneRenderer {
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 24,
+                        array_stride: 36,
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32],
                     })],
                 },
                 primitive: wgpu::PrimitiveState {
@@ -1262,6 +2097,9 @@ impl SceneRenderer {
             cad_xray,
             uniform,
             bind,
+            material_bind,
+            material_layout,
+            material_key: Vec::new(),
             color,
             depth,
             multisample,
@@ -1294,7 +2132,13 @@ impl SceneRenderer {
         (
             make(
                 wgpu::TextureFormat::Rgba8Unorm,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | if cfg!(test) {
+                        wgpu::TextureUsages::COPY_SRC
+                    } else {
+                        wgpu::TextureUsages::empty()
+                    },
                 1,
             ),
             make(
@@ -1334,6 +2178,7 @@ impl SceneRenderer {
             selection_only,
             None,
             None,
+            None,
         );
     }
     #[allow(clippy::too_many_arguments)]
@@ -1362,6 +2207,66 @@ impl SceneRenderer {
             selection_only,
             Some(read),
             None,
+            None,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_cutaway(
+        &mut self,
+        p: &Project,
+        selected: &[u64],
+        hovered: Option<u64>,
+        camera: &Camera,
+        size: [u32; 2],
+        story: Option<u32>,
+        marquee: Option<&MarqueeArea>,
+        outside_marquee: bool,
+        selection_only: bool,
+        cutaway: Option<&crate::cutaway::CutawayDocument>,
+    ) {
+        self.render_geometry(
+            p,
+            selected,
+            hovered,
+            camera,
+            size,
+            story,
+            marquee,
+            outside_marquee,
+            selection_only,
+            None,
+            None,
+            cutaway,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_cached_with_cutaway(
+        &mut self,
+        p: &Project,
+        selected: &[u64],
+        hovered: Option<u64>,
+        camera: &Camera,
+        size: [u32; 2],
+        story: Option<u32>,
+        marquee: Option<&MarqueeArea>,
+        outside_marquee: bool,
+        selection_only: bool,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        cutaway: Option<&crate::cutaway::CutawayDocument>,
+    ) {
+        self.render_geometry(
+            p,
+            selected,
+            hovered,
+            camera,
+            size,
+            story,
+            marquee,
+            outside_marquee,
+            selection_only,
+            Some(read),
+            None,
+            cutaway,
         );
     }
     /// An independent texture on the same device and the same rendering code.
@@ -1389,6 +2294,7 @@ impl SceneRenderer {
             false,
             Some(read),
             Some(ids),
+            None,
         );
     }
     #[allow(clippy::too_many_arguments)]
@@ -1405,8 +2311,33 @@ impl SceneRenderer {
         selection_only: bool,
         cached: Option<&mut crate::derivation_cache::GeometryRead<'_>>,
         comparison_ids: Option<&[u64]>,
+        cutaway_override: Option<&crate::cutaway::CutawayDocument>,
     ) {
         let size = [size[0].clamp(2, 4096), size[1].clamp(2, 4096)];
+        let key = material_key(&p.surfaces);
+        if self.material_key.len() != key.len()
+            || self
+                .material_key
+                .iter()
+                .zip(&key)
+                .any(|((a, x), (b, y))| a != b || !std::sync::Arc::ptr_eq(x, y))
+        {
+            match material_bind(&self.state, &self.material_layout, &key) {
+                Ok(bind) => {
+                    self.material_bind = bind;
+                    self.material_key = key;
+                }
+                Err(message) => {
+                    self.diagnostics = vec![GeometryDiagnostic::error(
+                        0,
+                        "SURFACE_TEXTURE_GPU_FAILED",
+                        "materials",
+                        message,
+                    )];
+                    return;
+                }
+            }
+        }
         let d = &self.state.device;
         if size != self.size {
             (self.color, self.depth, self.multisample) = Self::targets(d, size);
@@ -1448,10 +2379,11 @@ impl SceneRenderer {
                 self.scene
                     .prepare_comparison_selected(p, ids, selected, read)
             } else {
-                self.scene.prepare(p, view, read)
+                self.scene
+                    .prepare_with_cutaway(p, view, read, cutaway_override)
             }
         } else {
-            uncached = prepare_scene(p, view, None);
+            uncached = prepare_scene_with_cutaway(p, view, None, cutaway_override);
             &uncached
         };
         self.diagnostics = scene.diagnostics.clone();
@@ -1469,8 +2401,14 @@ impl SceneRenderer {
             contents: bytemuck::cast_slice(&gpu_lines),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.cad
-            .prepare(&self.state, p, camera, size, comparison_ids.is_none());
+        self.cad.prepare(
+            &self.state,
+            p,
+            camera,
+            size,
+            comparison_ids.is_none(),
+            cutaway_override.unwrap_or(&p.plan_options.cutaway),
+        );
         let mut encoder = d.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1500,6 +2438,7 @@ impl SceneRenderer {
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.material_bind, &[]);
             if !vertices.is_empty() {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_vertex_buffer(0, vb.slice(..));
@@ -1540,6 +2479,25 @@ mod clipping_tests {
         editor::MarqueeScope,
         model::{Material, Point, Shape},
     };
+
+    #[test]
+    fn cutaway_interpolates_texture_coordinates_without_restarting_projection() {
+        let mut source = [
+            vertex(glam::DVec3::ZERO, [0.8, 0.7, 0.6]),
+            vertex(glam::DVec3::X * 4., [0.8, 0.7, 0.6]),
+            vertex(glam::DVec3::Y * 2., [0.8, 0.7, 0.6]),
+        ];
+        source[0].uv = [2., 3.];
+        source[1].uv = [6., 3.];
+        source[2].uv = [2., 5.];
+        for v in &mut source {
+            v.texture_layer = 7.;
+        }
+        let clipped = clipped_material_vertex(glam::DVec3::new(1., 0.5, 0.), &source);
+        assert_eq!(clipped.uv, [3., 3.5]);
+        assert_eq!(clipped.texture_layer, 7.);
+        assert_eq!(clipped.color, source[0].color);
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -1641,6 +2599,127 @@ mod clipping_tests {
                     timeout: Some(Duration::from_secs(10)),
                 })
                 .expect("Scene submission must complete without GPU validation errors");
+        }
+        if let Some(folder) = std::env::var_os("OPENARCHI_MATERIAL_OUTPUT") {
+            let folder = std::path::PathBuf::from(folder);
+            let project =
+                crate::storage::load(&folder.join("真实桌子分材质.openarchi.json")).unwrap();
+            let editor = crate::editor::Editor::new(project);
+            let mut camera = Camera::default();
+            let points = prepare_scene(
+                &editor.project,
+                SceneView {
+                    selected: &[],
+                    hovered: None,
+                    story: None,
+                    marquee: None,
+                    outside_marquee: false,
+                    selection_only: false,
+                },
+                None,
+            )
+            .framing_points()
+            .collect::<Vec<_>>();
+            assert!(camera.fit_points(&points, 1.));
+            editor
+                .with_geometry_read(|read| {
+                    renderer.render_cached(
+                        &editor.project,
+                        &[],
+                        None,
+                        &camera,
+                        [512, 512],
+                        None,
+                        None,
+                        false,
+                        false,
+                        read,
+                    )
+                })
+                .unwrap();
+            let activity = crate::gsm::source::activity();
+            let evals = crate::gsm::evaluation_calls();
+            let start = Instant::now();
+            for _ in 0..10 {
+                camera.yaw += 0.01;
+                editor
+                    .with_geometry_read(|read| {
+                        renderer.render_cached(
+                            &editor.project,
+                            &[],
+                            None,
+                            &camera,
+                            [512, 512],
+                            None,
+                            None,
+                            false,
+                            false,
+                            read,
+                        )
+                    })
+                    .unwrap();
+            }
+            assert_eq!(crate::gsm::evaluation_calls(), evals);
+            let after = crate::gsm::source::activity();
+            assert_eq!(after.conversions_started, activity.conversions_started);
+            assert_eq!(after.extractions_started, activity.extractions_started);
+            assert!(
+                renderer.diagnostics.is_empty(),
+                "{:?}",
+                renderer.diagnostics
+            );
+            let d = &renderer.state.device;
+            let buffer = d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Material proof readback"),
+                size: 512 * 512 * 4,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = d.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: renderer.color.texture(),
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(512 * 4),
+                        rows_per_image: Some(512),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 512,
+                    height: 512,
+                    depth_or_array_layers: 1,
+                },
+            );
+            renderer.state.queue.submit([encoder.finish()]);
+            let (tx, rx) = std::sync::mpsc::channel();
+            buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+            d.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .unwrap();
+            rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+            let bytes = buffer.slice(..).get_mapped_range().unwrap();
+            image::save_buffer(
+                folder.join("真实桌子Metal离屏预览.png"),
+                &bytes,
+                512,
+                512,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            drop(bytes);
+            buffer.unmap();
+            std::fs::write(folder.join("Metal材质预览验证.json"),serde_json::to_vec_pretty(&serde_json::json!({"native_window":false,"gpu":"Metal","frames":10,"elapsed_ms":start.elapsed().as_secs_f64()*1000.,"gdl_evaluations_after_warmup":0,"source_activity_before":activity,"source_activity_after":after,"material_images":renderer.material_key.len(),"recovery":"not exercised by offscreen renderer"})).unwrap()).unwrap();
         }
     }
 
@@ -1827,6 +2906,7 @@ mod clipping_tests {
             -0.3,
             0.,
             [1.; 3],
+            &project.surfaces,
             &mut vertices,
             &mut lines,
         )
@@ -1892,7 +2972,7 @@ mod clipping_tests {
         append_joined_wall_prism(
             0.,
             3.,
-            Material::Concrete,
+            [0.5, 0.5, 0.5],
             outline.clone(),
             &mut triangles,
             &mut edges,
@@ -2279,7 +3359,7 @@ mod wall_polygon_render_tests {
                 let base = if selected {
                     [0.31, 0.70, 0.70]
                 } else {
-                    wall.material.color()
+                    p.surfaces.color(wall.material)
                 };
                 let mut vertices = vec![];
                 let mut lines = vec![];
@@ -2317,7 +3397,7 @@ mod wall_polygon_render_tests {
         append_joined_wall_prism(
             0.,
             3.,
-            Material::Concrete,
+            [0.5, 0.5, 0.5],
             outlines[0].clone(),
             &mut vertices,
             &mut lines,
@@ -2357,7 +3437,7 @@ mod wall_polygon_render_tests {
         append_joined_wall_prism(
             groups[0].0,
             groups[0].1,
-            Material::Concrete,
+            [0.5, 0.5, 0.5],
             vec![
                 Point::new(0., 0.),
                 Point::new(2., 0.),
@@ -2514,6 +3594,19 @@ mod checked_scene_tests {
             },
         );
         for shape in [
+            Shape::Drafting {
+                spec: crate::drafting::DraftingSpec {
+                    geometry: crate::drafting::DraftingGeometry::Text {
+                        position: q(1., 1.),
+                        text: "2D source".into(),
+                        height: 0.2,
+                        angle_degrees: 0.,
+                        width_factor: 1.,
+                    },
+                    style: Default::default(),
+                    source_identity: None,
+                },
+            },
             Shape::Slab {
                 min: q(0., 0.),
                 max: q(6., 4.),
@@ -2615,7 +3708,7 @@ mod checked_scene_tests {
             .unwrap();
             assert_eq!(
                 vertices.is_empty(),
-                matches!(e.shape, Shape::Polyline { .. }),
+                matches!(e.shape, Shape::Polyline { .. } | Shape::Drafting { .. }),
                 "{}",
                 e.kind()
             );
@@ -2633,6 +3726,10 @@ mod checked_scene_tests {
         ];
         for e in &p.elements {
             let rejected = match &e.shape {
+                Shape::GsmObject { .. } => crate::gsm::instance::derive(e, 0.)
+                    .unwrap()
+                    .clipped(Some(&clip), None)
+                    .is_err(),
                 Shape::ConceptMass { .. } => crate::concept_mass::derive(e, 0.)
                     .unwrap()
                     .clipped(&clip, None)
@@ -2678,6 +3775,23 @@ mod checked_scene_tests {
                     .unwrap()
                     .clipped(Some(&clip), None)
                     .is_err(),
+                Shape::Morph { .. } => crate::morph::derive(&p, e)
+                    .map(|g| {
+                        crate::cutaway_view::clip_morph_mesh(&g.geometry, Some(&clip), None)
+                            .is_err()
+                    })
+                    .unwrap_or(true),
+                Shape::Railing { .. } => crate::railing::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::Drafting { .. } => {
+                    let g = crate::drafting::derive(&p, e).unwrap();
+                    assert!(g.geometry.approximate_text_bounds);
+                    // A 2D-only primitive has no solid clipping API.
+                    continue;
+                }
                 Shape::Polyline { .. } => continue,
             };
             assert!(rejected, "{}", e.kind());
@@ -2725,6 +3839,8 @@ mod checked_scene_tests {
             .find(|e| matches!(e.shape, Shape::Slab { .. }))
             .unwrap();
         let mut vertices = vec![Vertex {
+            uv: [0.; 2],
+            texture_layer: 0.,
             position: [7., 8., 9.],
             color: [0.5; 3],
         }];
@@ -2809,6 +3925,8 @@ mod candidate_scene_tests {
             Material::Concrete,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: outline.clone(),
@@ -2823,6 +3941,8 @@ mod candidate_scene_tests {
             Material::Timber,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: outline.iter().map(|v| q(v.x + 30., v.y + 5.)).collect(),
@@ -2895,13 +4015,13 @@ mod candidate_scene_tests {
                 &a,
                 [10., 20., 2.],
                 [20., 28., 8.],
-                Material::Concrete.color(),
+                crate::surfaces::SurfaceLibrary::template().color(Material::Concrete),
             ),
             (
                 &b,
                 [40., 25., -1.],
                 [50., 33., 2.],
-                Material::Timber.color(),
+                crate::surfaces::SurfaceLibrary::template().color(Material::Timber),
             ),
         ] {
             for axis in 0..3 {
@@ -2985,6 +4105,7 @@ impl CadGpuCache {
         camera: &Camera,
         size: [u32; 2],
         enabled: bool,
+        cutaway: &crate::cutaway::CutawayDocument,
     ) {
         let sources: Vec<_> = p
             .drawings
@@ -2992,20 +4113,17 @@ impl CadGpuCache {
             .iter()
             .map(|s| (s.id, &s.parsed.sha256, s.data.is_some()))
             .collect();
+        let references = crate::cad_reference::model_display::references(p);
         let key = crate::derived_geometry::input_fingerprint(
-            &(sources, &p.drawings.cad_underlays, enabled),
+            &(sources, &references, enabled, cutaway),
             0.,
         )
         .ok();
         if self.key != key || self.key.is_none() {
             let mut vertices: [Vec<Vertex>; 2] = [vec![], vec![]];
             if enabled {
-                for u in p
-                    .drawings
-                    .cad_underlays
-                    .iter()
-                    .filter(|u| u.visible && u.show_3d)
-                {
+                for reference in &references {
+                    let u = reference.underlay;
                     let Some(data) = p
                         .drawings
                         .cad_sources
@@ -3015,10 +4133,17 @@ impl CadGpuCache {
                     else {
                         continue;
                     };
-                    let grey = u.grey() as f32 / 255.;
-                    for pair in u.model_segments(data) {
-                        for point in pair {
-                            vertices[usize::from(u.xray)].push(vertex(point, [grey; 3]));
+                    let mesh = crate::derived_geometry::SurfaceMesh {
+                        triangles: vec![],
+                        edges: u.model_segments_at(data, &reference.transform).collect(),
+                    };
+                    if let Ok(clipped) =
+                        crate::cutaway_geometry::clip_mesh(&mesh, cutaway.active_planes(), false)
+                    {
+                        for pair in clipped.edges {
+                            for point in pair {
+                                vertices[usize::from(u.xray)].push(vertex(point, reference.color));
+                            }
                         }
                     }
                 }
@@ -3060,6 +4185,304 @@ impl CadGpuCache {
                     .as_mat4()
                     .to_cols_array(),
             ),
+        );
+    }
+}
+
+#[test]
+fn concept_mass_coplanar_slope_has_one_cap_shade() {
+    use crate::model::*;
+    let mut p = Project::default();
+    p.add(
+        0,
+        Material::Concrete,
+        Shape::ConceptMass {
+            spec: crate::concept_mass::ConceptMassSpec {
+                outline: vec![
+                    Point::new(64000., 72000.),
+                    Point::new(64011., 72000.),
+                    Point::new(64011., 72047.),
+                    Point::new(64000., 72047.),
+                ],
+                height: 10.,
+                ..Default::default()
+            },
+        },
+    );
+    let e = crate::concept_mass::deformation::moved_edge(
+        &p.elements[0],
+        crate::concept_mass::MassEdge {
+            index: 0,
+            kind: crate::concept_mass::EdgeKind::Upper,
+        },
+        glam::DVec3::new(0., -0.5, -9.9),
+    )
+    .unwrap();
+    let g = crate::concept_mass::derive(&e, 0.).unwrap();
+    let mut vertices = vec![];
+    let mut lines = vec![];
+    let base = [0.8, 0.6, 0.4];
+    append_slab_snapshot(&g, 10., base, &p.surfaces, &mut vertices, &mut lines);
+    let mut checked = 0;
+    for (i, [a, b, c]) in g.caps.iter().enumerate() {
+        if (*b - *a).cross(*c - *a).z > 0. {
+            checked += 1;
+            assert!(vertices[i * 3..i * 3 + 3].iter().all(|v| v.color == base));
+        }
+    }
+    assert_eq!(checked, 2);
+    assert_eq!(g.mass_faces.unwrap()[0].outer.len(), 4);
+}
+
+#[cfg(test)]
+mod cutaway_display_tests {
+    use super::*;
+    #[test]
+    fn a_nonintersecting_cut_never_recolors_original_edges_with_the_cut_pen() {
+        let mut p = Project::default();
+        p.add(
+            0,
+            Material::Concrete,
+            Shape::ConceptMass {
+                spec: crate::concept_mass::ConceptMassSpec {
+                    outline: vec![
+                        Point::new(0., 0.),
+                        Point::new(1., 0.),
+                        Point::new(1., 1.),
+                        Point::new(0., 1.),
+                    ],
+                    height: 1.,
+                    bottom_offset: 0.,
+                    ..Default::default()
+                },
+            },
+        );
+        let view = || SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let before = prepare_scene(&p, view(), None);
+        p.plan_options.cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [0., 0., 1.], 2.).unwrap()],
+            next_id: 2,
+            attributes: crate::cutaway::CutSurfaceAttributes {
+                use_element_attributes: false,
+                surface: Material::Timber,
+                pen: 2,
+            },
+            ..Default::default()
+        };
+        let after = prepare_scene(&p, view(), None);
+        assert!(after.diagnostics.is_empty(), "{:?}", after.diagnostics);
+        let sorted = |vertices: &[Vertex]| {
+            let mut data: Vec<_> = vertices
+                .iter()
+                .map(|v| (v.position.map(f64::to_bits), v.color.map(f32::to_bits)))
+                .collect();
+            data.sort();
+            data
+        };
+        assert_eq!(sorted(&before.lines), sorted(&after.lines));
+        assert_eq!(sorted(&before.vertices), sorted(&after.vertices));
+    }
+}
+
+#[cfg(test)]
+mod wall_surface_material_tests {
+    use super::*;
+    #[test]
+    fn cached_scene_refreshes_wall_surface_without_rederiving_scripts() {
+        let mut editor = crate::editor::Editor::new(Project::default());
+        editor
+            .place_wall_segments(vec![(Point::new(0., 0.), Point::new(4., 0.))])
+            .unwrap();
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let mut cache = CpuSceneCache::default();
+        let before = editor
+            .with_geometry_read(|read| cache.prepare(&editor.project, view, read).vertices.clone())
+            .unwrap();
+        let mut wall = editor.project.elements[0].clone();
+        let model = &mut wall.wall_settings.as_mut().unwrap().model;
+        model.override_surfaces = true;
+        model.left_surface = crate::surfaces::SurfaceRef::Id(Material::Timber);
+        model.right_surface = crate::surfaces::SurfaceRef::Id(Material::Metal);
+        editor.replace_element(wall).unwrap();
+        let after = editor
+            .with_geometry_read(|read| cache.prepare(&editor.project, view, read).vertices.clone())
+            .unwrap();
+        assert_ne!(before, after);
+        let builds = cache.stats().builds;
+        editor
+            .with_geometry_read(|read| {
+                cache.prepare(&editor.project, view, read);
+            })
+            .unwrap();
+        assert_eq!(
+            cache.stats().builds,
+            builds,
+            "unchanged frame reuses the scene"
+        );
+    }
+
+    #[test]
+    fn wall_left_right_end_surfaces_reach_actual_triangles() {
+        let mut editor = crate::editor::Editor::new(Project::default());
+        editor
+            .place_wall_segments(vec![(Point::new(0., 0.), Point::new(4., 0.))])
+            .unwrap();
+        let wall = &mut editor.project.elements[0];
+        let model = &mut wall.wall_settings.as_mut().unwrap().model;
+        model.override_surfaces = true;
+        model.left_surface = crate::surfaces::SurfaceRef::Id(Material::Timber);
+        model.right_surface = crate::surfaces::SurfaceRef::Id(Material::Metal);
+        model.end_surface = crate::surfaces::SurfaceRef::Id(Material::Concrete);
+        let wall = &editor.project.elements[0];
+        let mut vertices = Vec::new();
+        let mut lines = Vec::new();
+        let mut query = crate::wall_solid::WallQuery::new(&editor.project);
+        append_element_checked(
+            &editor.project,
+            wall,
+            None,
+            [1.; 3],
+            &mut vertices,
+            &mut lines,
+            &mut query,
+        )
+        .unwrap();
+        let before = vertices.iter().map(|v| v.position).collect::<Vec<_>>();
+        apply_wall_surface_attributes(&editor.project, wall, &mut vertices);
+        assert_eq!(
+            before,
+            vertices.iter().map(|v| v.position).collect::<Vec<_>>()
+        );
+        let mut seen = [false; 3];
+        for tri in vertices.chunks_exact(3) {
+            let points = [
+                glam::DVec3::from_array(tri[0].position),
+                glam::DVec3::from_array(tri[1].position),
+                glam::DVec3::from_array(tri[2].position),
+            ];
+            let n = (points[1] - points[0])
+                .cross(points[2] - points[0])
+                .normalize();
+            let (slot, id) = if n.y > 0.5 {
+                (0, Material::Timber)
+            } else if n.y < -0.5 {
+                (1, Material::Metal)
+            } else {
+                (2, Material::Concrete)
+            };
+            seen[slot] = true;
+            let color = editor.project.surfaces.surface(id).unwrap().rgb_f32();
+            for v in tri {
+                for i in 0..3 {
+                    if color[i] > 0. {
+                        assert!((v.color[i] / color[i] - v.color[0] / color[0]).abs() < 1e-5);
+                    }
+                }
+            }
+        }
+        assert!(seen.into_iter().all(|s| s));
+        // One imported albedo must reach only the selected wall face, using metres
+        // converted through the image's physical repeat size, without moving solids.
+        editor
+            .project
+            .surfaces
+            .surface_mut(Material::Timber)
+            .unwrap()
+            .imported = Some(std::sync::Arc::new(crate::surfaces::ImportedSurface {
+            source_path: "authored".into(),
+            source_sha256: "1".repeat(64),
+            member_sha256: "2".repeat(64),
+            converter_sha256: "3".repeat(64),
+            main_guid: "authored".into(),
+            limitations: vec![],
+            texture: Some(crate::surfaces::TextureImage {
+                png_hex: String::new(),
+                sha256: "4".repeat(64),
+                width: 1,
+                height: 1,
+                size_mm: [1000, 1000],
+            }),
+        }));
+        apply_wall_surface_attributes(&editor.project, &editor.project.elements[0], &mut vertices);
+        let textured = vertices
+            .iter()
+            .filter(|v| v.texture_layer == 1.)
+            .collect::<Vec<_>>();
+        assert!(!textured.is_empty());
+        assert!(textured.iter().any(|v| (v.uv[0] - 4.).abs() < 1e-5));
+        assert!(textured.iter().any(|v| (v.uv[1] - 3.).abs() < 1e-5));
+        assert!(vertices.iter().any(|v| v.texture_layer == 0.));
+        assert_eq!(
+            before,
+            vertices.iter().map(|v| v.position).collect::<Vec<_>>()
+        );
+        let definition = crate::gsm::parse_xml("Authored parts", r#"<Symbol Version="46" MainGUID="10000000-0000-4000-8000-000000000077"><ParamSection><Parameters><Material Name="top"><Value>14</Value></Material></Parameters></ParamSection><Script_3D><![CDATA[MATERIAL top
+BLOCK 1,1,0.1
+MATERIAL 0
+ADDZ 1
+BLOCK 1,1,0.1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Symbol>"#).unwrap();
+        let bundle = crate::gsm::instance::Bundle::new(
+            definition,
+            Default::default(),
+            crate::gsm::source::SourceIdentity {
+                path: "authored.gsm".into(),
+                sha256: "authored".into(),
+                converter_path: "none".into(),
+                converter_sha256: "none".into(),
+                container: None,
+            },
+        )
+        .unwrap();
+        let instance = crate::gsm::instance::Instance {
+            bundle: std::sync::Arc::new(bundle),
+            parameters: Default::default(),
+            material_bindings: std::collections::BTreeMap::from([("top".into(), Material::Metal)]),
+            position: Point::default(),
+            rotation_degrees: 0.,
+            bottom_offset: 0.,
+            random_seed: 0,
+        };
+        let mut element = editor.project.elements[0].clone();
+        element.shape = Shape::GsmObject {
+            spec: Box::new(instance),
+        };
+        element.wall_settings = None;
+        let source = crate::derivation_cache::GeometrySource::GsmObject(
+            crate::gsm::instance::derive(&element, 0.).unwrap(),
+        );
+        let mut vertices = Vec::new();
+        append_source_checked(
+            &source,
+            None,
+            [1.; 3],
+            &editor.project.surfaces,
+            Some(Material::Timber),
+            &mut vertices,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert!(
+            vertices.iter().any(|v| v.texture_layer == 1.),
+            "unbound part uses chosen whole-object texture"
+        );
+        assert!(
+            vertices.iter().any(|v| v.texture_layer == 0.),
+            "explicit metal part remains independent"
         );
     }
 }

@@ -218,6 +218,12 @@ pub fn inspect(project: &Project) -> GeometryReport {
             continue;
         }
         let result = match &e.shape {
+            Shape::Morph { .. } => crate::morph::derive(project, e).map(|_| ()),
+            Shape::Railing { .. } => crate::railing::derive(project, e).map(|_| ()),
+            Shape::GsmObject { .. } => {
+                crate::gsm::instance::derive(e, project.elevation(e.story)).map(|_| ())
+            }
+            Shape::Drafting { .. } => crate::drafting::derive(project, e).map(|_| ()),
             Shape::ConceptMass { .. } => {
                 crate::concept_mass::derive(e, project.elevation(e.story)).map(|_| ())
             }

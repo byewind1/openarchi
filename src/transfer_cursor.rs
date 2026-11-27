@@ -5,7 +5,7 @@
 //! Unlike an OS cursor bitmap this is visible on every platform, tracks the
 //! snap position, and shows up in screenshots.
 
-use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferCursor {
@@ -166,34 +166,87 @@ mod tests {
     }
 }
 
-/// Compact original orbit cursor: fine dark arcs and solid tangent arrowheads.
-/// A restrained pale keyline keeps the silhouette legible over dark geometry.
-pub fn paint_orbit(painter: &Painter, pos: Pos2) {
-    let radius = 8.5;
-    let ink = Color32::from_rgb(45, 53, 60);
-    let keyline = Color32::from_rgba_unmultiplied(255, 255, 255, 235);
-    for start in [0.2_f32, std::f32::consts::PI + 0.2] {
-        let sweep = 2.15;
-        let points: Vec<_> = (0..=32)
-            .map(|i| {
-                let angle = start + sweep * i as f32 / 32.;
-                pos + vec2(angle.cos(), angle.sin()) * radius
-            })
-            .collect();
-        painter.add(Shape::line(points.clone(), Stroke::new(3., keyline)));
-        painter.add(Shape::line(points, Stroke::new(1.4, ink)));
-        let angle = start + sweep;
-        let radial = vec2(angle.cos(), angle.sin());
-        let tangent = vec2(-angle.sin(), angle.cos());
-        let end = pos + radial * radius;
-        painter.add(Shape::convex_polygon(
-            vec![
-                end + tangent * 2.5,
-                end - tangent * 2.4 + radial * 2.6,
-                end - tangent * 2.4 - radial * 2.6,
-            ],
-            ink,
-            Stroke::new(0.8, keyline),
-        ));
+/// Shared original spatial-orbit glyph: two tilted tracks with tangent arrows.
+/// Toolbar and cursor use the same geometry, independent of camera/model state.
+fn orbit_tracks(center: Pos2, size: f32) -> Vec<(Vec<Pos2>, [Pos2; 3])> {
+    let tilt = -0.48_f32;
+    let rotate = |v: Vec2| {
+        vec2(
+            v.x * tilt.cos() - v.y * tilt.sin(),
+            v.x * tilt.sin() + v.y * tilt.cos(),
+        )
+    };
+    [(0.43, 0.20, 0.45), (0.20, 0.43, 3.55)]
+        .into_iter()
+        .map(|(rx, ry, start)| {
+            let at = |t: f32| center + rotate(vec2(rx * t.cos(), ry * t.sin())) * size;
+            // Keep the complete track visible: the former 5.10-radian arc left
+            // a large opening on the horizontal track's right-hand side.
+            let points = (0..=48)
+                .map(|i| at(start + std::f32::consts::TAU * i as f32 / 48.))
+                .collect();
+            let t = start + 5.10;
+            let tip = at(t);
+            let tangent = rotate(vec2(-rx * t.sin(), ry * t.cos())).normalized();
+            let across = vec2(-tangent.y, tangent.x);
+            let base = tip - tangent * (size * 0.19);
+            (
+                points,
+                [
+                    tip,
+                    base + across * (size * 0.10),
+                    base - across * (size * 0.10),
+                ],
+            )
+        })
+        .collect()
+}
+
+fn paint_orbit_tracks(painter: &Painter, center: Pos2, size: f32, ink: Color32, halo: bool) {
+    let tracks = orbit_tracks(center, size);
+    if halo {
+        for (points, arrow) in &tracks {
+            painter.add(Shape::line(
+                points.clone(),
+                Stroke::new(3.8, Color32::WHITE),
+            ));
+            painter.add(Shape::convex_polygon(
+                arrow.to_vec(),
+                Color32::WHITE,
+                Stroke::new(2.4, Color32::WHITE),
+            ));
+        }
     }
+    for (points, arrow) in tracks {
+        painter.add(Shape::line(points, Stroke::new(1.35, ink)));
+        painter.add(Shape::convex_polygon(arrow.to_vec(), ink, Stroke::NONE));
+    }
+}
+
+/// Space-orbit toolbar glyph, also used in compact navigation menus.
+pub fn paint_orbit_icon(painter: &Painter, rect: Rect, ink: Color32) {
+    paint_orbit_tracks(
+        painter,
+        rect.center(),
+        rect.width().min(rect.height()),
+        ink,
+        false,
+    );
+}
+
+/// Pointer hotspot stays at the center; blue tracks indicate a held rotate drag.
+pub fn paint_orbit_state(painter: &Painter, pos: Pos2, dragging: bool) {
+    let ink = if dragging {
+        Color32::from_rgb(22, 126, 171)
+    } else {
+        INK
+    };
+    paint_orbit_tracks(painter, pos, 24., ink, true);
+    painter.circle_filled(pos, 2.8, Color32::WHITE);
+    painter.circle_filled(pos, 1.2, ink);
+}
+
+/// Temporary Shift+middle orbit has the same active feedback as explicit orbit.
+pub fn paint_orbit(painter: &Painter, pos: Pos2) {
+    paint_orbit_state(painter, pos, true);
 }

@@ -1,5 +1,5 @@
 //! Transient face gesture adapter; candidates use the shared mass kernel and
-//! confirmation uses UpdateElement. No preview writes the authoritative model.
+//! side confirmation uses the shared MassFootprint command. No preview writes the authoritative model.
 use super::*;
 use crate::concept_mass::{MassFace, face_normal, face_triangles, pushed_face};
 use glam::DVec3;
@@ -9,6 +9,7 @@ pub(super) struct MassPushPull {
     pub enabled: bool,
     session: Option<Session>,
     hover: Option<(Element, MassFace)>,
+    tracker_rect: Option<Rect>,
 }
 struct Session {
     source: Element,
@@ -16,7 +17,6 @@ struct Session {
     face: MassFace,
     anchor: DVec3,
     origin: Pos2,
-    axis: Vec2,
     distance: f64,
     text: String,
     numeric: bool,
@@ -24,6 +24,43 @@ struct Session {
     candidate: Result<Element, String>,
 }
 impl AtelierApp {
+    /// Closest point on the face-normal axis to the pointer ray. Shared by
+    /// direct face gestures and the 3D edge palette; end-on axes use upward drag.
+    pub(super) fn mass_normal_pointer_distance(
+        &self,
+        r: Rect,
+        anchor: DVec3,
+        normal: DVec3,
+        screen_origin: Pos2,
+        pos: Pos2,
+    ) -> f64 {
+        let matrix = self.camera.matrix(r.aspect_ratio().into());
+        let inv = matrix.inverse();
+        let ndc = DVec3::new(
+            f64::from((pos.x - r.left()) / r.width() * 2. - 1.),
+            f64::from(1. - (pos.y - r.top()) / r.height() * 2.),
+            0.,
+        );
+        let origin = inv.project_point3(ndc);
+        let ray = (inv.project_point3(DVec3::new(ndc.x, ndc.y, 0.99)) - origin).normalize();
+        let b = normal.dot(ray);
+        let w = anchor - origin;
+        if 1. - b * b > 0.02 {
+            return (b * ray.dot(w) - normal.dot(w)) / (1. - b * b);
+        }
+        let project = |p| {
+            let p = matrix.project_point3(p);
+            pos2(
+                r.left() + (p.x as f32 + 1.) * r.width() * 0.5,
+                r.top() + (1. - p.y as f32) * r.height() * 0.5,
+            )
+        };
+        let mut axis = project(anchor + normal) - project(anchor);
+        if axis.length() < 2. {
+            axis = vec2(0., -r.height() / self.camera.span as f32);
+        }
+        f64::from((pos - screen_origin).dot(axis) / axis.length_sq())
+    }
     pub(super) fn mass_push_pull_preview(&self) -> Option<Project> {
         let s = self.mass_push_pull.session.as_ref()?;
         let candidate = s.candidate.as_ref().ok()?;
@@ -34,8 +71,18 @@ impl AtelierApp {
     pub(super) fn cancel_mass_push_pull(&mut self) {
         self.mass_push_pull = MassPushPull::default();
     }
+    pub(super) fn mass_push_pull_confirmation_rect(&self) -> Option<Rect> {
+        self.mass_push_pull
+            .session
+            .as_ref()
+            .filter(|s| !s.dragging)?;
+        self.mass_push_pull.tracker_rect
+    }
     pub(super) fn mass_push_pull_active(&self) -> bool {
         self.mass_push_pull.session.is_some()
+    }
+    pub(super) fn clear_mass_push_pull_hover(&mut self) {
+        self.mass_push_pull.hover = None;
     }
     pub(super) fn mass_face_pick(&self, r: Rect, pos: Pos2) -> Option<(Element, MassFace, DVec3)> {
         if !r.contains(pos) {
@@ -68,7 +115,12 @@ impl AtelierApp {
         let inv = self.camera.matrix(r.aspect_ratio().into()).inverse();
         let origin = inv.project_point3(DVec3::new(ndc[0], ndc[1], 0.));
         let direction = (inv.project_point3(DVec3::new(ndc[0], ndc[1], 0.99)) - origin).normalize();
-        face_triangles(element, editor.project.elevation(element.story))
+        let handle = editor.geometry_source(id).ok()?;
+        let crate::derivation_cache::GeometrySource::ConceptMass(mesh) = handle.source.as_ref()
+        else {
+            return None;
+        };
+        crate::concept_mass::face_triangles_from_derived(element, mesh)
             .ok()?
             .into_iter()
             .filter_map(|(face, [a, b, c])| {
@@ -170,19 +222,9 @@ impl AtelierApp {
                     let (source, face, anchor) = self
                         .mass_face_pick(r, start)
                         .unwrap_or((source, face, anchor));
-                    let normal = face_normal(&source, face, anchor).unwrap_or(DVec3::Z);
-                    let matrix = self.camera.matrix(r.aspect_ratio().into());
-                    let project = |p| {
-                        let p = matrix.project_point3(p);
-                        pos2(
-                            r.left() + (p.x as f32 + 1.) * r.width() * 0.5,
-                            r.top() + (1. - p.y as f32) * r.height() * 0.5,
-                        )
-                    };
-                    let mut axis = project(anchor + normal) - project(anchor);
-                    // End-on normals have no projected direction: upward drag remains usable.
-                    if axis.length() < 2. {
-                        axis = vec2(0., -r.height() / self.camera.span as f32);
+                    if let Err(error) = face_normal(&source, face, anchor) {
+                        self.host.document.editor.status = error;
+                        return true;
                     }
                     self.mass_push_pull.session = Some(Session {
                         source: source.clone(),
@@ -190,7 +232,6 @@ impl AtelierApp {
                         face,
                         anchor,
                         origin: start,
-                        axis,
                         distance: 0.,
                         text: String::new(),
                         numeric: false,
@@ -227,21 +268,7 @@ impl AtelierApp {
             && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
         {
             let n = face_normal(&s.source, s.face, s.anchor).unwrap_or(DVec3::Z);
-            let inv = self.camera.matrix(r.aspect_ratio().into()).inverse();
-            let ndc = DVec3::new(
-                f64::from((pos.x - r.left()) / r.width() * 2. - 1.),
-                f64::from(1. - (pos.y - r.top()) / r.height() * 2.),
-                0.,
-            );
-            let origin = inv.project_point3(ndc);
-            let ray = (inv.project_point3(DVec3::new(ndc.x, ndc.y, 0.99)) - origin).normalize();
-            let b = n.dot(ray);
-            let w = s.anchor - origin;
-            s.distance = if 1. - b * b > 0.02 {
-                (b * ray.dot(w) - n.dot(w)) / (1. - b * b)
-            } else {
-                f64::from((pos - s.origin).dot(s.axis) / s.axis.length_sq())
-            };
+            s.distance = self.mass_normal_pointer_distance(r, s.anchor, n, s.origin, pos);
         }
         let numeric_id = Id::new("mass_push_pull_numeric_input");
         let field_focused = ui.ctx().memory(|m| m.has_focus(numeric_id));
@@ -304,11 +331,9 @@ impl AtelierApp {
         s.candidate = value
             .ok_or_else(|| "Invalid edit parameters".to_string())
             .and_then(|d| pushed_face(&s.source, s.face, s.anchor, d));
-        let mut apply = false;
-        let mut cancel = false;
         let language = self.language;
         let area = Area::new(Id::new("mass_push_pull_tracker"))
-            .default_size(vec2(254., 160.))
+            .default_size(vec2(254., 120.))
             .order(Order::Foreground)
             .fixed_pos(s.origin + vec2(22., 20.))
             .constrain_to(r)
@@ -348,26 +373,10 @@ impl AtelierApp {
                         s.numeric = false;
                         ui.memory_mut(|m| m.surrender_focus(numeric_id));
                     }
-                    ui.label(
-                        language
-                            .translate("Move, then click to confirm · Type distance · Esc cancels"),
-                    );
+                    ui.label(language.translate("Enter or click outside to confirm · Esc cancels"));
                     if let Err(error) = &s.candidate {
                         ui.colored_label(ui.visuals().error_fg_color, language.translate(error));
                     }
-                    ui.horizontal(|ui| {
-                        let a = ui.add_enabled(
-                            s.candidate.is_ok(),
-                            Button::new(language.translate("Apply changes")),
-                        );
-                        let c = ui.button(language.translate("Cancel"));
-                        ui.ctx().data_mut(|d| {
-                            d.insert_temp(Id::new("mass_push_pull_apply"), a.rect);
-                            d.insert_temp(Id::new("mass_push_pull_cancel"), c.rect);
-                        });
-                        apply = a.clicked();
-                        cancel = c.clicked();
-                    });
                 });
             })
             .response
@@ -387,8 +396,9 @@ impl AtelierApp {
         }
         ui.ctx()
             .data_mut(|d| d.insert_temp(Id::new("mass_push_pull_tracker_rect"), area));
+        self.mass_push_pull.tracker_rect = Some(area);
         let over_tracker = at.is_some_and(|p| area.contains(p));
-        let commit = apply
+        let commit = std::mem::take(&mut self.mass_panel_input.outside_confirmation)
             || enter
             || (!modified
                 && !over_controls
@@ -396,19 +406,34 @@ impl AtelierApp {
                 && at.is_some()
                 && (response.clicked_by(PointerButton::Primary)
                     || (s.dragging && response.drag_stopped_by(PointerButton::Primary))));
-        if cancel {
-            return true;
-        }
         if commit && let Ok(element) = &s.candidate {
             if *element != s.source {
-                if let Err(error) =
+                let result = if let MassFace::Side(index) = s.face
+                    && !matches!(&s.source.shape,Shape::ConceptMass{spec} if spec.is_locally_edited())
+                {
+                    let n = face_normal(&s.source, s.face, s.anchor).unwrap();
+                    self.host.document.editor.reshape(
+                        crate::reshape::ReshapeCommand::MassFootprint {
+                            id: s.source.id,
+                            index,
+                            change: crate::slab_geometry::SlabChange::OffsetEdge,
+                            anchor: Point::new(s.anchor.x, s.anchor.y),
+                            point: Point::new(
+                                s.anchor.x + n.x * s.distance,
+                                s.anchor.y + n.y * s.distance,
+                            ),
+                        },
+                    )
+                } else {
                     self.host
                         .document
                         .editor
                         .apply(crate::command::ModelCommand::UpdateElement {
                             element: element.clone(),
                         })
-                {
+                        .map(|_| ())
+                };
+                if let Err(error) = result {
                     self.host.document.editor.status = error;
                     self.mass_push_pull.session = Some(s);
                     return true;
@@ -418,6 +443,8 @@ impl AtelierApp {
                 self.mass_parameters = None;
                 self.draft_id = None;
             }
+            ui.memory_mut(|m| m.surrender_focus(numeric_id));
+            self.mass_push_pull.tracker_rect = None;
             return true;
         }
         // Releasing over a panel must not accidentally confirm on a later frame.
@@ -435,23 +462,37 @@ impl AtelierApp {
             .as_ref()
             .map(|s| (s.candidate.as_ref().unwrap_or(&s.source), s.face))
             .or_else(|| self.mass_push_pull.hover.as_ref().map(|(e, f)| (e, *f)));
-        if let Some((element, face)) = target
-            && let Ok(tris) = face_triangles(
-                element,
-                self.host.document.editor.project.elevation(element.story),
-            )
-        {
+        let triangles = target.and_then(|(element, face)| {
+            let base = self.host.document.editor.project.elevation(element.story);
+            if let Some(s) = &self.mass_push_pull.session
+                && matches!(face, MassFace::Surface(_))
+                && s.candidate.is_ok()
+            {
+                let delta = face_normal(&s.source, face, s.anchor).ok()? * s.distance;
+                Some((
+                    face,
+                    face_triangles(&s.source, base)
+                        .ok()?
+                        .into_iter()
+                        .map(|(f, t)| (f, t.map(|v| v + delta)))
+                        .collect::<Vec<_>>(),
+                ))
+            } else {
+                Some((face, face_triangles(element, base).ok()?))
+            }
+        });
+        if let Some((face, tris)) = triangles {
             for (_, tri) in tris.into_iter().filter(|(f, _)| *f == face) {
                 let points: Option<Vec<_>> = tri
                     .into_iter()
                     .map(|p| self.wall_project_point(r, Point::new(p.x, p.y), p.z))
                     .collect();
                 if let Some(points) = points {
-                    painter.add(egui::Shape::convex_polygon(
-                        points,
+                    Self::paint_selection_fragment(
+                        &painter,
+                        &points,
                         Color32::from_rgba_unmultiplied(41, 169, 211, 62),
-                        Stroke::NONE,
-                    ));
+                    );
                 }
             }
         }

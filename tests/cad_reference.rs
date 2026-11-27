@@ -82,7 +82,7 @@ fn same_transform_and_locked_snap_are_undoable_portable_and_excluded_from_elemen
     let (point, kind) = geometry::snap(&editor.project, 0, Point::new(6.01, 9.), 0.1, true);
     assert_eq!(kind, SnapKind::Endpoint);
     assert!((point.x - 6.).abs() < 1e-9);
-    assert!(editor.project.drawings.cad_underlays[0].locked);
+    assert!(!editor.project.drawings.cad_underlays[0].locked);
     editor.undo();
     assert!(editor.project.drawings.cad_sources.is_empty());
     editor.redo();

@@ -11,11 +11,44 @@ SPEC.loader.exec_module(MCP)
 
 
 class AdapterTests(unittest.TestCase):
+    def test_publication_invalid_response_preserves_original_request_for_readback(self):
+        from unittest.mock import patch
+        original = {'target': {'instance_id': 'original', 'project_id': 'a'*64, 'document_session_id': 3},
+                    'expected_revision': 8, 'set_id': 9, 'output_dir': '/owned/output', 'request_id': 'original-issue'}
+        for line in [b'', b'incomplete', b'{}\n', b'[]\n', b'{bad\n', b'{"result":{},"error":{}}\n']:
+            with self.subTest(line=line), patch.object(MCP.socket, 'socket') as factory, patch.object(MCP.socket, 'AF_UNIX', 1, create=True):
+                connection = factory.return_value.__enter__.return_value
+                connection.makefile.return_value.__enter__.return_value.readline.return_value = line
+                result = MCP.call_host('/owned/socket', 'publish_pdf', original)
+                connection.sendall.assert_called_once()
+            error = result['error']
+            self.assertEqual(error['code'], 'PUBLICATION_OUTCOME_UNKNOWN')
+            self.assertFalse(error['retry_safe'])
+            self.assertEqual(error['read_tool'], 'get_publication_result')
+            for key in ['target', 'request_id', 'output_dir']:
+                self.assertEqual(error[key], original[key])
+
+    def test_shared_gsm_evaluator_schema_is_discovered_and_stays_read_only(self):
+        from unittest.mock import patch
+        schema={'type':'object','additionalProperties':False,'required':['target','expected_revision','instance'],
+                'properties':{'target':MCP.TARGET,'expected_revision':{'type':'integer','minimum':0},'instance':{'type':'object'}}}
+        with patch.object(MCP,'call_host',return_value={'result':{'gsm_evaluation_version':1,'gsm_evaluation_schema':schema}}):
+            tools=MCP.dispatch({'method':'tools/list'},'/owned')['tools']
+        tool=next(t for t in tools if t['name']=='evaluate_gsm_object')
+        self.assertEqual(tool['inputSchema'],schema)
+        self.assertTrue(tool['annotations']['readOnlyHint'])
+        self.assertFalse(tool['annotations']['destructiveHint'])
+        with patch.object(MCP,'call_host',return_value={'result':{}}):
+            names=[t['name'] for t in MCP.dispatch({'method':'tools/list'},'/owned')['tools']]
+        self.assertNotIn('evaluate_gsm_object',names)
+
     def test_initialize_and_read_only_catalog(self):
         result = MCP.dispatch({'method': 'initialize'}, '/unused')
         self.assertEqual(result['protocolVersion'], '2025-11-25')
         tools = MCP.dispatch({'method': 'tools/list'}, '/unused')['tools']
         self.assertEqual(len(tools), 34)
+        self.assertNotIn('inspect_surface_catalog',{t['name'] for t in tools})
+        self.assertNotIn('list_installed_gsm_libraries',{t['name'] for t in tools})
         task_ops = next(t for t in tools if t['name'] == 'query_object_task_operations')
         self.assertTrue(task_ops['annotations']['readOnlyHint'])
         self.assertFalse(task_ops['annotations']['destructiveHint'])
@@ -83,6 +116,16 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(result['structuredContent'],report)
         self.assertEqual(json.loads(result['content'][0]['text']),report)
         self.assertFalse(result['isError'])  # successful read, original write still unknown
+
+    def test_installed_asset_tools_require_current_host_contract(self):
+        from unittest.mock import patch
+        native={'type':'object','properties':{'action':{'type':'object'}},'additionalProperties':False}
+        with patch.object(MCP,'call_host',return_value={'result':{'surface_catalog_schema':native,'commands':['list_installed_gsm_libraries']}}):
+            tools=MCP.dispatch({'method':'tools/list'},'/owned')['tools']
+        surface=next(t for t in tools if t['name']=='inspect_surface_catalog')
+        self.assertEqual(surface['inputSchema'],native)
+        self.assertFalse(surface['annotations']['readOnlyHint'])
+        self.assertTrue(next(t for t in tools if t['name']=='list_installed_gsm_libraries')['annotations']['readOnlyHint'])
 
     def test_configuration_tools_are_native_version_gated_and_mutations_are_explicit(self):
         from unittest.mock import patch

@@ -1,4 +1,8 @@
+mod annotation_ui;
+mod grid_element_ui;
+mod morph_ui;
 mod native_metrics;
+mod spline_ui;
 #[cfg(test)]
 use crate::layers::ARCHICAD_LAYER;
 use crate::{
@@ -30,10 +34,14 @@ mod cad_ui;
 mod canvas_selection;
 mod cloud_drawing;
 mod column_ui;
+mod compact_ui;
 mod comparison_3d_ui;
+mod context_menu_ui;
+mod cutaway_ui;
 mod design_process_ui;
 mod diagram_ui;
 mod dialogs;
+mod drafting_ui;
 mod drag_tracker;
 mod drawing_input;
 mod drawing_preview;
@@ -42,18 +50,27 @@ mod edit_menu;
 mod edit_shortcuts;
 mod evidence_ui;
 mod external_content;
+mod external_display_order;
 mod file_io;
+mod gsm_ui;
 mod info_box;
 mod input_origins;
 mod inspector;
 mod layers_ui;
+mod mass_edge_ui;
 mod mass_edit_ui;
 mod mass_push_pull_ui;
 mod mass_spaces_ui;
+mod mass_surface_ui;
 mod mcp_settings;
+mod measurement_ui;
+#[cfg(test)]
+mod measurement_ui_tests;
+mod menu_ui;
 mod model_view;
 #[cfg(target_os = "macos")]
 mod native_menu;
+mod navigator_icons;
 mod object_research_ui;
 mod object_task_ui;
 mod opening_ui;
@@ -64,9 +81,21 @@ mod plugins_ui;
 mod program_ui;
 mod project_conditions_ui;
 mod project_sources_ui;
+mod publication_ui;
+mod runtime_metrics;
+mod script_ui;
+mod selection_settings_ui;
+mod toolbox_creation_ui;
 mod viewport_navigation;
+mod worksheet_ui;
 use project_conditions_ui::{ConditionsGroup, ProjectConditionsUi};
 mod checks_ui;
+#[cfg(test)]
+mod creation_performance_tests;
+#[cfg(test)]
+mod gsm_navigation_tests;
+#[cfg(test)]
+mod object_library_entry_tests;
 mod quick_options;
 mod report_ui;
 mod reshape_ui;
@@ -78,7 +107,9 @@ mod site_ui;
 mod slab_ui;
 mod solar_ui;
 mod source_review_ui;
-mod surfaces_ui;
+mod surface_attributes_ui;
+mod surface_picker_ui;
+pub(crate) mod surfaces_ui;
 mod terrain_ui;
 #[cfg(test)]
 mod ui_tests;
@@ -249,9 +280,9 @@ struct InfoBoxOpeningToolState {
     error: String,
 }
 pub struct AtelierApp {
-    native_metrics: native_metrics::Metrics,
     ai_workspace: ai_workspace_ui::AiWorkspaceUi,
     automation_window: bool,
+    script_preview_id: Option<String>,
     mcp_settings: mcp_settings::McpSettings,
     process_ui: design_process_ui::ProcessUi,
     research_ui: object_research_ui::ObjectResearchUi,
@@ -267,11 +298,15 @@ pub struct AtelierApp {
     #[cfg(unix)]
     automation: Option<crate::automation_ipc::Endpoint>,
     drawings_ui: drawings_ui::DrawingsUi,
+    publication_ui: publication_ui::PublicationUi,
     cad_ui: cad_ui::CadUi,
+    drafting_ui: drafting_ui::DraftingUi,
+    element_creation: Option<toolbox_creation_ui::ElementCreationDraft>,
     mass_spaces_ui: mass_spaces_ui::MassSpaceUi,
     reference_ui: external_content::ReferenceUi,
     cloud_drawing: cloud_drawing::CloudDrawingUi,
     pub host: crate::application_host::ApplicationHost,
+    measurement_ui: measurement_ui::MeasurementUi,
     workbench: workbench_ui::WorkbenchUi,
     plugins_ui: plugins_ui::PluginUi,
     source_ui: project_sources_ui::ProjectSourcesUi,
@@ -317,7 +352,9 @@ pub struct AtelierApp {
     trace: crate::trace::TraceState,
     trace_view: crate::trace_document::TraceView,
     groups_enabled: bool,
-    cutaway_enabled: bool,
+    cutaway_ui: cutaway_ui::CutawayUi,
+    native_metrics: native_metrics::Metrics,
+    runtime_metrics: Option<runtime_metrics::RuntimeMetrics>,
     select_sub_elements: bool,
     select_locked_elements: bool,
     all_stories: bool,
@@ -346,14 +383,19 @@ pub struct AtelierApp {
     draft: Option<Element>,
     mass_parameters: Option<mass_edit_ui::MassParameters>,
     mass_push_pull: mass_push_pull_ui::MassPushPull,
+    mass_surface: mass_surface_ui::MassSurfaceEdit,
+    mass_panel_input: mass_edit_ui::MassPanelInput,
     draft_id: Option<u64>,
     /// Model element from which the inspector draft was created. Track the
     /// element itself so unrelated document edits preserve pending fields.
     draft_source: Option<Element>,
     element_settings: Option<Element>,
+    selection_settings: Option<crate::element_settings::SelectionSettings>,
+    select_all_window: Option<selection_settings_ui::SelectionWindow>,
     element_settings_error: String,
     wall_settings_dialog: Option<WallSettingsDialog>,
     layer_settings: Option<crate::app::layers_ui::LayerSettingsState>,
+    surface_attributes: Option<crate::app::surface_attributes_ui::SurfaceAttributesState>,
     info_box_visible: bool,
     info_box_wall: Option<InfoBoxWallState>,
     info_box_wall_tool: Option<InfoBoxWallToolState>,
@@ -403,6 +445,7 @@ pub struct AtelierApp {
     native_menu_enabled: bool,
     file_error: String,
     library_search: String,
+    gsm_ui: gsm_ui::GsmUi,
     assistant_input: String,
     messages: Vec<(bool, String)>,
     help: bool,
@@ -469,9 +512,11 @@ impl AtelierApp {
             .send_viewport_cmd(egui::ViewportCommand::Title(app.sent_title.clone()));
         if let Some(config) = crate::platform::config_dir() {
             app.project_open.initialize(&config);
+            app.resume_saved_project_on_startup();
             app.initialize_recovery(&config);
             app.initialize_work_mode(&config);
             app.initialize_source_connections(&config);
+            app.initialize_cad_import_preferences(&config);
             if let Err(error) = app.host.configure_plugins(&config) {
                 app.plugins_ui.error = error;
             }
@@ -493,7 +538,11 @@ impl AtelierApp {
                 app.process_ui.error = error;
             }
         }
+        app.gsm_start_local_assets();
         app.initialize_mcp_settings(&cc.egui_ctx);
+        app.sent_title = app.document_title();
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Title(app.sent_title.clone()));
         app.ai_workspace.enabled = true;
         app
     }
@@ -523,7 +572,7 @@ impl AtelierApp {
             }
         });
         Self {
-            automation_window: false,
+            automation_window: false, script_preview_id: None,
             ai_workspace: Default::default(),
             mcp_settings: Default::default(),
             process_ui: Default::default(),
@@ -534,11 +583,14 @@ impl AtelierApp {
             #[cfg(unix)]
             automation,
             drawings_ui: Default::default(),
+            publication_ui: Default::default(),
             cad_ui: Default::default(),
+            drafting_ui: Default::default(),
+            element_creation: None,
             mass_spaces_ui: Default::default(),
             reference_ui: Default::default(),
             cloud_drawing: Default::default(),
-            host, plugins_ui: Default::default(), workbench: Default::default(), source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
+            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
             view: View::Plan, tab: Tab::Properties, preview_tool: None,
             preview_element_id: "OA-001".into(), preview_layer: "03 Plans - Preliminary".into(),
             preview_offset: 0.,
@@ -558,7 +610,7 @@ impl AtelierApp {
             guide_ui: GuideUi::default(), grid_dialog: None, grid_dialog_error: String::new(),
             grid_dialog_just_opened: false,
             grid_preview_zoom: 25., rotated_grid_tool: None, trace: Default::default(), trace_view: Default::default(),
-            groups_enabled: true, cutaway_enabled: false, select_sub_elements: false,
+            groups_enabled: true, cutaway_ui: Default::default(), native_metrics: native_metrics::Metrics::default(), runtime_metrics: runtime_metrics::RuntimeMetrics::from_env(), select_sub_elements: false,
             select_locked_elements: false, all_stories: true,
             marquee_geometry: MarqueeGeometry::Rectangle, marquee_scope: MarqueeScope::CurrentStory,
             marquee_outside: false, show_marquee_3d: false, marquee_points: Vec::new(), marquee_preview: None,
@@ -569,9 +621,10 @@ impl AtelierApp {
             canvas_pick: Default::default(),
             polygon_creation_length: 4., polygon_creation_angle: 0.,
             tracker_a: 4., tracker_b: 0., tracker_locked: false, drawing_ime_composing: false, user_origin_gesture: false, hover_point: Point::default(),
-            draft: None, mass_parameters: None, mass_push_pull: Default::default(), draft_id: None, draft_source: None, element_settings: None, element_settings_error: String::new(),
+            draft: None, mass_parameters: None, mass_push_pull: Default::default(), mass_surface: Default::default(), mass_panel_input: Default::default(), draft_id: None, draft_source: None, element_settings: None, selection_settings: None, select_all_window: None, element_settings_error: String::new(),
             wall_settings_dialog: None,
             layer_settings: None,
+            surface_attributes: None,
             info_box_visible: true,
             info_box_wall: None,
             info_box_wall_tool: None,
@@ -590,14 +643,13 @@ impl AtelierApp {
             sent_title: String::new(),
             in_window_menus: !cfg!(target_os = "macos"),
             native_menu_enabled: false,
-            file_error: String::new(), library_search: String::new(), assistant_input: String::new(),
+            file_error: String::new(), library_search: String::new(), gsm_ui:Default::default(), assistant_input: String::new(),
             messages: vec![(false, "Your design companion\n\nAsk for a project summary, quantities, or a model check. This demo runs local rules; no AI service is connected.".into())],
             help: false, gpu_name, language: UiLanguage::English,
             close_prompt: false, close_error: String::new(), allow_close: false,
             recovery_slot: None, recovery_open: false,
             recovery_candidates: Vec::new(), recovery_choice: None,
             recovery_error: String::new(), last_recovery_save: None,
-            native_metrics: native_metrics::Metrics::default(),
             last_recovery_revision: None,
             recovery_write: None,
             pick_armed: false, inject_armed: false, transfer_dialog: None, transfer_hover: None, transfer_cursor: None,
@@ -942,6 +994,9 @@ impl AtelierApp {
         None
     }
     fn paint_tool_icon(p: &Painter, rect: Rect, name: &str, color: Color32) {
+        if navigator_icons::paint(p, rect, name, color) {
+            return;
+        }
         let q = |x: f64, y: f64| {
             pos2(
                 f64::from(rect.left()) + x * f64::from(rect.width()),
@@ -976,7 +1031,7 @@ impl AtelierApp {
             p.circle_stroke(q(x, y), r as f32 * rect.width().min(rect.height()), stroke);
         };
         match name {
-            "Home" | "Project Map" => {
+            "Home" => {
                 path(&[(0.12, 0.48), (0.5, 0.16), (0.88, 0.48)]);
                 line((0.23, 0.43), (0.23, 0.84));
                 line((0.77, 0.43), (0.77, 0.84));
@@ -985,7 +1040,7 @@ impl AtelierApp {
                 line((0.43, 0.59), (0.59, 0.59));
                 line((0.59, 0.59), (0.59, 0.84));
             }
-            "View Map" | "Layout Book" | "Publisher" | "Document" => {
+            "Document" => {
                 box_outline(0.19, 0.12, 0.62, 0.76);
                 for y in [0.34, 0.48, 0.62, 0.76] {
                     line((0.31, y), (0.69, y));
@@ -1014,11 +1069,7 @@ impl AtelierApp {
                     line((0.43, 0.29), (0.43, 0.55));
                 }
             }
-            "Orbit" => {
-                circle(0.5, 0.5, 0.32);
-                line((0.1, 0.5), (0.9, 0.5));
-                path(&[(0.7, 0.08), (0.85, 0.28), (0.62, 0.28)]);
-            }
+            "Orbit" => crate::transfer_cursor::paint_orbit_icon(p, rect, color),
             "Explore Model" => {
                 path(&[
                     (0.18, 0.82),
@@ -1708,6 +1759,15 @@ impl AtelierApp {
         selected: bool,
         shortcut: Option<&str>,
     ) -> bool {
+        Self::toolbox_tool_response(ui, name, display_name, selected, shortcut).clicked()
+    }
+    fn toolbox_tool_response(
+        ui: &mut Ui,
+        name: &str,
+        display_name: &str,
+        selected: bool,
+        shortcut: Option<&str>,
+    ) -> Response {
         let height = if shortcut.is_some() { 36. } else { 30. };
         let (r, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
@@ -1748,13 +1808,11 @@ impl AtelierApp {
                 MUTED,
             );
         }
-        response
-            .on_hover_text(if let Some(key) = shortcut {
-                format!("{display_name} · {key}")
-            } else {
-                display_name.to_owned()
-            })
-            .clicked()
+        response.on_hover_text(if let Some(key) = shortcut {
+            format!("{display_name} · {key}")
+        } else {
+            display_name.to_owned()
+        })
     }
     fn vector_icon_button(ui: &mut Ui, icon: &str, tip: &str, selected: bool) -> bool {
         let (r, response) = ui.allocate_exact_size(vec2(30., 28.), Sense::click());
@@ -1879,6 +1937,35 @@ impl AtelierApp {
         }
     }
     fn open_element_settings(&mut self) {
+        let selected = self.host.document.editor.ordered_selection_ids();
+        if selected.is_empty() && self.open_active_worksheet_settings() {
+            return;
+        }
+        let selected_object = !selected.is_empty()
+            && self
+                .host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .any(|element| {
+                    element.id == selected[0] && matches!(element.shape, Shape::GsmObject { .. })
+                });
+        if selected_object {
+            if let Err(error) =
+                self.gsm_apply_settings_action(crate::gsm::tool::Action::OpenSelection {
+                    element_id: selected[0],
+                })
+            {
+                self.host.document.editor.status = error;
+            }
+            return;
+        }
+        if selected.is_empty() && self.host.document.editor.tool == Tool::Object {
+            self.gsm_open_object_settings();
+            return;
+        }
         if self.wall_settings_dialog.is_some() {
             return;
         }
@@ -1896,8 +1983,9 @@ impl AtelierApp {
             return;
         }
         self.info_box_wall = None;
-        let selected = self.host.document.editor.selection_ids();
-        if selected.len() == 1 {
+        self.selection_settings = None;
+        let selected = self.host.document.editor.ordered_selection_ids();
+        if !selected.is_empty() {
             let element = self
                 .host
                 .document
@@ -1907,6 +1995,12 @@ impl AtelierApp {
                 .iter()
                 .find(|element| element.id == selected[0])
                 .cloned();
+            self.selection_settings = crate::element_settings::SelectionSettings::new(
+                &self.host.document.editor,
+                selected[0],
+                &selected,
+            )
+            .ok();
             match element {
                 Some(element) if matches!(element.shape, Shape::Wall { .. }) => {
                     self.wall_settings_dialog = WallSettingsDialog::selected(&element);
@@ -1954,6 +2048,10 @@ impl AtelierApp {
         self.host.document.editor.status = "Element Settings · Select one element first".into();
     }
     fn open_command_preview(&mut self, command: String) {
+        if command == "Library Manager…" {
+            self.gsm_open_library_manager();
+            return;
+        }
         if command == "AI collaboration" {
             self.set_ai_workspace(true);
             return;
@@ -1966,9 +2064,12 @@ impl AtelierApp {
             self.dispatch_workbench(crate::workbench::WorkbenchCommand::ResetWorkspace);
             return;
         }
+        if command == "Surfaces…" {
+            self.open_surface_attributes();
+            return;
+        }
         if command == "Keyboard Shortcuts…" {
-            self.dispatch_workbench(crate::workbench::WorkbenchCommand::Environment);
-            self.workbench.shortcuts_expand = true;
+            self.open_keyboard_shortcuts();
             return;
         }
         if command == "Customize work environment…" {
@@ -2024,7 +2125,12 @@ impl AtelierApp {
             .element_settings
             .clone()
             .ok_or_else(|| "No element settings are open".to_string())?;
-        self.host.document.editor.replace_element(element)?;
+        if let Some(settings) = &mut self.selection_settings {
+            settings.apply(&mut self.host.document.editor, &element)?;
+            self.element_settings = Some(settings.original.clone());
+        } else {
+            self.host.document.editor.replace_element(element)?;
+        }
         self.draft_id = None;
         self.element_settings_error.clear();
         self.host.document.editor.status =
@@ -2048,6 +2154,29 @@ impl AtelierApp {
         )
     }
     fn shortcuts(&mut self, ctx: &Context) {
+        // Native object modals own their dismissal, like the ordinary settings
+        // dialogs. Never let one Escape also exit the underlying tool.
+        if self.host.object_tool.open || self.gsm_manager_open() {
+            return;
+        }
+        if self.cutaway_shortcuts(ctx) {
+            return;
+        }
+        if Self::canvas_context_menu_escape(ctx) {
+            return;
+        }
+        if self.drawing_text_escape(ctx) {
+            return;
+        }
+        if self.drafting_creation_shortcuts(ctx) {
+            return;
+        }
+        if self.cad_canvas_shortcuts(ctx) {
+            return;
+        }
+        if self.measurement_shortcuts(ctx) {
+            return;
+        }
         self.cancel_pointer_drag_outside_scope();
         let drag_ime_input = self.pointer_drag_ime_owns_input(ctx);
         let drawing_ime_input = self.drawing_ime_owns_input(ctx);
@@ -2105,17 +2234,43 @@ impl AtelierApp {
         if self.site_dialog.is_some() {
             return;
         }
+        // A placement ghost is idle tool feedback, not a modal keyboard owner.
+        // Only an actual selected-parameter draft owns cancellation here.
+        if self.gsm_parameter_editing() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                self.gsm_cancel_insertion();
+            }
+            return;
+        }
+        if self.mass_surface_active() {
+            if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused)
+                || self.view == View::Plan
+                || self.host.document.editor.tool != Tool::Select
+            {
+                self.cancel_mass_surface();
+                ctx.memory_mut(|m| m.surrender_focus(Id::new("mass_surface_offset")));
+            }
+            return;
+        }
+        if self.mass_parameter_editing() {
+            if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused) {
+                self.cancel_mass_parameters(ctx);
+            }
+            return;
+        }
         if self.mass_push_pull_active() {
             if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused)
                 || self.view == View::Plan
                 || self.host.document.editor.tool != Tool::Select
             {
                 self.cancel_mass_push_pull();
+                self.cancel_mass_surface();
             }
             return;
         }
         if self.mass_push_pull.enabled && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.cancel_mass_push_pull();
+            self.cancel_mass_surface();
             return;
         }
         if self.opening_resize.is_some() {
@@ -2235,16 +2390,15 @@ impl AtelierApp {
             return;
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            // Text fields, IME and popups get the first cancellation. Do not
+            // discard accepted drawing input while dismissing those surfaces.
+            if drawing_ime_input || ctx.text_edit_focused() || egui::Popup::is_any_open(ctx) {
+                return;
+            }
             if self.canvas_selection_box.take().is_some() {
                 return;
             }
-            let operation_in_progress = self.host.document.editor.roof_draft.is_some()
-                || self.host.document.editor.slab_draft.is_some()
-                || self.host.document.editor.slab_polygon_draft.is_some()
-                || self.host.document.editor.anchor.is_some()
-                || !self.host.document.editor.polyline_points.is_empty()
-                || !self.host.document.editor.wall_points.is_empty()
-                || !self.marquee_points.is_empty()
+            let auxiliary_input_active = !self.marquee_points.is_empty()
                 || self.marquee_preview.is_some()
                 || self.marquee_3d_preview.is_some()
                 || !self.marquee_3d_points.is_empty()
@@ -2257,6 +2411,13 @@ impl AtelierApp {
                 || self.orientation_pick_active
                 || self.plan_option_dialog.is_some()
                 || self.file_action.is_some();
+            let operation_in_progress =
+                self.host.document.editor.model_input_active() || auxiliary_input_active;
+            let drawing_escape = self
+                .host
+                .document
+                .editor
+                .escape_drawing(auxiliary_input_active);
             if operation_in_progress {
                 if let Some((before, _, _)) = self.drag.take() {
                     self.host.document.editor.project = before;
@@ -2286,11 +2447,19 @@ impl AtelierApp {
                 self.file_error.clear();
                 self.tracker_locked = false;
             }
-            if self.host.document.editor.tool != Tool::Select || self.preview_tool.is_some() {
-                let restored = self.host.document.editor.return_to_previous_tool();
-                self.host.document.editor.status =
-                    format!("Command cancelled · {restored:?} restored");
+            if drawing_escape != crate::drawing_input::DrawingEscape::NotDrawing
+                || self.preview_tool.is_some()
+            {
+                // One transition per press: cancel accepted input, or select
+                // when idle. Completed geometry and selection stay untouched.
                 self.preview_tool = None;
+                if self.host.document.editor.tool != Tool::Object {
+                    self.gsm_cancel_insertion();
+                }
+                self.clear_drawing_feedback();
+                ctx.input_mut(|i| {
+                    i.consume_key(Modifiers::NONE, Key::Escape);
+                });
                 self.tracker_locked = false;
                 return;
             }
@@ -2329,6 +2498,14 @@ impl AtelierApp {
             return;
         }
         if self.personal_shortcuts(ctx) {
+            return;
+        }
+        if !self.shortcut_overridden("tool.measure")
+            && ctx.input_mut(|i| {
+                i.consume_key(Modifiers::NONE, Key::M) || i.consume_key(Modifiers::SHIFT, Key::M)
+            })
+        {
+            self.dispatch_workbench(crate::workbench::WorkbenchCommand::Measure);
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
@@ -2461,7 +2638,6 @@ impl AtelierApp {
         }
         for (key, t) in [
             (Key::V, Tool::Select),
-            (Key::M, Tool::Marquee),
             (Key::W, Tool::Wall),
             (Key::L, Tool::Slab),
             (Key::P, Tool::Polyline),
@@ -2492,7 +2668,7 @@ impl AtelierApp {
             i.consume_key(Modifiers::NONE, Key::Delete)
                 || i.consume_key(Modifiers::NONE, Key::Backspace)
         }) {
-            self.host.document.editor.delete();
+            self.dispatch_edit("Delete");
         }
         if ctx.input(|i| i.key_pressed(Key::F)) {
             self.navigation_fit();
@@ -2637,13 +2813,8 @@ impl AtelierApp {
         // displayed, but neither their metadata nor construction aids shrink objects.
         // A reference-only 3D view still fits its actual visible lines.
         if points.is_empty() {
-            for u in editor
-                .project
-                .drawings
-                .cad_underlays
-                .iter()
-                .filter(|u| u.visible && u.show_3d)
-            {
+            for reference in crate::cad_reference::model_display::references(&editor.project) {
+                let u = reference.underlay;
                 if let Some(data) = editor
                     .project
                     .drawings
@@ -2652,7 +2823,7 @@ impl AtelierApp {
                     .find(|s| s.id == u.source)
                     .and_then(|s| s.data.as_ref())
                 {
-                    points.extend(u.model_segments(data).flatten());
+                    points.extend(u.model_segments_at(data, &reference.transform).flatten());
                 }
             }
         }
@@ -2721,6 +2892,11 @@ impl AtelierApp {
     }
     fn workspace(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        surface_picker_ui::bind(
+            &ctx,
+            &self.host.document.editor,
+            self.host.object_tool.generation,
+        );
         self.sync_trace_context();
         if (self.trace.pointer_mode_active() || self.trace.split_axis.is_some())
             && (!ctx.input(|i| i.focused)
@@ -2780,6 +2956,10 @@ impl AtelierApp {
                     .inner_margin(Margin::symmetric(10, 5)),
             )
             .show(ui, |ui| {
+                if Self::compact_viewport(&ctx) {
+                    ui.add(egui::Label::new(self.status_text()).truncate());
+                    return;
+                }
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(self.language.translate("READY")).color(ACCENT));
                     ui.label(RichText::new(self.status_text()).size(11.));
@@ -2821,7 +3001,8 @@ impl AtelierApp {
                     });
                 });
             });
-        if self.quick_options_visible && !self.ai_workspace.enabled {
+        if self.quick_options_visible && !self.ai_workspace.enabled && !Self::compact_viewport(&ctx)
+        {
             self.quick_options_bar(ui);
         }
         if self.ai_workspace.enabled {
@@ -2841,8 +3022,12 @@ impl AtelierApp {
             self.view = View::Plan;
         }
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
-            self.tracker(ui);
-            if self.ai_workspace.enabled {
+            if !Self::compact_viewport(&ctx) {
+                self.tracker(ui);
+            }
+            if Self::compact_viewport(&ctx) {
+                self.compact_view_bar(ui);
+            } else if self.ai_workspace.enabled {
                 self.ai_view_bar(ui);
             } else {
                 Frame::new()
@@ -2961,7 +3146,7 @@ impl AtelierApp {
                         });
                     });
             }
-            if matches!(self.view, View::Model | View::Split) {
+            if matches!(self.view, View::Model | View::Split) && !Self::compact_viewport(&ctx) {
                 self.model_surfaces_ui(ui);
             }
             let r = ui.available_rect_before_wrap();
@@ -2980,7 +3165,7 @@ impl AtelierApp {
                 View::Model => {
                     self.navigation.control_rects[1] =
                         self.ai_canvas_navigation(ui, r, viewport_navigation::Pane::Model);
-                    self.model_view(ui);
+                    self.measured_model_view(ui);
                 }
                 View::Split => {
                     let x = r.left() + r.width() * self.split as f32;
@@ -3000,22 +3185,31 @@ impl AtelierApp {
                     self.navigation.control_rects[1] =
                         self.ai_canvas_navigation(ui, right, viewport_navigation::Pane::Model);
                     ui.scope_builder(UiBuilder::new().max_rect(left), |ui| self.plan(ui));
-                    ui.scope_builder(UiBuilder::new().max_rect(right), |ui| self.model_view(ui));
+                    ui.scope_builder(UiBuilder::new().max_rect(right), |ui| {
+                        self.measured_model_view(ui)
+                    });
                     ui.painter().rect_filled(handle, 0., LINE);
                 }
             }
         });
+        self.publication_window(&ctx);
         self.file_window(&ctx);
         self.drawings_window(&ctx);
         self.automation_window(&ctx);
+        self.script_preview_window(&ctx);
         self.mcp_settings_window(&ctx);
         self.recovery_dialog(&ctx);
         self.close_window(&ctx);
         self.plan_options_dialog(&ctx);
+        self.cutaway_attributes_dialog(&ctx);
         self.quick_options_palette(&ctx);
+        self.gsm_object_dialogs(&ctx);
         self.element_settings_dialog(&ctx);
+        self.drafting_parameters_dialog(&ctx);
+        self.worksheet_parameters_dialog(&ctx);
         self.wall_settings_dialog(&ctx);
         self.layer_settings_dialog(&ctx);
+        self.surface_attributes_dialog(&ctx);
         self.stair_settings_dialog(&ctx);
         self.command_preview_dialog(&ctx);
         self.edit_dialog_ui(&ctx);
@@ -3041,7 +3235,7 @@ impl AtelierApp {
                 ui.label(self.language.translate("版本 0.2.0 · 原生 Rust 桌面应用"));
                 ui.label(self.language.translate("在平面图中绘制墙体、矩形楼板和二维多段线。可在二维与三维视图中选择并编辑构件，尺寸单位为米。"));
                 ui.separator();
-                for text in ["V 选择 · M 选区框 · W 墙 · L 楼板 · P 多段线 · S 楼梯", "多段线：逐点绘制，按 Enter 完成，Esc 取消并返回上一个工具，再按 Esc 回到选择", "楼梯：设置参数后在平面点击起点和终点", "Esc：取消当前操作并返回上一个工具；再次按 Esc 回到选择", "F2 楼层平面 · F3 三维透视", "选区框支持矩形、旋转矩形和多边形", "F5 在三维中显示选择构件或选区框裁剪体", "⌘A 选择选区框内的构件节点", "⌘Z 撤销 · ⌥⌘Z 重做 · ⌘D 拖动 · ⌥⌘D 拖动副本", "⌘S 保存 JSON · ⌘O 打开 JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
+                for text in ["V 选择 · M 选区框 · W 墙 · L 楼板 · P 多段线 · S 楼梯", "多段线：逐点绘制，按 Enter 完成，Esc 取消草稿；空闲时按 Esc 返回选择", "楼梯：设置参数后在平面点击起点和终点", "Esc：绘制中取消草稿并保留工具；空闲或绘制完成后返回选择", "F2 楼层平面 · F3 三维透视", "选区框支持矩形、旋转矩形和多边形", "F5 在三维中显示选择构件或选区框裁剪体", "⌘A 选择选区框内的构件节点", "⌘Z 撤销 · ⌥⌘Z 重做 · ⌘D 拖动 · ⌥⌘D 拖动副本", "⌘S 保存 JSON · ⌘O 打开 JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
                 ui.separator();
                 ui.label(format!("渲染器：{}", self.gpu_name));
                 ui.label(self.language.translate("原型限制：暂不支持 PDF/DWG 导出和原生 BIM 文件解析。当前助手为本地规则演示。"));
@@ -3050,33 +3244,58 @@ impl AtelierApp {
                 ui.label(self.language.translate("Version 0.2.0 · Native Rust desktop application"));
                 ui.label(self.language.translate("Draw walls, rectangular slabs and 2D polylines in plan. Select and edit elements in plan; walls and slabs are also shown in 3D. All dimensions are metres."));
                 ui.separator();
-                for text in ["V · Select     M · Marquee     W · Wall     L · Slab     P · Polyline     S · Stair", "Polyline: left-click nodes, right-click to finish, click start to close, Esc cancels and returns to previous tool; press Esc again for Select", "Select a Polyline, then click a node or edge for the edit palette; drag to preview, release to commit", "Node palette: move, chamfer, fillet, move, rotate, mirror, multiply; edge palette: scale, move, rotate, mirror, multiply", "Esc · Cancel current command → previous tool → Select", "F2 · Floor plan     F3 · Perspective 3D", "Marquee: rectangle, rotated rectangle or polygon", "F5 · Show selected elements or the clipped Marquee volume in 3D", "⌘A · Select elements with nodes inside Marquee", "Cmd/Ctrl+X/C/V · Cut / Copy / Paste selected elements", "Marquee controls: move area, stretch nodes, mirror, rotate, story", "Click start → click end, or type in Tracker → Create", "Drag selected elements in plan to move them", "Shift / Ortho · constrain walls to X or Y", "Right-drag · pan     Scroll · zoom     F · fit", "3D: Shift+middle-drag orbit, right-drag pan, click select", "⌘Z · Undo     ⌥⌘Z · Redo     ⌘D · Drag     ⌥⌘D · Drag a Copy", "Delete · Remove", "⌘S · Save JSON     ⌘O · Open JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
+                for text in ["V · Select     M · Marquee     W · Wall     L · Slab     P · Polyline     S · Stair", "Polyline: left-click nodes, right-click to finish, click start to close; Esc cancels drawing input; when idle, Esc returns to Select", "Select a Polyline, then click a node or edge for the edit palette; drag to preview, release to commit", "Node palette: move, chamfer, fillet, move, rotate, mirror, multiply; edge palette: scale, move, rotate, mirror, multiply", "Esc · Cancel drawing input; when idle, return to Select", "F2 · Floor plan     F3 · Perspective 3D", "Marquee: rectangle, rotated rectangle or polygon", "F5 · Show selected elements or the clipped Marquee volume in 3D", "⌘A · Select elements with nodes inside Marquee", "Cmd/Ctrl+X/C/V · Cut / Copy / Paste selected elements", "Marquee controls: move area, stretch nodes, mirror, rotate, story", "Click start → click end, or type in Tracker → Create", "Drag selected elements in plan to move them", "Shift / Ortho · constrain walls to X or Y", "Right-drag · pan     Scroll · zoom     F · fit", "3D: Shift+middle-drag orbit, right-drag pan, click select", "⌘Z · Undo     ⌥⌘Z · Redo     ⌘D · Drag     ⌥⌘D · Drag a Copy", "Delete · Remove", "⌘S · Save JSON     ⌘O · Open JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
                 ui.separator();
                 ui.label(format!("Renderer: {}", self.gpu_name));
                 ui.label(self.language.translate("Prototype limits: outside-volume filtering, PDF/DWG export and native BIM file parsing are not implemented. Local assistant is a rule-based demonstration."));
             }
         });
         // Capture confirmed state after this frame's input/commit, never its prior view.
+        self.release_unused_preview_geometry();
+        Self::remember_drawing_text_focus(&ctx);
         self.autosave_recovery(&ctx);
     }
 }
 
 impl eframe::App for AtelierApp {
+    fn raw_input_hook(&mut self, _ctx: &Context, raw: &mut egui::RawInput) {
+        self.mass_panel_raw_input(raw);
+    }
+
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll_automation(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let start = Instant::now();
-        let active = ui
+        let started = self.runtime_metrics.as_ref().map(|_| Instant::now());
+        let native_started = Instant::now();
+        let native_active = ui
             .ctx()
             .input(|input| input.pointer.any_down() || input.is_scrolling());
         self.workspace(ui);
-        self.native_metrics.frame(start.elapsed(), active);
+        self.runtime_sample("ui", started, ui.ctx());
+        self.native_metrics
+            .frame(native_started.elapsed(), native_active);
     }
 }
 
 impl AtelierApp {
+    fn release_unused_preview_geometry(&self) {
+        if self.pointer_drag.is_none()
+            && self.wall_insert.is_none()
+            && self.edit_dialog.is_none()
+            && self.reshape_session.is_none()
+            && self.opening_resize.is_none()
+            && self.mass_parameters.is_none()
+            && !self.mass_surface_active()
+            && !self.mass_push_pull_active()
+            && !self.gsm_interaction_active()
+            && self.script_preview_id.is_none()
+            && !self.host.document.editor.model_input_active()
+        {
+            self.host.document.editor.clear_preview_geometry();
+        }
+    }
     #[cfg(unix)]
     fn poll_automation(&mut self, ctx: &Context) {
         self.refresh_mcp_permissions();
@@ -3085,11 +3304,17 @@ impl AtelierApp {
                 || self.menu_gated()
                 || self.pending_design_parameters()
                 || self.project_conditions_has_draft()
-                || self.drawings_ui.report_draft.is_some(),
+                || self.drawings_ui.report_draft.is_some()
+                || self.drawings_ui.worksheet_draft.is_some()
+                || self.element_creation.is_some()
+                || self.drafting_ui.active.is_some(),
         );
         if let Some(mut endpoint) = self.automation.take() {
             let canvas_before = self.capture_task_canvas();
             endpoint.poll_with_host(&mut self.host, self.source_ui.repository.as_ref());
+            if let Some(effects) = endpoint.worksheet_navigation_effects.take() {
+                self.present_worksheet_navigation(effects);
+            }
             for (params, reply) in std::mem::take(&mut endpoint.documents) {
                 let result = if self.path_confirmed
                     || self.pending_design_parameters()

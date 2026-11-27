@@ -206,7 +206,7 @@ pub fn polygon(e: &Element) -> Polygon<f64> {
         })
         .unwrap_or_else(|_| Polygon::new(LineString::new(vec![]), vec![]))
 }
-fn polygon_contour(c: &SlabContour) -> Polygon<f64> {
+pub(crate) fn polygon_contour(c: &SlabContour) -> Polygon<f64> {
     Polygon::new(
         line_string(&ring_path(c)),
         c.holes.iter().map(|h| line_string(&ring_path(h))).collect(),
@@ -635,9 +635,19 @@ fn offset_edge(r: &mut SlabContour, index: usize, distance: f64) -> Result<(), S
     offset_distances(r, &distances)
 }
 fn offset_distances(r: &mut SlabContour, distances: &[f64]) -> Result<(), String> {
+    offset_distances_with_returns(r, distances, false).map(|_| ())
+}
+/// Mass-only policy: a split authored edge can move independently of its
+/// coincident neighbour. Short returns connect their displaced endpoints.
+fn offset_distances_with_returns(
+    r: &mut SlabContour,
+    distances: &[f64],
+    returns: bool,
+) -> Result<Vec<usize>, String> {
     let n = r.points.len();
     let source = r.points.clone();
-    let mut aa = arcs(r);
+    let original_arcs = arcs(r);
+    let mut aa = original_arcs.clone();
     let mut supports = Vec::new();
     for i in 0..n {
         let a = source[i];
@@ -667,20 +677,157 @@ fn offset_distances(r: &mut SlabContour, distances: &[f64]) -> Result<(), String
             });
         }
     }
+    let mut origins = Vec::new();
+    let mut points = Vec::new();
+    let mut out_arcs = Vec::new();
+    let original_settings = r.edge_settings.clone();
+    let mut out_settings = Vec::new();
     for i in 0..n {
-        let prev = supports[(i + n - 1) % n];
+        let j = (i + n - 1) % n;
+        let prev = supports[j];
         let current = supports[i];
-        if prev.b.distance(current.a) < 1e-5 {
-            r.points[i] = current.a;
-            continue;
+        let coincident = returns
+            && match (original_arcs[j], original_arcs[i]) {
+                (None, None) => {
+                    let u = sub(source[i], source[j]);
+                    let v = sub(source[(i + 1) % n], source[i]);
+                    let scale =
+                        source[j].distance(source[i]) * source[i].distance(source[(i + 1) % n]);
+                    (u.x * v.y - u.y * v.x).abs() < scale * 1e-8 && u.x * v.x + u.y * v.y > 0.
+                }
+                (Some(a), Some(b)) if a.clockwise == b.clockwise => {
+                    let ca = geometry::arc_center_sweep(source[j], source[i], a)
+                        .unwrap()
+                        .0;
+                    let cb = geometry::arc_center_sweep(source[i], source[(i + 1) % n], b)
+                        .unwrap()
+                        .0;
+                    ca.distance(cb) < 1e-6 && (a.radius - b.radius).abs() < 1e-6
+                }
+                _ => false,
+            };
+        let intersection = if prev.b.distance(current.a) < 1e-5 {
+            Some(current.a)
+        } else {
+            intersections(prev, current)
+                .into_iter()
+                .min_by(|a, b| a.distance(source[i]).total_cmp(&b.distance(source[i])))
+        };
+        // Near-collinear newly authored faces must not grow hundred-metre
+        // mitres from a small push. Limit a mass-only straight join to four
+        // times the relative displacement, then connect displaced endpoints.
+        let long_mitre = returns
+            && original_arcs[j].is_none()
+            && original_arcs[i].is_none()
+            && {
+                let u = sub(source[i], source[j]);
+                let v = sub(source[(i + 1) % n], source[i]);
+                u.x * v.x + u.y * v.y > 0.
+            }
+            && intersection.is_some_and(|p| {
+                p.distance(source[i]) > 4. * (distances[i] - distances[j]).abs().max(1e-7)
+            });
+        let point = if prev.b.distance(current.a) < 1e-5 {
+            current.a
+        } else if returns && (coincident || long_mitre) {
+            points.push(prev.b);
+            origins.push(i);
+            out_arcs.push(None);
+            if !original_settings.is_empty() {
+                out_settings.push(original_settings[i].clone());
+            }
+            current.a
+        } else {
+            intersection.ok_or("Offset cannot preserve a connected valid path at this distance")?
+        };
+        points.push(point);
+        origins.push(i);
+        out_arcs.push(aa[i]);
+        if !original_settings.is_empty() {
+            out_settings.push(original_settings[i].clone());
         }
-        r.points[i] = intersections(prev, current)
-            .into_iter()
-            .min_by(|a, b| a.distance(source[i]).total_cmp(&b.distance(source[i])))
-            .ok_or("Offset cannot preserve a connected valid path at this distance")?;
     }
-    r.arcs = aa;
-    Ok(())
+    if returns {
+        // A return collapses when its face is pushed back onto its old plane.
+        // Remove only zero-length straight edges, never authored collinear nodes.
+        loop {
+            let count = points.len();
+            let Some(i) = (0..count).find(|&i| {
+                out_arcs[i].is_none() && points[i].distance(points[(i + 1) % count]) < 1e-7
+            }) else {
+                break;
+            };
+            if count <= 3 {
+                return invalid();
+            }
+            let next = (i + 1) % count;
+            if next == 0 {
+                points.remove(i);
+                origins.remove(i);
+                out_arcs.remove(i);
+                if !out_settings.is_empty() {
+                    out_settings.remove(i);
+                }
+            } else {
+                out_arcs[i] = out_arcs[next];
+                if !out_settings.is_empty() {
+                    out_settings[i] = out_settings[next].clone();
+                    out_settings.remove(next);
+                }
+                points.remove(next);
+                origins.remove(next);
+                out_arcs.remove(next);
+            }
+        }
+    }
+    r.points = points;
+    r.arcs = out_arcs;
+    r.edge_settings = out_settings;
+    Ok(origins)
+}
+/// Checked side-face displacement for a vertical concept mass. Distances are
+/// projected onto the exact edge normal; holes and authored arcs retain identity.
+pub(crate) fn offset_mass_edge_with_origins(
+    mut contour: SlabContour,
+    index: usize,
+    anchor: Point,
+    point: Point,
+) -> Result<(SlabContour, Vec<usize>), String> {
+    validate_contour(&contour)?;
+    let before = contour.clone();
+    if !anchor.finite() || !point.finite() {
+        return invalid();
+    }
+    let (ring, edge) = locate(&contour, index).ok_or("Invalid edit parameters")?;
+    let start = std::iter::once(&contour)
+        .chain(&contour.holes)
+        .take(ring)
+        .map(|r| r.points.len())
+        .sum::<usize>();
+    let count = std::iter::once(&contour)
+        .chain(&contour.holes)
+        .map(|r| r.points.len())
+        .sum::<usize>();
+    let r = ring_mut(&mut contour, ring);
+    let old_count = r.points.len();
+    let sign = signed_ring_area(r).signum();
+    let n = normal(r, edge, anchor)?;
+    let distance = (point.x - anchor.x) * n.x + (point.y - anchor.y) * n.y;
+    let mut distances = vec![0.; r.points.len()];
+    distances[edge] = distance;
+    let origins = offset_distances_with_returns(r, &distances, true)?;
+    if signed_ring_area(r).signum() != sign {
+        return Err("Offset cannot preserve a connected valid path at this distance".into());
+    }
+    validate_contour(&contour)?;
+    if equivalent(&contour, &before) {
+        return Err("No elements changed".into());
+    }
+    let origins = (0..start)
+        .chain(origins.into_iter().map(|i| start + i))
+        .chain(start + old_count..count)
+        .collect();
+    Ok((contour, origins))
 }
 /// Derive the lower outline from the fixed upper outline and each edge's custom angle.
 /// Offsets follow material inward: hole boundaries therefore use the opposite ring sign.
@@ -851,8 +998,11 @@ pub struct DerivedSlab {
     pub plan_paths: Vec<Vec<Point>>,
     pub plan_triangles: Vec<[Point; 3]>,
     pub(crate) vertex_pairs: Vec<[glam::DVec3; 2]>,
+    pub(crate) authored_vertices: Option<Vec<glam::DVec3>>,
     pub bottom_contour: SlabContour,
     pub caps: Vec<[glam::DVec3; 3]>,
+    pub(crate) mass_faces: Option<Vec<crate::concept_mass::surface::PlanarFace>>,
+    pub(crate) polyhedral: bool,
     pub sides: Vec<(SlabEdgeSettings, [glam::DVec3; 4])>,
     pub edges: Vec<[glam::DVec3; 2]>,
     pub bounds: [glam::DVec3; 2],
@@ -1035,6 +1185,9 @@ fn derive_prism(
             .collect(),
         plan_paths,
         vertex_pairs,
+        authored_vertices: None,
+        mass_faces: None,
+        polyhedral: false,
         top_contour: top,
         bottom_contour: bottom,
         caps,

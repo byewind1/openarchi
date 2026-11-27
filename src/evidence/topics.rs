@@ -68,7 +68,7 @@ impl Object {
                     match &e.shape {
                         Shape::ConceptMass { spec } => {
                             spec.validate()?;
-                            (spec.height, spec.volume())
+                            (spec.envelope_height(), spec.volume())
                         }
                         Shape::Zone { spec } => {
                             spec.validate()?;

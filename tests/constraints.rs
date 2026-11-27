@@ -21,6 +21,8 @@ fn fixture() -> (Project, u64, u64) {
         Material::Plaster,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(0., 0., 8., 6.),
@@ -35,6 +37,8 @@ fn fixture() -> (Project, u64, u64) {
         Material::Concrete,
         Shape::ConceptMass {
             spec: ConceptMassSpec {
+                deformation: vec![],
+                polyhedron: None,
                 arcs: vec![],
                 hole_arcs: vec![],
                 outline: ring(10., 0., 2., 3.),
@@ -525,6 +529,8 @@ fn concave_reference_boundary_checks_actual_inside_geometry_and_minimum_distance
             Material::Plaster,
             Shape::ConceptMass {
                 spec: ConceptMassSpec {
+                    deformation: vec![],
+                    polyhedron: None,
                     arcs: vec![],
                     hole_arcs: vec![],
                     outline: ring(x, y, 1., 1.),

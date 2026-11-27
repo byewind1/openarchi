@@ -15,6 +15,8 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Vec<Point> {
 }
 fn spec() -> ConceptMassSpec {
     ConceptMassSpec {
+        deformation: vec![],
+        polyhedron: None,
         arcs: vec![],
         hole_arcs: vec![],
         outline: rect(0., 0., 8., 6.),

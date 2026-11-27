@@ -36,9 +36,13 @@ impl AtelierApp {
         let ids = self.host.document.editor.selection_ids();
         if ids.len() == 1 {
             let id = ids[0];
+            if self.gsm_pick_up(id) {
+                return;
+            }
             let set = self.host.document.editor.project.transfer_settings.clone();
             match self.host.document.editor.pick_up_from(id, &set) {
                 Ok(transfer_type) => {
+                    self.activate_drafting_pickup(id);
                     let name = self.element_name(id);
                     let type_label = self
                         .language
@@ -100,6 +104,9 @@ impl AtelierApp {
             });
             return;
         };
+        if !inject && self.gsm_pick_up(id) {
+            return;
+        }
         if inject {
             let set = self.host.document.editor.project.transfer_settings.clone();
             match self.host.document.editor.inject_into(&[id], &set) {
@@ -116,6 +123,7 @@ impl AtelierApp {
             let set = self.host.document.editor.project.transfer_settings.clone();
             match self.host.document.editor.pick_up_from(id, &set) {
                 Ok(transfer_type) => {
+                    self.activate_drafting_pickup(id);
                     let name = self.element_name(id);
                     let type_label = self
                         .language
@@ -223,6 +231,10 @@ impl AtelierApp {
                         TransferType::Slab,
                         TransferType::Stair,
                         TransferType::Polyline,
+                        TransferType::DraftingPath,
+                        TransferType::DraftingText,
+                        TransferType::DraftingFill,
+                        TransferType::DraftingPoint,
                         TransferType::Door,
                         TransferType::Window,
                     ] {
@@ -324,6 +336,14 @@ impl AtelierApp {
         const HOVER_OUTLINE: Color32 = Color32::from_rgb(120, 220, 255);
         let wash = Color32::from_rgba_unmultiplied(255, 255, 255, 30);
         let stroke = Stroke::new(2., HOVER_OUTLINE);
+        if let Shape::Drafting { spec } = &element.shape {
+            if let Ok(handle) = self.host.document.editor.geometry_source(element.id)
+                && let crate::derivation_cache::GeometrySource::Drafting(g) = handle.source.as_ref()
+            {
+                self.paint_drafting_snapshot(p, r, spec, &g.geometry, true, None);
+            }
+            return;
+        }
         if let Shape::Polyline { points, .. } = &element.shape {
             let path: Vec<Pos2> = points.iter().map(|point| self.screen(r, *point)).collect();
             if path.len() > 1 {

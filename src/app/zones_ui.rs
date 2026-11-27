@@ -35,18 +35,10 @@ impl AtelierApp {
                 .speed(0.1)
                 .suffix(" m"),
         );
-        ui.add_enabled_ui(!self.host.document.editor.model_input_active(), |ui| {
-            ui.selectable_value(
-                &mut self.host.document.editor.zone_polygon,
-                false,
-                language.translate("Rectangular"),
-            );
-            ui.selectable_value(
-                &mut self.host.document.editor.zone_polygon,
-                true,
-                language.translate("Polygonal"),
-            );
-        });
+        let mut polygon = self.host.document.editor.zone_polygon;
+        ui.selectable_value(&mut polygon, false, language.translate("Rectangular"));
+        ui.selectable_value(&mut polygon, true, language.translate("Polygonal"));
+        self.change_drawing_method(crate::drawing_input::DrawingMethod::Boundary(polygon));
         if self.host.document.editor.zone_polygon
             && ui
                 .add_enabled(
@@ -56,6 +48,17 @@ impl AtelierApp {
                 .clicked()
         {
             self.finish_mass_polygon_input();
+        }
+        ui.label(language.translate("Surface"));
+        {
+            let surfaces = self.host.document.editor.project.surfaces.clone();
+            crate::app::surfaces_ui::surface_combo(
+                ui,
+                language,
+                &surfaces,
+                &mut self.host.document.editor.material,
+                "concept_mass_material",
+            );
         }
         ui.label(language.translate("Concept envelope; not space or statutory floor area"));
     }
@@ -79,22 +82,10 @@ impl AtelierApp {
                 .speed(0.1)
                 .suffix(" m"),
         );
-        ui.add_enabled_ui(
-            self.host.document.editor.anchor.is_none()
-                && self.host.document.editor.polyline_points.is_empty(),
-            |ui| {
-                ui.selectable_value(
-                    &mut self.host.document.editor.zone_polygon,
-                    false,
-                    language.translate("Rectangular"),
-                );
-                ui.selectable_value(
-                    &mut self.host.document.editor.zone_polygon,
-                    true,
-                    language.translate("Polygonal"),
-                );
-            },
-        );
+        let mut polygon = self.host.document.editor.zone_polygon;
+        ui.selectable_value(&mut polygon, false, language.translate("Rectangular"));
+        ui.selectable_value(&mut polygon, true, language.translate("Polygonal"));
+        self.change_drawing_method(crate::drawing_input::DrawingMethod::Boundary(polygon));
         if self.host.document.editor.zone_polygon
             && ui
                 .add_enabled(

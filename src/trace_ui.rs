@@ -23,6 +23,10 @@ impl AtelierApp {
             .unwrap_or_default()
     }
 
+    fn trace_plan_controls_available(&self) -> bool {
+        matches!(self.view, View::Plan | View::Split)
+    }
+
     fn trace_can_navigate(&self) -> bool {
         if !self.trace.enabled {
             return false;
@@ -234,35 +238,16 @@ impl AtelierApp {
     }
 
     fn trace_toolbar_menu(&mut self, ui: &mut Ui) {
-        // Draw the chevron directly: a font-dependent glyph can appear as a
-        // missing-character square, especially with the Chinese font stack.
-        let (response, _) = egui::containers::menu::MenuButton::from_button(
-            Button::new("").min_size(vec2(24.0, ui.spacing().interact_size.y)),
-        )
-        .ui(ui, |ui| self.trace_menu(ui));
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
-                response.enabled(),
-                self.language.translate("Trace Options"),
-            )
+        menu_ui::dropdown(ui, self.language.translate("Trace Options"), |ui| {
+            self.trace_menu(ui)
         });
-        let center = response.rect.center();
-        let stroke = ui.style().interact(&response).fg_stroke;
-        ui.painter().add(egui::Shape::line(
-            vec![
-                center + vec2(-4.0, -2.0),
-                center + vec2(0.0, 2.0),
-                center + vec2(4.0, -2.0),
-            ],
-            Stroke::new(1.5, stroke.color),
-        ));
-        response.on_hover_text(self.language.translate("Trace Options"));
     }
 
     fn trace_toggled(&mut self) {
         if self.trace.enabled {
-            self.view = View::Plan;
+            if !matches!(self.view, View::Model | View::Split) {
+                self.view = View::Plan;
+            }
             if self
                 .trace
                 .selection(
@@ -409,17 +394,12 @@ impl AtelierApp {
             .iter()
             .filter(|u| u.worksheet == id && u.visible)
         {
-            if let Some(b) = doc
+            let source_bounds = doc
                 .cad_sources
                 .iter()
                 .find(|s| s.id == u.source)
-                .and_then(|s| s.report.bounds)
-            {
-                points.extend(
-                    [[b[0], b[1]], [b[2], b[3]], [b[0], b[3]], [b[2], b[1]]]
-                        .map(|p| u.transform.world(p)),
-                );
-            }
+                .and_then(|s| s.report.bounds);
+            points.extend(self.cad_visible_plan_points(u, source_bounds));
         }
         for page in &doc.pages {
             if let Some(v) = &page.placement
@@ -432,7 +412,7 @@ impl AtelierApp {
                 let scale = self.worksheet_pixel_scale(page.id);
                 points.extend(
                     [[b[0], b[1]], [b[2], b[3]], [b[0], b[3]], [b[2], b[1]]]
-                        .map(|p| v.world(p, scale)),
+                        .map(|p| page.world(p, scale)),
                 );
             }
         }
@@ -510,8 +490,12 @@ impl AtelierApp {
             else {
                 continue;
             };
-            let transform = self.trace.cad_transform(&u.transform, pivot);
-            if let Some(q) = crate::cad_reference::snap_underlay(data, u, &transform, p, distance) {
+            let preview = self.cad_canvas_preview_underlay(u.id);
+            let displayed = preview.as_ref().unwrap_or(u);
+            let transform = self.trace.cad_transform(&displayed.transform, pivot);
+            if let Some(q) =
+                crate::cad_reference::snap_underlay(data, displayed, &transform, p, distance)
+            {
                 distance = p.distance(q);
                 best = Some(q);
             }
@@ -584,7 +568,11 @@ impl AtelierApp {
         self.trace.pivot = Some(self.trace_current_pivot());
         self.trace.browse_open = false;
         self.trace.cancel_pointer_modes();
-        self.view = View::Plan;
+        if !matches!(self.view, View::Model | View::Split)
+            || !matches!(reference, TraceReference::Worksheet(_))
+        {
+            self.view = View::Plan;
+        }
         self.host.document.editor.status = if self
             .trace
             .selection(
@@ -606,7 +594,7 @@ impl AtelierApp {
 
     fn trace_menu(&mut self, ui: &mut Ui) {
         let before = crate::trace_document::TraceSettings::capture(&self.trace);
-        let plan_view = self.view == View::Plan;
+        let plan_view = self.trace_plan_controls_available();
         let has_reference = self.trace_has_reference();
         let mut browse = false;
         let mut activate = false;
@@ -617,7 +605,7 @@ impl AtelierApp {
         let mut rebuild = false;
         let mut displace = false;
         let mut splitter = false;
-        ui.add_enabled_ui(plan_view, |ui| {
+        ui.scope(|ui| {
             ui.menu_button(self.language.translate("Choose Reference"), |ui| {
                 if ui
                     .add_enabled(
@@ -682,25 +670,25 @@ impl AtelierApp {
             });
             activate = ui
                 .add_enabled(
-                    self.trace_can_navigate(),
+                    plan_view && self.trace_can_navigate(),
                     Button::new(self.language.translate("Activate Reference")),
                 )
                 .clicked();
             switch_reference = ui
                 .add_enabled(
-                    self.trace_can_navigate(),
+                    plan_view && self.trace_can_navigate(),
                     Button::new(self.language.translate("Switch Reference with Active")),
                 )
                 .clicked();
             drag = ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Drag Reference")),
                 )
                 .clicked();
             rotate = ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Rotate Reference")),
                 )
                 .clicked();
@@ -718,13 +706,13 @@ impl AtelierApp {
                 .clicked();
             displace = ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Temporarily displace Reference")),
                 )
                 .clicked();
             splitter = ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Show/Hide Splitter")),
                 )
                 .clicked();
@@ -1239,6 +1227,13 @@ impl AtelierApp {
     }
 
     fn trace_palette_contents(&mut self, ui: &mut Ui) {
+        let plan_view = self.trace_plan_controls_available();
+        if self.view == View::Model {
+            ui.label(
+                self.language
+                    .translate("3D CAD reference follows the model plan Trace."),
+            );
+        }
         let before = crate::trace_document::TraceSettings::capture(&self.trace);
         if ui
             .checkbox(
@@ -1489,7 +1484,7 @@ impl AtelierApp {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.trace_can_navigate(),
+                    plan_view && self.trace_can_navigate(),
                     Button::new(self.language.translate("Activate")),
                 )
                 .clicked()
@@ -1498,7 +1493,7 @@ impl AtelierApp {
             }
             if ui
                 .add_enabled(
-                    self.trace_can_navigate(),
+                    plan_view && self.trace_can_navigate(),
                     Button::new(self.language.translate("Switch with Active")),
                 )
                 .clicked()
@@ -1506,14 +1501,14 @@ impl AtelierApp {
                 self.switch_trace_reference();
             }
             if ui
-                .add_enabled(has_reference, Button::new(self.language.translate("Drag")))
+                .add_enabled(plan_view && has_reference, Button::new(self.language.translate("Drag")))
                 .clicked()
             {
                 self.toggle_trace_drag();
             }
             if ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Rotate")),
                 )
                 .clicked()
@@ -1531,7 +1526,7 @@ impl AtelierApp {
             }
             if ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Displace")),
                 )
                 .clicked()
@@ -1540,7 +1535,7 @@ impl AtelierApp {
             }
             if ui
                 .add_enabled(
-                    has_reference,
+                    plan_view && has_reference,
                     Button::new(self.language.translate("Splitter")),
                 )
                 .clicked()
@@ -1805,6 +1800,54 @@ impl AtelierApp {
         Self::trace_batch_pivot(&self.trace_geometry_batches(selection, elements))
     }
 
+    /// Visible reference geometry, in the active canvas coordinate system.
+    pub(super) fn trace_content_points(&self) -> Vec<Point> {
+        if !self.trace.enabled || self.trace.reference_opacity == 0 {
+            return Vec::new();
+        }
+        if let TraceReference::Worksheet(id) = self.trace.reference {
+            if self
+                .host
+                .document
+                .editor
+                .project
+                .plan_options
+                .active_worksheet
+                == Some(id)
+            {
+                return Vec::new();
+            }
+            return self.worksheet_content_points(id, true);
+        }
+        let Some(selection) = self.trace.selection(
+            &self.host.document.editor.project,
+            self.host.document.editor.story,
+            self.host.document.editor.previous_story,
+        ) else {
+            return Vec::new();
+        };
+        let elements: Vec<_> = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .filter(|e| e.worksheet.is_none() && self.trace.visibility.shows(e))
+            .collect();
+        let batches = self.trace_geometry_batches(selection, &elements);
+        let pivot = Self::trace_batch_pivot(&batches);
+        let mut points = Vec::new();
+        for (_, batch) in &batches {
+            for id in batch.ids() {
+                if let Ok(outline) = batch.plan_outline(id) {
+                    points.extend(outline.iter().map(|p| self.trace.transform(*p, pivot)));
+                }
+            }
+        }
+        points
+    }
+
     fn paint_trace_reference(&mut self, painter: &Painter, rect: Rect, clip: Option<Rect>) {
         if !self.trace.enabled || self.trace.reference_opacity == 0 {
             return;
@@ -1876,12 +1919,39 @@ impl AtelierApp {
                 .iter()
                 .filter(|e| e.worksheet == Some(id) && self.trace.visibility.shows(e))
             {
+                if let Shape::Drafting { spec } = &element.shape {
+                    match self.host.document.editor.geometry_source(element.id) {
+                        Ok(handle) => {
+                            if let crate::derivation_cache::GeometrySource::Drafting(g) =
+                                handle.source.as_ref()
+                            {
+                                self.paint_drafting_snapshot(
+                                    &painter,
+                                    rect,
+                                    spec,
+                                    &g.geometry,
+                                    false,
+                                    Some(pivot),
+                                );
+                            }
+                        }
+                        Err(d) => Self::paint_geometry_error(&painter, self.language, &d),
+                    }
+                    continue;
+                }
                 let points =
                     geometry::element_plan_outline(&self.host.document.editor.project, element)
                         .iter()
                         .map(|p| self.screen(rect, self.trace.transform(*p, pivot)))
                         .collect::<Vec<_>>();
-                let rgb = self.trace.color_for(element.material);
+                let rgb = self.trace.color_for(
+                    self.host
+                        .document
+                        .editor
+                        .project
+                        .surfaces
+                        .color(element.material),
+                );
                 painter.add(egui::Shape::line(
                     points,
                     Stroke::new(
@@ -1924,7 +1994,14 @@ impl AtelierApp {
         let fill_alpha = ((opacity * 42) / 100).min(255) as u8;
         let stroke_alpha = self.trace.reference_opacity;
         let reference_color = |element: &Element, alpha: u8| {
-            let [red, green, blue] = self.trace.color_for(element.material);
+            let [red, green, blue] = self.trace.color_for(
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .surfaces
+                    .color(element.material),
+            );
             Color32::from_rgba_unmultiplied(red, green, blue, alpha)
         };
         let transform = |point: Point| self.trace.transform(point, pivot);
@@ -1956,6 +2033,53 @@ impl AtelierApp {
                     }
                 };
                 match &element.shape {
+                    Shape::GsmObject { .. } => {
+                        if let crate::derivation_cache::GeometrySource::GsmObject(g) = source {
+                            for [a, b] in &g.plan_lines {
+                                painter.line_segment(
+                                    [screen(*a), screen(*b)],
+                                    Stroke::new(1., Color32::GRAY),
+                                );
+                            }
+                        }
+                    }
+                    Shape::Drafting { spec } => {
+                        let crate::derivation_cache::GeometrySource::Drafting(g) = source else {
+                            continue;
+                        };
+                        self.paint_drafting_snapshot(
+                            &painter,
+                            rect,
+                            spec,
+                            &g.geometry,
+                            false,
+                            Some(pivot),
+                        );
+                    }
+                    Shape::Morph { .. } => {
+                        if let crate::derivation_cache::GeometrySource::Morph(g) = source {
+                            let stroke = Stroke::new(1.05, reference_color(element, stroke_alpha));
+                            for path in &g.geometry.plan_paths {
+                                painter.add(egui::Shape::line(
+                                    path.iter().copied().map(screen).collect(),
+                                    stroke,
+                                ));
+                            }
+                        }
+                    }
+                    Shape::Railing { .. } => {
+                        if let crate::derivation_cache::GeometrySource::Railing(g) = source {
+                            let fill = if self.trace.transparent_fills {
+                                Color32::TRANSPARENT
+                            } else {
+                                reference_color(element, fill_alpha)
+                            };
+                            let stroke = Stroke::new(1.05, reference_color(element, stroke_alpha));
+                            for path in &g.geometry.plan_paths {
+                                Self::paint_wall_polygon(&painter, path, screen, fill, stroke);
+                            }
+                        }
+                    }
                     Shape::Polyline { .. } => {
                         let crate::derivation_cache::GeometrySource::Polyline(g) = source else {
                             continue;
@@ -2100,7 +2224,10 @@ impl AtelierApp {
                 .context(story)
                 .map(|c| c.joined_footprints.clone())
                 .unwrap_or_default();
-            for material in Material::ALL {
+            let mut materials: Vec<Material> = walls.iter().map(|wall| wall.material).collect();
+            materials.sort();
+            materials.dedup();
+            for material in materials {
                 let same_material: Vec<_> = walls
                     .iter()
                     .copied()

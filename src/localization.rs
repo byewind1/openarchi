@@ -145,8 +145,8 @@ mod tests {
     fn all_model_material_display_names_have_bilingual_entries() {
         let english: serde_json::Value = serde_json::from_str(EN).unwrap();
         let chinese: serde_json::Value = serde_json::from_str(ZH_CN).unwrap();
-        for material in crate::model::Material::ALL {
-            let key = material.name();
+        for surface in crate::surfaces::SurfaceLibrary::template().surfaces {
+            let key = surface.name.as_str();
             assert_eq!(english.get(key).and_then(|v| v.as_str()), Some(key));
             assert!(chinese.get(key).and_then(|v| v.as_str()).is_some());
             assert_ne!(UiLanguage::SimplifiedChinese.translate(key), key);

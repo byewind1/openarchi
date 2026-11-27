@@ -11,6 +11,7 @@ pub(super) enum Pick {
 
 #[derive(Default)]
 pub(super) struct DrawingsUi {
+    pub worksheet_draft: Option<super::worksheet_ui::Draft>,
     pub report_open: bool,
     pub report_selected: Option<u64>,
     pub report_draft: Option<super::report_ui::Draft>,
@@ -34,7 +35,11 @@ pub(super) struct DrawingsUi {
     pub canvas_selected: bool,
     pub pending: Option<SourcePage>,
     pub placement_draft: Option<(u64, drawings::DrawingPlacement)>,
+    pub placement_base_revision: Option<u64>,
     pub size_mm: f64,
+    pub size_height_mm: f64,
+    pub free_size: bool,
+    pub resize_anchor: [usize; 2],
     pub open: bool,
     pub settings: bool,
     pub path: String,
@@ -69,7 +74,7 @@ impl DrawingsUi {
             self.mode = Some(mode);
         }
     }
-    fn button(&mut self, ui: &mut Ui, language: UiLanguage, key: &str) -> bool {
+    pub(super) fn button(&mut self, ui: &mut Ui, language: UiLanguage, key: &str) -> bool {
         let response = ui.button(language.translate(key));
         #[cfg(test)]
         self.rects.insert(key.into(), response.rect);
@@ -123,7 +128,8 @@ impl AtelierApp {
             self.view = View::Plan;
         }
         self.drawings_ui = Default::default();
-        self.cad_ui = Default::default();
+        self.reset_cad_project_state();
+        self.drafting_ui = Default::default();
         self.reference_ui = Default::default();
         self.cloud_drawing = Default::default();
         self.restore_trace_document();
@@ -137,7 +143,16 @@ impl AtelierApp {
             .map(|p| p.join("drawing-assets"))
             .ok_or_else(|| "Drawing cache is unavailable".into())
     }
-    pub(super) fn set_drawings(&mut self, document: DrawingDocument) -> Result<(), String> {
+    pub(super) fn set_drawings(&mut self, mut document: DrawingDocument) -> Result<(), String> {
+        let valid: std::collections::BTreeSet<_> = document
+            .cad_underlays
+            .iter()
+            .map(|u| u.id)
+            .chain(document.pages.iter().map(|p| p.id))
+            .collect();
+        document
+            .external_display_order
+            .retain(|id, _| valid.contains(id));
         if document == self.host.document.editor.project.drawings {
             return Ok(());
         }
@@ -169,23 +184,37 @@ impl AtelierApp {
         {
             return false;
         }
-        self.persist_trace_state(false);
-        self.host.document.editor.switch_worksheet(Some(id));
-        self.tracker_locked = false;
-        self.tracker_a = 0.;
-        self.tracker_b = 0.;
-        if let Some(region) = self
+        // A deliberate native view change retains the existing cancel-draft
+        // behavior. Remote navigation instead refuses active human input.
+        if self
             .host
             .document
             .editor
             .project
-            .drawings
-            .regions
-            .iter()
-            .find(|r| r.page == id)
+            .plan_options
+            .active_worksheet
+            != Some(id)
         {
-            self.host.document.editor.story = region.story;
+            self.host.document.editor.clear_drawing_draft();
         }
+        self.persist_trace_state(false);
+        let request = crate::application_host::worksheet_navigation::NavigateWorksheet {
+            worksheet: Some(id),
+            expected_context_revision: self.host.worksheet_context_revision(),
+        };
+        if let Err(error) = self.host.navigate_worksheet(self.host.context(), &request) {
+            self.drawings_ui.error = error;
+            return false;
+        }
+        self.present_worksheet_scope(id);
+        true
+    }
+    /// Consume a scope already accepted by ApplicationHost; this only adapts
+    /// the visible canvas and its derived selection/preview state.
+    pub(super) fn present_worksheet_scope(&mut self, id: u64) {
+        self.tracker_locked = false;
+        self.tracker_a = 0.;
+        self.tracker_b = 0.;
         self.view = View::Plan;
         self.wall_insert = None;
         self.wall_edit = None;
@@ -230,7 +259,6 @@ impl AtelierApp {
             });
         self.restore_trace_window();
         self.drawings_ui.fit_pending = None;
-        true
     }
     pub(super) fn fit_worksheet(&mut self, id: u64) {
         self.fit_worksheet_in_viewport(id, vec2(800., 600.));
@@ -238,6 +266,12 @@ impl AtelierApp {
         self.drawings_ui.fit_pending = Some((id, true));
     }
     pub(super) fn fit_worksheet_in_viewport(&mut self, id: u64, size: Vec2) {
+        let mut points = self.worksheet_content_points(id, false);
+        points.extend(self.trace_content_points());
+        self.fit_plan_points_in_viewport(points, size);
+    }
+    /// Bounds use the same worksheet scope and transforms as the painters.
+    pub(super) fn worksheet_content_points(&self, id: u64, reference: bool) -> Vec<Point> {
         let mut points: Vec<_> = self
             .host
             .document
@@ -245,47 +279,99 @@ impl AtelierApp {
             .project
             .elements
             .iter()
-            .filter(|e| e.worksheet == Some(id))
-            .flat_map(|e| geometry::element_footprint(&self.host.document.editor.project, e))
+            .filter(|e| {
+                e.worksheet == Some(id)
+                    && if reference {
+                        self.trace.visibility.shows(e)
+                    } else {
+                        self.host
+                            .document
+                            .editor
+                            .project
+                            .plan_options
+                            .element_visible(e, &self.host.document.editor.project.layers)
+                    }
+            })
+            .flat_map(|e| geometry::element_plan_outline(&self.host.document.editor.project, e))
             .collect();
-        for page in &self.host.document.editor.project.drawings.pages {
-            if page
-                .placement
-                .as_ref()
-                .is_some_and(|v| v.worksheet == Some(id) && v.visible)
-                || (page.placement.is_none() && page.id == id)
-            {
-                for pixel in [
-                    [0., 0.],
-                    [page.pixels[0] as f64, 0.],
-                    [page.pixels[0] as f64, page.pixels[1] as f64],
-                    [0., page.pixels[1] as f64],
-                ] {
-                    points.push(self.source_world(page.id, pixel));
-                }
+        if reference {
+            let pivot = self.trace_worksheet_pivot(id);
+            for point in &mut points {
+                *point = self.trace.transform(*point, pivot);
             }
         }
-        for u in &self.host.document.editor.project.drawings.cad_underlays {
-            if u.worksheet == id && u.visible {
-                if let Some(b) = self
-                    .host
-                    .document
-                    .editor
-                    .project
-                    .drawings
-                    .cad_sources
-                    .iter()
-                    .find(|s| s.id == u.source)
-                    .and_then(|s| s.report.bounds)
+        if !reference || self.trace.visibility.drawings {
+            for page in &self.host.document.editor.project.drawings.pages {
+                if page
+                    .placement
+                    .as_ref()
+                    .is_some_and(|v| v.worksheet == Some(id) && v.visible)
+                    || (page.placement.is_none() && page.id == id)
                 {
-                    points.extend(
-                        [[b[0], b[1]], [b[2], b[3]], [b[0], b[3]], [b[2], b[1]]]
-                            .map(|p| u.transform.world(p)),
-                    );
+                    points.extend(self.drawing_frame_points(page.id, reference));
+                }
+            }
+            for u in &self.host.document.editor.project.drawings.cad_underlays {
+                if u.worksheet == id && u.visible {
+                    let source_bounds = self
+                        .host
+                        .document
+                        .editor
+                        .project
+                        .drawings
+                        .cad_sources
+                        .iter()
+                        .find(|s| s.id == u.source)
+                        .and_then(|s| s.report.bounds);
+                    points.extend(if reference {
+                        self.cad_visible_trace_points(
+                            u,
+                            source_bounds,
+                            self.trace_worksheet_pivot(id),
+                        )
+                    } else {
+                        self.cad_visible_plan_points(u, source_bounds)
+                    });
                 }
             }
         }
-        self.fit_plan_points_in_viewport(points, size);
+        points
+    }
+    pub(super) fn drawing_frame_points(&self, id: u64, reference: bool) -> Vec<Point> {
+        let Some(page) = self
+            .host
+            .document
+            .editor
+            .project
+            .drawings
+            .pages
+            .iter()
+            .find(|p| p.id == id)
+        else {
+            return Vec::new();
+        };
+        let b = page.placement.as_ref().and_then(|v| v.frame).unwrap_or([
+            0.,
+            0.,
+            page.pixels[0] as f64,
+            page.pixels[1] as f64,
+        ]);
+        [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]
+            .map(|pixel| {
+                let point = self.source_world(id, pixel);
+                if reference && page.placement.is_some() {
+                    self.trace.transform(
+                        point,
+                        page.placement
+                            .as_ref()
+                            .and_then(|v| v.worksheet)
+                            .map_or(Point::default(), |id| self.trace_worksheet_pivot(id)),
+                    )
+                } else {
+                    point
+                }
+            })
+            .to_vec()
     }
     // Shared fitting for source outlines and worksheets; no model changes.
     pub(super) fn fit_plan_points_in_viewport(&mut self, points: Vec<Point>, size: Vec2) {
@@ -312,22 +398,7 @@ impl AtelierApp {
             let height = (hi.x - lo.x) * sin.abs() + (hi.y - lo.y) * cos.abs();
             self.plan_scale = (((size.x as f64 - 48.).max(1.) / width.max(0.01))
                 .min((size.y as f64 - 48.).max(1.) / height.max(0.01)))
-            .clamp(
-                if self
-                    .host
-                    .document
-                    .editor
-                    .project
-                    .drawings
-                    .cad_underlays
-                    .is_empty()
-                {
-                    3.
-                } else {
-                    1e-6
-                },
-                self.plan_view_scale_max(250.),
-            );
+            .clamp(1e-6, self.plan_view_scale_max(250.));
         }
     }
     pub(super) fn worksheet_pixel_scale(&self, id: u64) -> f64 {
@@ -354,12 +425,13 @@ impl AtelierApp {
             .find(|p| p.id == id)
             .map_or(Point::default(), |p| {
                 let s = self.worksheet_pixel_scale(id);
-                Point::new(p.pixels[0] as f64 * s / 2., -(p.pixels[1] as f64) * s / 2.)
+                let size = p.size_m(s);
+                Point::new(size[0] / 2., -size[1] / 2.)
             })
     }
     pub(super) fn source_world(&self, id: u64, p: [f64; 2]) -> Point {
         let s = self.worksheet_pixel_scale(id);
-        if let Some(v) = self
+        if let Some(page) = self
             .host
             .document
             .editor
@@ -368,18 +440,22 @@ impl AtelierApp {
             .pages
             .iter()
             .find(|p| p.id == id)
-            .and_then(|p| p.placement.as_ref())
         {
-            return v.world(p, s);
+            let point = page.world(p, s);
+            return if page.placement.is_some() {
+                point
+            } else {
+                self.trace.transform(point, self.worksheet_pivot(id))
+            };
         }
         self.trace.transform(
             Point::new(p[0] as f64 * s, -p[1] as f64 * s),
             self.worksheet_pivot(id),
         )
     }
-    fn source_pixel(&self, id: u64, p: Point) -> [f64; 2] {
+    pub(super) fn source_pixel(&self, id: u64, p: Point) -> [f64; 2] {
         let s = self.worksheet_pixel_scale(id);
-        if let Some(v) = self
+        if let Some(page) = self
             .host
             .document
             .editor
@@ -388,9 +464,12 @@ impl AtelierApp {
             .pages
             .iter()
             .find(|p| p.id == id)
-            .and_then(|p| p.placement.as_ref())
         {
-            return v.pixel(p, s);
+            return if page.placement.is_some() {
+                page.pixel(p, s)
+            } else {
+                page.pixel(self.trace.inverse_transform(p, self.worksheet_pivot(id)), s)
+            };
         }
         let source = self.trace.inverse_transform(p, self.worksheet_pivot(id));
         [source.x / s, -source.y / s]
@@ -549,6 +628,7 @@ impl AtelierApp {
             .open(&mut open)
             .default_pos(pos2(15., 310.))
             .default_width(330.)
+            .vscroll(true)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if self.drawings_ui.button(ui, lang, "Manual redraw") {
@@ -678,6 +758,8 @@ impl AtelierApp {
             });
         if !open {
             self.drawings_ui.settings = false;
+            self.drawings_ui.placement_draft = None;
+            self.drawings_ui.placement_base_revision = None;
             self.drawings_ui.cancel();
         }
     }
@@ -705,6 +787,9 @@ impl AtelierApp {
         if self.drawings_ui.mode == Some(Pick::Place) {
             return self.drawing_placement_canvas(ui, rect, response);
         }
+        if self.drawings_ui.canvas_selected && self.image_selection_tools(ui, rect) {
+            return true;
+        }
         if self.drawings_ui.mode.is_none()
             && self.host.document.editor.tool == Tool::Select
             && response.clicked_by(PointerButton::Primary)
@@ -712,57 +797,24 @@ impl AtelierApp {
         {
             let world = self.world(rect, pos);
             self.drawings_ui.canvas_selected = false;
-            if crate::geometry::hit_plan(
+            let model_hit = crate::geometry::hit_plan(
                 &self.host.document.editor.project,
                 self.host.document.editor.story,
                 world,
                 6. / self.plan_scale,
-            )
-            .is_none()
+            );
+            if let Some((id, false)) = self
+                .foremost_external_hit(world)
+                .filter(|(id, _)| self.external_hit_above_model(*id, model_hit))
             {
-                let hit = self
-                    .host
-                    .document
-                    .editor
-                    .project
-                    .drawings
-                    .pages
-                    .iter()
-                    .rev()
-                    .find(|page| {
-                        page.placement.as_ref().is_some_and(|v| {
-                            if !v.visible
-                                || v.worksheet
-                                    != self
-                                        .host
-                                        .document
-                                        .editor
-                                        .project
-                                        .plan_options
-                                        .active_worksheet
-                                || (v.worksheet.is_none()
-                                    && v.story != self.host.document.editor.story)
-                            {
-                                return false;
-                            }
-                            let pixel = v.pixel(world, self.worksheet_pixel_scale(page.id));
-                            let frame = v.frame.unwrap_or([
-                                0.,
-                                0.,
-                                page.pixels[0] as f64,
-                                page.pixels[1] as f64,
-                            ]);
-                            pixel[0] >= frame[0]
-                                && pixel[1] >= frame[1]
-                                && pixel[0] <= frame[2]
-                                && pixel[1] <= frame[3]
-                        })
-                    })
-                    .map(|p| p.id);
+                let hit = Some(id);
                 if let Some(id) = hit {
                     self.select_drawing(id);
                     self.drawings_ui.canvas_selected = true;
                     self.host.document.editor.set_selection(vec![]);
+                    if response.double_clicked_by(PointerButton::Primary) {
+                        self.drawings_ui.settings = true;
+                    }
                     return true;
                 }
             }
@@ -928,22 +980,12 @@ impl AtelierApp {
             page.pixels[0] as f64,
             page.pixels[1] as f64,
         ]);
-        for pixel in [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] {
+        for (pixel, world) in [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]
+            .into_iter()
+            .zip(self.drawing_frame_points(id, reference))
+        {
             mesh.vertices.push(egui::epaint::Vertex {
-                pos: self.screen(
-                    viewport,
-                    if reference && page.placement.is_some() {
-                        self.trace.transform(
-                            self.source_world(id, pixel),
-                            page.placement
-                                .as_ref()
-                                .and_then(|v| v.worksheet)
-                                .map_or(Point::default(), |id| self.trace_worksheet_pivot(id)),
-                        )
-                    } else {
-                        self.source_world(id, pixel)
-                    },
-                ),
+                pos: self.screen(viewport, world),
                 uv: pos2(
                     (pixel[0] / page.pixels[0] as f64) as f64,
                     (pixel[1] / page.pixels[1] as f64) as f64,

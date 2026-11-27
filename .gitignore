@@ -14,3 +14,32 @@ __pycache__/
 .venv/
 .idea/
 .vscode/
+/courtyard.openarchi.json
+.zcode/
+# Private development notes, local profiles and project evidence (not release assets).
+/.codex/config.toml
+/.smoke-*.png
+/OpenArchi-*.md
+/OpenArchi-*.json
+/docs/development/intelligent-design-foundation/
+/docs/development/**/runs/
+# Private product review project and local runnable preview (2026-11-14)
+/OpenArchi-阶段产品评审-20261114/
+# Local execution records and raw research are not public build inputs.
+/tools/mcp-eval/*
+!/tools/mcp-eval/run.py
+!/tools/mcp-eval/verify.py
+!/tools/mcp-eval/client.py
+!/tools/mcp-eval/freeze.py
+!/tools/mcp-eval/capture_catalog.py
+/tools/zones-v1/
+/tools/t3-converter/
+/docs/development/ai-modeling-v1/
+/docs/development/autonomous-loop/
+/docs/development/geometry-first/
+/docs/development/kernel-reliability/
+/docs/development/mcp-native-modeling/
+/docs/features/**/evidence/
+/docs/features/**/runs/
+/docs/features/**/native/
+/docs/features/existing-building-reconstruction/*-20261031/

@@ -8,9 +8,30 @@ use std::{
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
+mod display_order;
+mod image_resize;
+pub use display_order::{external_level, reorder_external};
+pub use image_resize::{MAX_IMAGE_SIZE_M, MIN_IMAGE_SIZE_M};
+
+fn default_display_scale() -> [f64; 2] {
+    [1., 1.]
+}
+
+fn default_image_scale(value: &[f64; 2]) -> bool {
+    *value == default_display_scale()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawingDocument {
     pub schema_version: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::publication::Document::is_empty"
+    )]
+    pub publication: crate::publication::Document,
+    /// Explicit two-dimensional stacking levels for placed CAD and raster drawings.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub external_display_order: std::collections::BTreeMap<u64, u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cad_sources: Vec<crate::cad_reference::Source>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +54,8 @@ impl Default for DrawingDocument {
     fn default() -> Self {
         Self {
             schema_version: 1,
+            publication: Default::default(),
+            external_display_order: Default::default(),
             cad_sources: vec![],
             cad_underlays: vec![],
             reports: vec![],
@@ -89,6 +112,13 @@ pub struct SourcePage {
     pub sha256: String,
     pub path: PathBuf,
     pub pixels: [u32; 2],
+    /// Independent display stretch in source image axes, after metric calibration.
+    /// Source pixels, calibration and immutable asset bytes are unchanged.
+    #[serde(
+        default = "default_display_scale",
+        skip_serializing_if = "default_image_scale"
+    )]
+    pub display_scale: [f64; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<DrawingPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +362,14 @@ impl DrawingDocument {
 
     pub fn validate(&self, stories: &[crate::model::Story]) -> Result<(), String> {
         crate::cad_reference::validate(self)?;
+        self.publication.validate()?;
+        if self
+            .external_display_order
+            .values()
+            .any(|level| !(1..=14).contains(level))
+        {
+            return Err("Invalid drawing display level".into());
+        }
         if self.schema_version != 1 {
             return Err("Unsupported drawing schema".into());
         }
@@ -368,6 +406,7 @@ impl DrawingDocument {
             }
         }
         for page in &self.pages {
+            image_resize::validate_page_size(page, self.image_base_scale(page.id)?)?;
             if let Some(p) = &page.placement {
                 if p.frame.is_some_and(|b| {
                     b.iter().any(|v| !v.is_finite())
@@ -526,6 +565,7 @@ pub fn import(path: &Path, cache: &Path, id: u64) -> Result<SourcePage, String> 
     let bytes = source_bytes(path)?;
     let image = decode(&bytes)?;
     Ok(SourcePage {
+        display_scale: default_display_scale(),
         placement: None,
         linked_source: None,
         id,

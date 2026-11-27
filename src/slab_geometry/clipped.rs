@@ -64,6 +64,70 @@ fn partition(
     }
     Some((cells, face_counts, volume))
 }
+/// A validated fan is a material partition only when its centre lies strictly
+/// inside every outward surface plane. This covers convex and star-shaped
+/// edited masses, while refusing unsupported shapes instead of indexing old
+/// prism corners or inventing a replacement solid.
+fn polyhedral_partition(
+    g: &DerivedSlab,
+) -> Option<(Vec<DVec3>, Vec<Cell>, BTreeMap<[usize; 3], usize>)> {
+    let triangles: Vec<_> = g.triangles().collect();
+    let mut points = Vec::new();
+    let mut lookup = BTreeMap::new();
+    for &p in triangles.iter().flatten() {
+        lookup.entry(key(p)).or_insert_with(|| {
+            let i = points.len();
+            points.push(p);
+            i
+        });
+    }
+    if points.len() < 4 {
+        return None;
+    }
+    let centre = points.iter().copied().sum::<DVec3>() / points.len() as f64;
+    let ci = points.len();
+    points.push(centre);
+    let mut cells = Vec::new();
+    let mut counts = BTreeMap::new();
+    let mut volume = 0.;
+    for t in triangles {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        if n.dot(centre - t[0]) >= -1e-9 * n.length() {
+            return None;
+        }
+        let ids = [
+            lookup[&key(t[0])],
+            lookup[&key(t[1])],
+            lookup[&key(t[2])],
+            ci,
+        ];
+        let q = ids.map(|i| points[i]);
+        volume += (q[1] - q[0]).cross(q[2] - q[0]).dot(q[3] - q[0]).abs() / 6.;
+        let mut faces = Vec::new();
+        for excluded in 0..4 {
+            let mut f: Vec<_> = (0..4).filter(|i| *i != excluded).map(|i| ids[i]).collect();
+            if (points[f[1]] - points[f[0]])
+                .cross(points[f[2]] - points[f[0]])
+                .dot(q[excluded] - points[f[0]])
+                > 0.
+            {
+                f.swap(1, 2);
+            }
+            let f = [f[0], f[1], f[2]];
+            *counts.entry(face_key(f)).or_insert(0) += 1;
+            faces.push(f);
+        }
+        cells.push(Cell { ids, faces });
+    }
+    if counts.values().any(|n| *n > 2)
+        || !crate::precision::TolerancePolicy::default()
+            .volume_m3
+            .accepts(volume, g.sampled_volume_m3)
+    {
+        return None;
+    }
+    Some((points, cells, counts))
+}
 pub(super) fn build(
     g: &DerivedSlab,
     clip: &[Point],
@@ -99,40 +163,55 @@ pub(super) fn build(
     if range.is_some_and(|(a, b)| a == b) {
         return Ok(result);
     }
-    let points: Vec<_> = g.vertex_pairs.iter().flat_map(|p| *p).collect();
+    let (points, cells, face_counts) = if g.polyhedral {
+        polyhedral_partition(g).ok_or_else(|| {
+            fail(
+                "POLYHEDRAL_CLIP_UNSUPPORTED",
+                "This edited mass has no verified star-shaped clipping partition",
+            )
+        })?
+    } else {
+        let points: Vec<_> = g.vertex_pairs.iter().flat_map(|p| *p).collect();
+        let lookup: BTreeMap<_, _> = points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (key(*p), i))
+            .collect();
+        let mut chosen = None;
+        for upper in [true, false] {
+            let triangles: Vec<_> = g
+                .caps
+                .iter()
+                .filter(|t| ((t[1] - t[0]).cross(t[2] - t[0]).z > 0.) == upper)
+                .map(|t| t.map(|v| lookup[&key(v)] / 2))
+                .collect();
+            let used: BTreeSet<_> = triangles.iter().flatten().copied().collect();
+            if used.len() != g.vertex_pairs.len() {
+                continue;
+            }
+            if let Some((cells, counts, volume)) = partition(&points, triangles) {
+                if crate::precision::TolerancePolicy::default()
+                    .volume_m3
+                    .accepts(volume, g.sampled_volume_m3)
+                {
+                    chosen = Some((cells, counts));
+                    break;
+                }
+            }
+        }
+        let (cells, face_counts) = chosen.ok_or_else(|| {
+            fail(
+                "SLAB_PARTITION_INVERTED",
+                "No non-inverted boundary-conforming slab partition matched the source volume",
+            )
+        })?;
+        (points, cells, face_counts)
+    };
     let lookup: BTreeMap<_, _> = points
         .iter()
         .enumerate()
         .map(|(i, p)| (key(*p), i))
         .collect();
-    let mut chosen = None;
-    for upper in [true, false] {
-        let triangles: Vec<_> = g
-            .caps
-            .iter()
-            .filter(|t| ((t[0].z - g.bounds[1].z).abs() < (t[0].z - g.bounds[0].z).abs()) == upper)
-            .map(|t| t.map(|v| lookup[&key(v)] / 2))
-            .collect();
-        let used: BTreeSet<_> = triangles.iter().flatten().copied().collect();
-        if used.len() != g.vertex_pairs.len() {
-            continue;
-        }
-        if let Some((cells, counts, volume)) = partition(&points, triangles) {
-            if crate::precision::TolerancePolicy::default()
-                .volume_m3
-                .accepts(volume, g.sampled_volume_m3)
-            {
-                chosen = Some((cells, counts));
-                break;
-            }
-        }
-    }
-    let (cells, face_counts) = chosen.ok_or_else(|| {
-        fail(
-            "SLAB_PARTITION_INVERTED",
-            "No non-inverted boundary-conforming slab partition matched the source volume",
-        )
-    })?;
     let mut edges: BTreeMap<(usize, usize), [DVec3; 2]> = BTreeMap::new();
     for &edge in &g.edges {
         if let (Some(&a), Some(&b)) = (lookup.get(&key(edge[0])), lookup.get(&key(edge[1]))) {

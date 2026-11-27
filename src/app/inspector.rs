@@ -1,6 +1,20 @@
 use super::*;
 
 impl AtelierApp {
+    fn surface_name(&self, reference: &crate::surfaces::SurfaceRef) -> String {
+        if let Some(id) = reference.id() {
+            self.host
+                .document
+                .editor
+                .project
+                .surfaces
+                .name(id)
+                .to_owned()
+        } else {
+            self.language.translate("Use element surface").to_owned()
+        }
+    }
+
     fn compact_concept_inspector(&self) -> bool {
         let editor = &self.host.document.editor;
         crate::design_process::service::selected_space(editor).is_some()
@@ -27,35 +41,39 @@ impl AtelierApp {
     }
 
     fn navigator_contents(&mut self, ui: &mut Ui, layout_header_height: f32) {
+        if self.tab != Tab::Assistant {
+            Self::label(ui, &Self::t(self.language, "NAVIGATOR"));
+        }
         ui.horizontal(|ui| {
-            if self.tab != Tab::Assistant {
-                Self::label(ui, &Self::t(self.language, "NAVIGATOR"));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                Self::vector_icon_button(
-                    ui,
-                    "Options",
-                    &Self::t(self.language, "Navigator options"),
-                    false,
-                );
-            });
-        });
-        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             for (view, icon, tip) in [
                 (NavigatorView::ProjectMap, "Project Map", "Project Map"),
                 (NavigatorView::ViewMap, "View Map", "View Map"),
                 (NavigatorView::LayoutBook, "Layout Book", "Layout Book"),
                 (NavigatorView::Publisher, "Publisher", "Publisher Sets"),
             ] {
-                if Self::vector_icon_button(
+                if navigator_icons::tab(
                     ui,
                     icon,
                     &Self::t(self.language, tip),
                     self.navigator_view == view,
-                ) {
+                )
+                .clicked()
+                {
                     self.navigator_view = view;
                 }
+                if view == NavigatorView::ProjectMap {
+                    navigator_icons::separator(ui);
+                }
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                navigator_icons::tab(
+                    ui,
+                    "Options",
+                    &Self::t(self.language, "Navigator options"),
+                    false,
+                );
+            });
         });
         ui.horizontal(|ui| {
             Self::inline_vector_icon(ui, "Search", MUTED);
@@ -250,90 +268,13 @@ impl AtelierApp {
                         self.open_figure(id);
                     }
                 }
-                for group in [
-                    "Project Views",
-                    "Floor Plans",
-                    "Ceiling Plans",
-                    "Sections & Elevations",
-                    "3D Views",
-                    "Schedules",
-                ] {
-                    CollapsingHeader::new(Self::t(self.language, group))
-                        .default_open(group == "Floor Plans")
-                        .show(ui, |ui| {
-                            for entry in [
-                                "Ground Floor",
-                                "South Elevation",
-                                "Generic Perspective",
-                                "Generic Axonometry",
-                            ] {
-                                if Self::navigator_item(
-                                    ui,
-                                    if group == "Floor Plans" {
-                                        "Floor Plan"
-                                    } else {
-                                        "View Map"
-                                    },
-                                    &Self::t(self.language, entry),
-                                ) {
-                                    self.host.document.editor.status =
-                                        format!("View Map · {entry}");
-                                }
-                            }
-                        });
-                }
+                self.publication_navigator(ui, crate::publication::ItemKind::View);
             }
             NavigatorView::LayoutBook => {
-                ui.strong(Self::t(self.language, "Layout Book"));
-                for group in [
-                    "Master Layouts",
-                    "Layout Subsets",
-                    "Documentation Set",
-                    "Plans",
-                    "Elevations",
-                ] {
-                    CollapsingHeader::new(Self::t(self.language, group))
-                        .default_open(group == "Documentation Set")
-                        .show(ui, |ui| {
-                            for entry in ["A-001 Cover", "A-101 Floor Plan", "A-201 Elevations"] {
-                                if Self::navigator_item(
-                                    ui,
-                                    "Layout Book",
-                                    &Self::t(self.language, entry),
-                                ) {
-                                    self.host.document.editor.status = format!("Layout · {entry}");
-                                }
-                            }
-                        });
-                }
+                self.publication_navigator(ui, crate::publication::ItemKind::Layout);
             }
             NavigatorView::Publisher => {
-                ui.strong(Self::t(self.language, "Publisher Sets"));
-                for group in [
-                    "Publisher Sets",
-                    "PDF Issue",
-                    "BIMx Hyper-model",
-                    "DWG Exchange",
-                ] {
-                    CollapsingHeader::new(Self::t(self.language, group))
-                        .default_open(group == "Publisher Sets")
-                        .show(ui, |ui| {
-                            for entry in ["Current Project", "Documentation Set", "3D Model"] {
-                                if Self::navigator_item(
-                                    ui,
-                                    "Publisher",
-                                    &Self::t(self.language, entry),
-                                ) {
-                                    self.host.document.editor.status =
-                                        format!("Publisher item · {entry}");
-                                }
-                            }
-                        });
-                }
-                ui.add_sized(
-                    [ui.available_width(), 28.],
-                    Button::new(self.language.translate("Publish…")),
-                );
+                self.publication_navigator(ui, crate::publication::ItemKind::Set);
             }
         });
         #[cfg(test)]
@@ -545,6 +486,14 @@ impl AtelierApp {
                     .editor
                     .geometry_source(e.id)
                     .map(|h| h.source.nominal_measure())
+            } else if matches!(e.shape, Shape::Drafting { .. }) {
+                crate::drafting::derive(&self.host.document.editor.project, &e).map(|g| {
+                    if g.geometry.area_m2 > 0. {
+                        NominalMeasure::AreaM2(g.geometry.area_m2)
+                    } else {
+                        NominalMeasure::LengthM(g.geometry.length_m)
+                    }
+                })
             } else {
                 // A parameter draft is not the committed entity. Keep its
                 // existing shared analytic measure until it is accepted.
@@ -556,8 +505,11 @@ impl AtelierApp {
             };
             let material = if let Shape::Zone { spec } = &e.shape {
                 spec.purpose.as_str()
+            } else if matches!(e.shape, Shape::Drafting { .. }) {
+                self.language.translate("Drafting primitive")
             } else {
-                self.language.translate(e.material.name())
+                self.language
+                    .translate(self.host.document.editor.project.surfaces.name(e.material))
             };
             let measure = match value {
                 Ok(NominalMeasure::LengthM(value)) => format!("{material} · {value:.2} m"),
@@ -573,7 +525,32 @@ impl AtelierApp {
                         .translate("Concept envelope; not space or statutory floor area"),
                 );
             }
-            Self::element_fields(ui, &mut e, &stories, "inspector", self.language);
+            let mass_metrics = self
+                .host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .find(|source| {
+                    source.id == e.id && source.shape == e.shape && source.story == e.story
+                })
+                .and_then(|source| self.host.document.editor.geometry_source(source.id).ok())
+                .and_then(|h| match h.source.as_ref() {
+                    crate::derivation_cache::GeometrySource::ConceptMass(g) => {
+                        Some((g.plan_area_m2, g.volume_m3))
+                    }
+                    _ => None,
+                });
+            Self::element_fields(
+                ui,
+                &mut e,
+                &stories,
+                "inspector",
+                self.language,
+                &self.host.document.editor.project.surfaces,
+                mass_metrics,
+            );
             if let Shape::Wall {
                 thickness, height, ..
             } = e.shape
@@ -633,19 +610,19 @@ impl AtelierApp {
                             ui,
                             self.language,
                             "Left Surface",
-                            &settings.model.left_surface,
+                            &self.surface_name(&settings.model.left_surface),
                         );
                         Self::property_row(
                             ui,
                             self.language,
                             "Right Surface",
-                            &settings.model.right_surface,
+                            &self.surface_name(&settings.model.right_surface),
                         );
                         Self::property_row(
                             ui,
                             self.language,
                             "End Surface",
-                            &settings.model.end_surface,
+                            &self.surface_name(&settings.model.end_surface),
                         );
                         Self::property_row(
                             ui,
@@ -673,9 +650,7 @@ impl AtelierApp {
                     )
                     .clicked()
                 {
-                    self.wall_settings_dialog = WallSettingsDialog::selected(&e);
-                    self.element_settings = None;
-                    self.element_settings_error.clear();
+                    self.open_element_settings();
                 }
             }
             ui.add_space(14.);
@@ -748,7 +723,11 @@ impl AtelierApp {
                     if ui
                         .selectable_label(
                             self.host.document.editor.selected == Some(e.id),
-                            format!("{}  ·  {}", e.name, e.material.name()),
+                            format!(
+                                "{}  ·  {}",
+                                e.name,
+                                self.host.document.editor.project.surfaces.name(e.material)
+                            ),
                         )
                         .clicked()
                     {
@@ -827,6 +806,8 @@ impl AtelierApp {
         stories: &[Story],
         namespace: &str,
         language: UiLanguage,
+        library: &crate::surfaces::SurfaceLibrary,
+        mass_metrics: Option<(f64, f64)>,
     ) {
         let original_joinery = element.opening_joinery;
         ui.label(language.translate("Element name"));
@@ -854,20 +835,15 @@ impl AtelierApp {
                         }
                     });
                 ui.end_row();
-                if !matches!(element.shape, Shape::Zone { .. }) {
+                if !matches!(element.shape, Shape::Zone { .. } | Shape::Drafting { .. }) {
                     ui.label(language.translate("Surface"));
-                    ComboBox::from_id_salt(("element_material", namespace, element.id))
-                        .selected_text(element.material.name())
-                        .width(180.)
-                        .show_ui(ui, |ui| {
-                            for material in Material::ALL {
-                                ui.selectable_value(
-                                    &mut element.material,
-                                    material,
-                                    material.name(),
-                                );
-                            }
-                        });
+                    super::surfaces_ui::surface_combo(
+                        ui,
+                        language,
+                        library,
+                        &mut element.material,
+                        ("element_material", namespace, element.id),
+                    );
                     ui.end_row();
                 }
                 if matches!(element.shape, Shape::Slab { .. }) {
@@ -896,17 +872,61 @@ impl AtelierApp {
                     ui.end_row();
                 }
                 match &mut element.shape {
+                    Shape::GsmObject { spec } => {
+                        Self::gsm_instance_fields(ui, language, spec, None, library);
+                    }
+                    Shape::Drafting { spec } => {
+                        Self::drafting_fields(ui, language, spec, namespace, element.id);
+                    }
                     Shape::ConceptMass { spec } => {
-                        Self::number(ui, language, "Height", &mut spec.height);
-                        Self::number(ui, language, "Bottom offset", &mut spec.bottom_offset);
+                        let old_height = spec.envelope_height();
+                        let old_bottom = spec.envelope_bottom();
+                        let mut height = old_height;
+                        let mut bottom = old_bottom;
+                        Self::number(ui, language, "Height", &mut height);
+                        Self::number(ui, language, "Bottom offset", &mut bottom);
+                        if spec.polyhedron.is_some() {
+                            if height != old_height || bottom != old_bottom {
+                                let mut next = spec.clone();
+                                match next.set_envelope(height, bottom) {
+                                    Ok(()) => *spec = next,
+                                    Err(e) => {
+                                        ui.colored_label(
+                                            Color32::LIGHT_RED,
+                                            language.translate(&e),
+                                        );
+                                        ui.end_row();
+                                    }
+                                }
+                            }
+                        } else {
+                            spec.height += height - old_height;
+                            spec.bottom_offset += bottom - old_bottom;
+                        }
+                        let (area, volume) = if height == old_height && bottom == old_bottom {
+                            mass_metrics.unwrap_or_else(|| spec.derived_measurements())
+                        } else {
+                            spec.derived_measurements()
+                        };
                         ui.label(language.translate("Mass footprint"));
-                        ui.label(format!("{:.2} m²", spec.area()));
+                        ui.label(format!("{:.2} m²", area));
                         ui.end_row();
                         ui.label(language.translate("Concept volume"));
-                        ui.label(format!("{:.2} m³", spec.volume()));
+                        ui.label(format!("{:.2} m³", volume));
                         ui.end_row();
 
                         ui.collapsing(language.translate("Mass footprint"), |ui| {
+                            if spec.polyhedron.is_some() {
+                                ui.add(
+                                    Label::new(
+                                        language.translate(
+                                            "Use the canvas to edit cut faces and edges",
+                                        ),
+                                    )
+                                    .wrap_mode(egui::TextWrapMode::Extend),
+                                );
+                                return;
+                            }
                             Grid::new(("mass_vertices", namespace, element.id))
                                 .num_columns(2)
                                 .show(ui, |ui| {
@@ -936,31 +956,14 @@ impl AtelierApp {
 
                     Shape::Zone { spec } => {
                         ui.label(language.translate("3D surface"));
-                        let mut custom = !spec.surface.is_inherit();
-                        if ui
-                            .checkbox(&mut custom, language.translate("Custom color"))
-                            .changed()
-                        {
-                            spec.surface = if custom {
-                                crate::zones::surfaces::ZoneSurface::Solid {
-                                    name: "Zone surface".into(),
-                                    color: [110, 170, 190],
-                                }
-                            } else {
-                                Default::default()
-                            };
-                        }
+                        super::surfaces_ui::zone_surface_combo(
+                            ui,
+                            language,
+                            library,
+                            &mut spec.surface,
+                            ("zone_surface", namespace, element.id),
+                        );
                         ui.end_row();
-                        if let crate::zones::surfaces::ZoneSurface::Solid { name, color } =
-                            &mut spec.surface
-                        {
-                            ui.label(language.translate("Surface name"));
-                            ui.text_edit_singleline(name);
-                            ui.end_row();
-                            ui.label(language.translate("Surface color"));
-                            ui.color_edit_button_srgb(color);
-                            ui.end_row();
-                        }
                         ui.label(language.translate("Space purpose"));
                         ui.text_edit_singleline(&mut spec.purpose);
                         ui.end_row();
@@ -1150,6 +1153,10 @@ impl AtelierApp {
                         Self::bounds_fields(ui, language, min, max, element.slab_contour.is_none());
                         Self::number(ui, language, "Thickness", thickness);
                     }
+                    Shape::Morph { spec } => {
+                        Self::morph_fields(ui, language, spec, namespace, element.id)
+                    }
+                    Shape::Railing { spec } => Self::railing_fields(ui, language, spec),
                     Shape::Stair { spec } => {
                         Self::number(ui, language, "Start X", &mut spec.start.x);
                         Self::number(ui, language, "Start Y", &mut spec.start.y);
@@ -1221,6 +1228,7 @@ impl AtelierApp {
         }
     }
     pub(super) fn library(&mut self, ui: &mut Ui) {
+        self.gsm_library_contents(ui);
         Self::label(ui, "PARAMETRIC PRESETS");
         ui.add_space(8.);
         ui.add(
@@ -1289,12 +1297,9 @@ impl AtelierApp {
                     ui.set_min_width(ui.available_width());
                     let (r, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 48.), Sense::hover());
-                    let c = material.color();
-                    let col = Color32::from_rgb(
-                        (c[0] * 255.) as u8,
-                        (c[1] * 255.) as u8,
-                        (c[2] * 255.) as u8,
-                    );
+                    let [red, green, blue] =
+                        self.host.document.editor.project.surfaces.rgb(material);
+                    let col = Color32::from_rgb(red, green, blue);
                     let r = Rect::from_center_size(
                         r.center(),
                         if tool == Tool::Wall {
@@ -1325,9 +1330,10 @@ impl AtelierApp {
             ui.add_space(8.);
         }
         ui.label(
-            RichText::new(self.language.translate(
-                "Built-in wall / slab presets. External object catalogs are not connected.",
-            ))
+            RichText::new(
+                self.language
+                    .translate("Built-in wall / slab presets. GSM objects are available above."),
+            )
             .small()
             .color(MUTED),
         );

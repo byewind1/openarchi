@@ -1,6 +1,9 @@
 //! Application-owned document and the shared model command boundary.
 //! The public editor is the temporary LegacyAdapter for existing UI/IPC paths.
 use crate::{command::ModelCommand, editor::Editor, model::Project, model_service::ChangeReceipt};
+pub mod worksheet_navigation;
+#[cfg(test)]
+mod worksheet_navigation_tests;
 
 pub struct DocumentSession {
     pub editor: Editor,
@@ -8,7 +11,12 @@ pub struct DocumentSession {
 
 pub struct ApplicationHost {
     pub document: DocumentSession,
+    /// Interaction state only; excluded from project/save/recovery snapshots.
+    pub measurement: crate::measurement::MeasurementSession,
     pub plugins: crate::plugins::Registry,
+    /// Read-only admitted definitions; instances remain solely in the document.
+    pub gsm_catalogue: crate::gsm::catalog::SharedCatalogue,
+    pub object_tool: crate::gsm::tool::Session,
     pub jobs: Option<crate::plugins::jobs::Jobs>,
     pub(crate) environment: Option<crate::workbench::environment::EnvironmentService>,
     pub(crate) operations: std::rc::Rc<std::cell::RefCell<crate::automation_change::ChangeService>>,
@@ -49,7 +57,8 @@ pub enum HostCommand {
 
 impl ApplicationHost {
     /// Document presentation settings share the host boundary, but never enter
-    /// geometry Undo/Redo. The document revision guards outstanding operations.
+    /// geometry Undo/Redo. Confirmed settings guard outstanding operations;
+    /// viewport motion alone must not invalidate an editing draft.
     pub fn set_trace_window(
         &mut self,
         context: crate::trace_document::TraceContext,
@@ -77,8 +86,14 @@ impl ApplicationHost {
         }
         document.validate()?;
         if self.document.editor.project.trace != document {
+            let viewport = document.viewport;
+            document.viewport = self.document.editor.project.trace.viewport;
+            let settings_changed = self.document.editor.project.trace != document;
+            document.viewport = viewport;
             self.document.editor.project.trace = document;
-            self.document.editor.revision = self.document.editor.revision.wrapping_add(1);
+            if settings_changed {
+                self.document.editor.revision = self.document.editor.revision.wrapping_add(1);
+            }
         }
         Ok(())
     }
@@ -319,7 +334,10 @@ impl ApplicationHost {
     }
     pub fn new(project: Project) -> Self {
         Self {
+            measurement: Default::default(),
             plugins: Default::default(),
+            gsm_catalogue: Default::default(),
+            object_tool: Default::default(),
             jobs: None,
             environment: None,
             operations: std::rc::Rc::new(std::cell::RefCell::new(
@@ -348,7 +366,9 @@ impl ApplicationHost {
             .borrow()
             .current_target(&self.document.editor)
     }
-    /// Explicit native task, figure-only or single typed mass-space confirmation; never a remote write grant.
+    /// Explicit native task or narrowly typed standalone document confirmation;
+    /// publication metadata remains independent of an active design task.
+    /// Never a remote write grant.
     pub fn confirm_task_prepared(
         &mut self,
         context: CommandContext,
@@ -389,6 +409,21 @@ impl ApplicationHost {
             revision: self.document.editor.revision,
         }
     }
+
+    /// Shared read-only interaction boundary. A stale/foreign caller cannot
+    /// clear another document's measurement or modify its model/history.
+    pub fn measure(
+        &mut self,
+        context: CommandContext,
+        action: crate::measurement::MeasurementAction,
+    ) -> Result<(), crate::measurement::MeasurementError> {
+        if context != self.context() {
+            return Err(crate::measurement::MeasurementError::ContextChanged);
+        }
+        self.measurement
+            .synchronize(context.session, context.revision);
+        self.measurement.apply(action)
+    }
     /// Shared native/agent entry for original-bound edits; the opaque admission
     /// retains the repository lock until the typed transaction has committed.
     pub fn apply_rule_edit(
@@ -425,6 +460,25 @@ impl ApplicationHost {
         self.document
             .editor
             .commit_change(request_id, prepared)
+            .map_err(|e| e.message)
+    }
+    pub fn apply_batch_change(
+        &mut self,
+        context: CommandContext,
+        request_id: &str,
+        batch: &crate::model_service::BatchChange,
+    ) -> Result<ChangeReceipt, String> {
+        if context != self.context() {
+            return Err("Document context changed".into());
+        }
+        let candidate = self
+            .document
+            .editor
+            .prepare_batch_change(context.revision, batch)
+            .map_err(|e| e.message)?;
+        self.document
+            .editor
+            .commit_change(request_id, &candidate)
             .map_err(|e| e.message)
     }
     pub fn dispatch(

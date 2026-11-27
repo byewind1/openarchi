@@ -1,5 +1,7 @@
 //! Loss-aware model-space DXF reference adapter. Expanded once, never into Elements.
-use crate::cad_reference::{Data, Primitive, Report, Text};
+use crate::cad_reference::{Data, ExactPrimitive, Primitive, Report, Text};
+use crate::drafting::{DraftingGeometry, DraftingSpec, DraftingStyle};
+use crate::model::{ArcSegment, Point};
 use std::collections::BTreeMap;
 type Group<'a> = (u16, &'a str);
 #[derive(Clone, Debug)]
@@ -72,6 +74,10 @@ pub fn parse(bytes: &[u8]) -> Result<Data, String> {
             version: crate::cad_reference::PARSER_VERSION,
             source_sha256: crate::drawings::digest(bytes),
             primitives: vec![],
+            exact_primitives: vec![],
+            exact_complete: true,
+            exact_losses: Default::default(),
+            exact_warnings: Default::default(),
             report: Report::default(),
             index: Default::default(),
         },
@@ -212,7 +218,11 @@ fn decode_source<'a>(
 }
 impl Builder<'_> {
     fn omit(&mut self, label: impl Into<String>) {
-        *self.data.report.omitted.entry(label.into()).or_default() += 1;
+        let label = label.into();
+        *self.data.report.omitted.entry(label.clone()).or_default() += 1;
+        if label != "POINT reference display" {
+            *self.data.exact_losses.entry(label).or_default() += 1;
+        }
     }
     fn emit(
         &mut self,
@@ -225,6 +235,38 @@ impl Builder<'_> {
         text: Option<Text>,
         fill: bool,
     ) -> Result<(), String> {
+        if matches!(
+            r.kind,
+            "LINE" | "TEXT" | "MTEXT" | "ATTRIB" | "SOLID" | "TRACE"
+        ) {
+            let geometry = if let Some(text) = &text {
+                Some(DraftingGeometry::Text {
+                    position: Point::new(points[0][0], points[0][1]),
+                    text: text.value.clone(),
+                    height: text.height,
+                    angle_degrees: text.angle,
+                    width_factor: if r.kind == "MTEXT" { 1. } else { r.n(41, 1.) },
+                })
+            } else if fill {
+                let mut ring = points
+                    .iter()
+                    .map(|p| Point::new(p[0], p[1]))
+                    .collect::<Vec<_>>();
+                ring.dedup();
+                while ring.len() > 1 && ring.first() == ring.last() {
+                    ring.pop();
+                }
+                Some(DraftingGeometry::Fill { rings: vec![ring] })
+            } else {
+                Some(DraftingGeometry::Path {
+                    points: points.iter().map(|p| Point::new(p[0], p[1])).collect(),
+                    arcs: vec![],
+                })
+            };
+            if let Some(geometry) = geometry {
+                self.exact(r, m, layer, path, geometry);
+            }
+        }
         let points: Vec<_> = points.into_iter().map(|p| m.point(p)).collect();
         let endpoints: Vec<_> = endpoints.into_iter().map(|p| m.point(p)).collect();
         if points
@@ -277,6 +319,231 @@ impl Builder<'_> {
             display_levels: vec![],
         });
         Ok(())
+    }
+    fn exact_loss(&mut self, label: &str) {
+        *self.data.exact_losses.entry(label.into()).or_default() += 1;
+    }
+    fn exact_path(
+        &mut self,
+        r: &Record<'_>,
+        m: Affine,
+        layer: &str,
+        path: &str,
+        vertices: &[([f64; 2], f64)],
+        closed: bool,
+    ) {
+        let vertices = if closed
+            && vertices.len() > 2
+            && vertices.first().map(|v| v.0) == vertices.last().map(|v| v.0)
+        {
+            &vertices[..vertices.len() - 1]
+        } else {
+            vertices
+        };
+        if vertices.len() < 2 {
+            self.exact_loss("Incomplete source polyline");
+            return;
+        }
+        let count = vertices.len() - usize::from(!closed);
+        let mut points = vertices
+            .iter()
+            .map(|v| Point::new(v.0[0], v.0[1]))
+            .collect::<Vec<_>>();
+        if closed {
+            points.push(points[0]);
+        }
+        let mut arcs = Vec::with_capacity(count);
+        for i in 0..count {
+            let bulge = vertices[i].1;
+            if bulge.abs() < 1e-12 {
+                arcs.push(None);
+            } else {
+                let length = points[i].distance(points[i + 1]);
+                let radius = length * (1. + bulge * bulge) / (4. * bulge.abs());
+                arcs.push(Some(ArcSegment {
+                    radius,
+                    clockwise: bulge < 0.,
+                    large_arc: bulge.abs() > 1.,
+                }));
+            }
+        }
+        self.exact(r, m, layer, path, DraftingGeometry::Path { points, arcs });
+    }
+    fn exact(
+        &mut self,
+        r: &Record<'_>,
+        m: Affine,
+        layer: &str,
+        path: &str,
+        mut geometry: DraftingGeometry,
+    ) {
+        let a = m.0;
+        let sx = a[0].hypot(a[1]);
+        let sy = a[2].hypot(a[3]);
+        let determinant = a[0] * a[3] - a[1] * a[2];
+        let similar = sx.is_finite()
+            && sx > 1e-15
+            && sy > 1e-15
+            && (sx - sy).abs() <= sx.max(sy) * 1e-9
+            && (a[0] * a[2] + a[1] * a[3]).abs() <= sx * sy * 1e-9;
+        let point = |p: &mut Point| {
+            let q = m.point([p.x, p.y]);
+            *p = Point::new(q[0], q[1]);
+        };
+        match &mut geometry {
+            DraftingGeometry::Annotation { .. }
+            | DraftingGeometry::Spline { .. }
+            | DraftingGeometry::GridElement { .. } => {
+                self.exact_loss("Native annotations cannot be imported as exact CAD primitives");
+                return;
+            }
+            DraftingGeometry::Path { points, arcs } => {
+                if arcs.iter().any(Option::is_some) && !similar {
+                    self.exact_loss(
+                        "Nonuniform block transforms circular arcs to unsupported conics",
+                    );
+                    return;
+                }
+                for p in points {
+                    point(p);
+                }
+                for arc in arcs.iter_mut().flatten() {
+                    arc.radius *= sx;
+                    if determinant < 0. {
+                        arc.clockwise = !arc.clockwise;
+                    }
+                }
+            }
+            DraftingGeometry::Text {
+                position,
+                height,
+                angle_degrees,
+                width_factor,
+                ..
+            } => {
+                if r.n(71, 0.) as u32 & 6 != 0 && r.kind != "MTEXT" || r.n(51, 0.) != 0. {
+                    self.exact_loss("Mirrored or oblique source text");
+                    return;
+                }
+                if determinant <= 0. || !determinant.is_finite() {
+                    self.exact_loss("Mirrored or singular block text");
+                    return;
+                }
+                let theta = angle_degrees.to_radians();
+                let x = [
+                    a[0] * theta.cos() + a[2] * theta.sin(),
+                    a[1] * theta.cos() + a[3] * theta.sin(),
+                ];
+                let y = [
+                    -a[0] * theta.sin() + a[2] * theta.cos(),
+                    -a[1] * theta.sin() + a[3] * theta.cos(),
+                ];
+                let width = x[0].hypot(x[1]);
+                let depth = y[0].hypot(y[1]);
+                if width <= 1e-15
+                    || depth <= 1e-15
+                    || (x[0] * y[0] + x[1] * y[1]).abs() > width * depth * 1e-9
+                {
+                    self.exact_loss("Sheared block text");
+                    return;
+                }
+                point(position);
+                *height *= depth;
+                *width_factor *= width / depth;
+                *angle_degrees = x[1].atan2(x[0]).to_degrees();
+                self.data.exact_warnings.insert("CAD fonts and text layout use the native application substitute; inspect labels".into());
+                if r.n(72, 0.) != 0. || r.n(73, 0.) != 0. || r.kind == "MTEXT" {
+                    self.data
+                        .exact_warnings
+                        .insert("CAD text alignment or multiline layout is substituted".into());
+                }
+            }
+            DraftingGeometry::Fill { rings } => {
+                for ring in rings {
+                    for p in ring {
+                        point(p);
+                    }
+                }
+            }
+            DraftingGeometry::Point { position } => point(position),
+        }
+        let finite_point = |p: &Point| p.finite() && p.x.abs() <= 1e12 && p.y.abs() <= 1e12;
+        let finite = match &geometry {
+            DraftingGeometry::Annotation { .. }
+            | DraftingGeometry::Spline { .. }
+            | DraftingGeometry::GridElement { .. } => false,
+            DraftingGeometry::Path { points, arcs } => {
+                points.iter().all(finite_point)
+                    && arcs
+                        .iter()
+                        .flatten()
+                        .all(|a| a.radius.is_finite() && a.radius > 0.)
+            }
+            DraftingGeometry::Fill { rings } => rings.iter().flatten().all(finite_point),
+            DraftingGeometry::Text {
+                position,
+                height,
+                angle_degrees,
+                width_factor,
+                ..
+            } => {
+                finite_point(position)
+                    && height.is_finite()
+                    && *height > 0.
+                    && angle_degrees.is_finite()
+                    && width_factor.is_finite()
+            }
+            DraftingGeometry::Point { position } => finite_point(position),
+        };
+        if !finite {
+            self.exact_loss("Invalid exact source geometry");
+            return;
+        }
+        let rgb = if !r.s(420).is_empty() {
+            let rgb = r.n(420, 0.) as u32;
+            [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]
+        } else {
+            match r.n(62, 256.).abs() as u32 {
+                1 => [255, 0, 0],
+                2 => [255, 255, 0],
+                3 => [0, 255, 0],
+                4 => [0, 255, 255],
+                5 => [0, 0, 255],
+                6 => [255, 0, 255],
+                7 => [0, 0, 0],
+                8 => [128, 128, 128],
+                9 => [192, 192, 192],
+                _ => {
+                    self.data.exact_warnings.insert("BYLAYER/BYBLOCK and extended CAD indexed colors use black when no explicit RGB is available".into());
+                    [0, 0, 0]
+                }
+            }
+        };
+        if !r.s(6).is_empty()
+            && !matches!(r.s(6), "CONTINUOUS" | "Continuous" | "BYLAYER" | "BYBLOCK")
+        {
+            self.data
+                .exact_warnings
+                .insert("CAD line patterns use continuous native strokes".into());
+        }
+        let fill_rgb = matches!(geometry, DraftingGeometry::Fill { .. }).then_some(rgb);
+        self.data.exact_primitives.push(ExactPrimitive {
+            identity: format!("{path}/{}", r.s(5)),
+            layer: layer.into(),
+            spec: DraftingSpec {
+                geometry,
+                style: DraftingStyle {
+                    line_rgb: rgb,
+                    line_width_mm: if r.n(370, -1.) > 0. {
+                        r.n(370, 13.) / 100.
+                    } else {
+                        0.13
+                    },
+                    fill_rgb,
+                },
+                source_identity: Some(format!("{path}/{}", r.s(5))),
+            },
+        });
     }
     fn expand(
         &mut self,
@@ -350,6 +617,14 @@ impl Builder<'_> {
                     let points = polyline(&vertices, r.n(70, 0.) as u32 & 1 != 0);
                     let ends = vertices.iter().map(|v| v.0).collect();
                     self.emit(r, m, layer, &identity, points, ends, None, false)?;
+                    self.exact_path(
+                        r,
+                        m,
+                        layer,
+                        &identity,
+                        &vertices,
+                        r.n(70, 0.) as u32 & 1 != 0,
+                    );
                 }
                 "POLYLINE" => {
                     let mut vertices = vec![];
@@ -371,6 +646,14 @@ impl Builder<'_> {
                     let points = polyline(&vertices, r.n(70, 0.) as u32 & 1 != 0);
                     let ends = vertices.iter().map(|v| v.0).collect();
                     self.emit(r, m, layer, &identity, points, ends, None, false)?;
+                    self.exact_path(
+                        r,
+                        m,
+                        layer,
+                        &identity,
+                        &vertices,
+                        r.n(70, 0.) as u32 & 1 != 0,
+                    );
                 }
                 "ARC" | "CIRCLE" => {
                     let radius = r.n(40, 0.);
@@ -393,6 +676,43 @@ impl Builder<'_> {
                         vec![]
                     };
                     self.emit(r, m, layer, &identity, pts, ends, None, false)?;
+                    let center = r.point(10);
+                    let point = |a: f64| {
+                        Point::new(center[0] + radius * a.cos(), center[1] + radius * a.sin())
+                    };
+                    let (points, arcs) = if (sweep.abs() - std::f64::consts::TAU).abs() < 1e-10 {
+                        (
+                            vec![
+                                point(start),
+                                point(start + std::f64::consts::PI),
+                                point(start),
+                            ],
+                            vec![
+                                Some(ArcSegment {
+                                    radius,
+                                    clockwise: false,
+                                    large_arc: false
+                                });
+                                2
+                            ],
+                        )
+                    } else {
+                        (
+                            vec![point(start), point(start + sweep)],
+                            vec![Some(ArcSegment {
+                                radius,
+                                clockwise: false,
+                                large_arc: sweep > std::f64::consts::PI,
+                            })],
+                        )
+                    };
+                    self.exact(
+                        r,
+                        m,
+                        layer,
+                        &identity,
+                        DraftingGeometry::Path { points, arcs },
+                    );
                 }
                 "TEXT" | "MTEXT" | "ATTRIB" => {
                     let value = if r.kind == "MTEXT" {
@@ -563,6 +883,33 @@ impl Builder<'_> {
                             .warnings
                             .insert("HATCH boundary preview only; fills/patterns omitted".into());
                     }
+                    if let Some(groups) = exact_hatch_rings(r) {
+                        for (n, rings) in groups.into_iter().enumerate() {
+                            self.exact(
+                                r,
+                                m,
+                                layer,
+                                &format!("{identity}/fill{n}"),
+                                DraftingGeometry::Fill { rings },
+                            );
+                        }
+                    } else if !unsupported {
+                        self.exact_loss(
+                            "HATCH pattern, curved/open boundary or ambiguous loops not converted",
+                        );
+                    }
+                }
+                "POINT" => {
+                    self.exact(
+                        r,
+                        m,
+                        layer,
+                        &identity,
+                        DraftingGeometry::Point {
+                            position: Point::new(r.point(10)[0], r.point(10)[1]),
+                        },
+                    );
+                    self.omit("POINT reference display");
                 }
                 "ATTDEF" | "SEQEND" => {}
                 _ => self.omit(r.kind),
@@ -571,6 +918,110 @@ impl Builder<'_> {
         self.data.report.rendered_entities = self.data.primitives.len();
         Ok(())
     }
+}
+/// A solid straight-boundary hatch can be represented without inventing its pattern.
+fn exact_hatch_rings(r: &Record<'_>) -> Option<Vec<Vec<Vec<Point>>>> {
+    if r.n(70, 0.) as i32 != 1 {
+        return None;
+    }
+    let mut rings = Vec::<Vec<Point>>::new();
+    let mut ring = Vec::<Point>::new();
+    let mut active = false;
+    let mut closed = false;
+    for &(code, value) in &r.g {
+        if code == 92 {
+            if active {
+                if !closed || ring.len() < 3 {
+                    return None;
+                }
+                rings.push(std::mem::take(&mut ring));
+            }
+            if value.parse::<u32>().ok()? & 2 == 0 {
+                return None;
+            }
+            active = true;
+            closed = false;
+        } else if active {
+            match code {
+                73 => closed = value == "1",
+                10 => ring.push(Point::new(value.parse().ok()?, 0.)),
+                20 => ring.last_mut()?.y = value.parse().ok()?,
+                42 => {
+                    if value.parse::<f64>().ok()?.abs() > 1e-12 {
+                        return None;
+                    }
+                }
+                97 => {
+                    if !closed || ring.len() < 3 {
+                        return None;
+                    }
+                    rings.push(std::mem::take(&mut ring));
+                    active = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    if active {
+        if !closed || ring.len() < 3 {
+            return None;
+        }
+        rings.push(ring);
+    }
+    if rings.is_empty()
+        || rings.len() > 4096
+        || rings
+            .len()
+            .checked_mul(rings.iter().map(Vec::len).sum::<usize>())
+            .is_none_or(|n| n > 10_000_000)
+    {
+        // Nesting is explicitly bounded; retaining the original is preferable
+        // to an unbounded all-pairs expansion or silently simplified boundaries.
+        return None;
+    }
+    for ring in &mut rings {
+        if ring.first() == ring.last() {
+            ring.pop();
+        }
+    }
+    let inside = |point: Point, ring: &[Point]| {
+        let mut result = false;
+        for i in 0..ring.len() {
+            let a = ring[i];
+            let b = ring[(i + 1) % ring.len()];
+            if (a.y > point.y) != (b.y > point.y)
+                && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+            {
+                result = !result;
+            }
+        }
+        result
+    };
+    let depth = rings
+        .iter()
+        .enumerate()
+        .map(|(i, ring)| {
+            rings
+                .iter()
+                .enumerate()
+                .filter(|(j, other)| *j != i && inside(ring[0], other))
+                .count()
+        })
+        .collect::<Vec<_>>();
+    let mut result = vec![];
+    for (i, ring) in rings.iter().enumerate() {
+        if depth[i] % 2 != 0 {
+            continue;
+        }
+        let mut group = vec![ring.clone()];
+        for (j, hole) in rings.iter().enumerate() {
+            if depth[j] == depth[i] + 1 && inside(hole[0], ring) {
+                group.push(hole.clone());
+            }
+        }
+        result.push(group);
+    }
+    Some(result)
 }
 fn arc(c: [f64; 2], r: f64, start: f64, sweep: f64) -> Vec<[f64; 2]> {
     let n = ((sweep.abs() / std::f64::consts::TAU * 192.).ceil() as usize).clamp(2, 384);
