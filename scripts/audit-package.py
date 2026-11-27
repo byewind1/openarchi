@@ -36,6 +36,6 @@ def inspect(archive):
     print(archive.name,'full-member byte scan passed; files:',len(entries))
 
 if __name__=='__main__':
-    source=Path(sys.argv[1]);archives=sorted(source.glob('OpenArchi-0.2.0-*.zip')) if source.is_dir() else [source]
+    source=Path(sys.argv[1]);archives=sorted(source.glob('OpenArchi-0.2.1-*.zip')) if source.is_dir() else [source]
     if not archives:raise SystemExit('No release archives found')
     for archive in archives:inspect(archive)

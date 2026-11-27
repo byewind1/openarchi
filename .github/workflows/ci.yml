@@ -42,12 +42,12 @@ jobs:
         run: python scripts/audit-package.py dist
       - name: Run packaged native window
         shell: bash
-        run: python scripts/native-smoke.py dist/OpenArchi-0.2.0-*.zip
+        run: python scripts/native-smoke.py dist/OpenArchi-0.2.1-*.zip
       - uses: actions/upload-artifact@v4
         with:
           name: OpenArchi-${{ matrix.target }}
           path: |
-            dist/OpenArchi-0.2.0-*.zip
+            dist/OpenArchi-0.2.1-*.zip
             dist/*.sha256
             dist/native-*.json
           if-no-files-found: error
