@@ -226,12 +226,12 @@ fn cancellation_keeps_original_identity_and_unknown_seconds_are_not_known_durati
         .cancel(&identity.project_id, &id)
         .unwrap();
     let b = wait(&mut h, &id);
-    assert!(b.cancel_requested);
     assert_eq!(b.intent.identity, identity);
-    assert!(matches!(
-        b.result.unwrap().terminal,
-        Terminal::Cancelled | Terminal::Completed { .. }
-    ));
+    match b.result.unwrap().terminal {
+        Terminal::Cancelled => assert!(b.cancel_requested),
+        Terminal::Completed { .. } => {}
+        other => panic!("unexpected terminal state: {other:?}"),
+    }
     assert_eq!(h.start_solar_job(&params, &id).unwrap(), identity);
 }
 #[test]

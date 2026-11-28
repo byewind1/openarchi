@@ -181,6 +181,7 @@ pub(super) fn picker_label(
     let mut response = ComboBox::from_id_salt(id)
         .selected_text(format!("■ {}", override_label.unwrap_or(&label)))
         .width(150.)
+        .height(440.)
         .truncate()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
@@ -268,7 +269,9 @@ pub(super) fn picker_label(
                 state.load(ui.ctx())
             }
             egui::ScrollArea::vertical()
-                .max_height(330.)
+                .auto_shrink([false, false])
+                .min_scrolled_height(280.)
+                .max_height(280.)
                 .show(ui, |ui| {
                     let query = state.query.to_lowercase();
                     let mut project_rows = |ui: &mut Ui| {

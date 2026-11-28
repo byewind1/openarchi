@@ -6,8 +6,10 @@ fn script_proposal_review_confirm_cancel_is_bilingual_and_uses_shared_history() 
             let (ctx, mut app) = setup();
             app.language = language;
             app.view = if plan { View::Plan } else { View::Model };
-            let root = std::env::temp_dir()
-                .join(format!("oa-script-ui-{}", storage::new_document_identity()));
+            let root = std::env::temp_dir().join(format!(
+                "oa-script-ui-{}",
+                &storage::new_document_identity()[..16]
+            ));
             app.host
                 .configure_operation_journal(Some(root.clone()))
                 .unwrap();

@@ -145,7 +145,11 @@ impl ChangeService {
         }
         let value =
             json!({"version":1,"target":p.target,"request_hash":request_hash,"response":response});
-        let temp = path.with_extension(format!("{}.tmp", crate::storage::new_document_identity()));
+        let temp = path.with_file_name(format!(
+            ".oa-script-{}-{}.tmp",
+            std::process::id(),
+            &crate::storage::new_document_identity()[..12]
+        ));
         let saved = (|| -> std::io::Result<()> {
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
