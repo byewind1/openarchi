@@ -129,6 +129,7 @@ impl ChangeService {
         {
             return error("JOURNAL_UNAVAILABLE");
         }
+        drop(file);
         let response = self.prepare(
             editor,
             Prepare {

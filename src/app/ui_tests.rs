@@ -10849,11 +10849,15 @@ fn slab_full_pet_custom_surface_and_scope_apply_real_controls_both_languages() {
                 .data(|d| d.get_temp::<Rect>(Id::new(("surface_choice", Material::Timber.0))))
                 .unwrap();
             click(&ctx, &mut app, material.center());
+            plan_frame(&ctx, &mut app, vec![]);
+            plan_frame(&ctx, &mut app, vec![]);
             let scope_rect = ctx
                 .data(|d| d.get_temp::<Rect>(Id::new(("slab_edge_scope", scope as u8))))
                 .unwrap();
             click(&ctx, &mut app, scope_rect.center());
             assert_eq!(app.host.document.editor.project, before);
+            plan_frame(&ctx, &mut app, vec![]);
+            plan_frame(&ctx, &mut app, vec![]);
             let apply = ctx
                 .data(|d| d.get_temp::<Rect>(Id::new("slab_edge_apply")))
                 .unwrap();

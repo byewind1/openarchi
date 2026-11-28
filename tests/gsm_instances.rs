@@ -267,7 +267,7 @@ RECT2 0,0,w,d]]></Script_2D></Symbol>"#).unwrap();
     }
     assert_eq!(geometry(&editor.project), accepted_geometry);
 
-    let root = std::path::PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-rnd-{}",
         &atelier_bim::storage::new_document_identity()[..12]
     ));
