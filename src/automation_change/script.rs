@@ -146,14 +146,18 @@ impl ChangeService {
             json!({"version":1,"target":p.target,"request_hash":request_hash,"response":response});
         let temp = path.with_extension(format!("{}.tmp", crate::storage::new_document_identity()));
         let saved = (|| -> std::io::Result<()> {
-            let mut f = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut f = options.open(&temp)?;
             f.write_all(value.to_string().as_bytes())?;
             f.sync_all()?;
-            fs::rename(&temp, &path)?;
-            fs::File::open(path.parent().unwrap())?.sync_all()
+            drop(f);
+            crate::automation_journal::publish_journal(&temp, &path)
         })();
         if saved.is_err() {
             return error("SCRIPT_PREPARE_OUTCOME_UNKNOWN");
@@ -247,7 +251,7 @@ mod tests {
         ChangeService,
         scripting::Prepare,
     ) {
-        let root = std::path::PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-script-unit-{}",
             &crate::storage::new_document_identity()[..16]
         ));

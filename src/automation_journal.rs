@@ -14,7 +14,7 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 // The temporary file has already been flushed and closed. Keep publication
 // on the same volume and preserve errors as an unknown operation outcome.
 #[cfg(windows)]
-fn publish_journal(temporary: &Path, destination: &Path) -> std::io::Result<()> {
+pub(crate) fn publish_journal(temporary: &Path, destination: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -37,7 +37,7 @@ fn publish_journal(temporary: &Path, destination: &Path) -> std::io::Result<()> 
     Ok(())
 }
 #[cfg(not(windows))]
-fn publish_journal(temporary: &Path, destination: &Path) -> std::io::Result<()> {
+pub(crate) fn publish_journal(temporary: &Path, destination: &Path) -> std::io::Result<()> {
     fs::rename(temporary, destination)?;
     File::open(
         destination

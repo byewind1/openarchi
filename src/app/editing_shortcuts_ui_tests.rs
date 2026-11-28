@@ -555,8 +555,13 @@ mod grouping_shortcut_regressions {
                 assert_eq!(keyed.host.document.editor.project, before);
                 assert!(keyed.edit_command_enabled("Ungroup"));
                 let hint = keyed.edit_menu_label("Ungroup");
-                assert!(hint.contains("⌥⌘G") && hint.contains("⇧⌘G"));
-                assert!(hint.find("⌥⌘G").unwrap() < hint.find("⇧⌘G").unwrap());
+                let (option, shift) = if cfg!(target_os = "macos") {
+                    ("⌥⌘G", "⇧⌘G")
+                } else {
+                    ("Alt+Ctrl+G", "Shift+Ctrl+G")
+                };
+                assert!(hint.contains(option) && hint.contains(shift), "{hint}");
+                assert!(hint.find(option).unwrap() < hint.find(shift).unwrap());
                 plan_frame(&ctx, &mut keyed, vec![key(Key::G, modifiers)]);
                 menu.dispatch_edit("Ungroup");
                 assert_eq!(

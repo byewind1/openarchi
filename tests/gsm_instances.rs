@@ -506,11 +506,12 @@ fn plan_picking_and_snapping_follow_script_symbol_instead_of_model_bounds() {
 #[test]
 fn library_source_settings_and_definition_references_survive_undo_and_reopen() {
     let mut editor = Editor::new(Project::default());
+    let source_root = std::env::temp_dir().join("openarchi-gsm-source-test");
     let s = atelier_bim::gsm::catalog::Registration {
-        path: "/explicit/library.gsm".into(),
-        converter: "/explicit/LP_XMLConverter".into(),
+        path: source_root.join("library.gsm"),
+        converter: source_root.join("LP_XMLConverter"),
         converter_sha256: "a".repeat(64),
-        dependency_roots: vec!["/explicit/macros".into()],
+        dependency_roots: vec![source_root.join("macros")],
     };
     let settings: NativeBatch = serde_json::from_value(
         serde_json::json!({"version":1,"edits":[{"operation":"gsm_libraries","sources":[s]}]}),
