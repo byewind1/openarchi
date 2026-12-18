@@ -1,7 +1,8 @@
 /target/
 /dist/
 /AGENTS.md
-/skills/
+/skills/*
+!/skills/openarchi-automation/
 /.codex/
 /.obsidian/
 /OpenArchi-*/
