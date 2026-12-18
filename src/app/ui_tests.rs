@@ -7196,12 +7196,23 @@ fn edit_shortcuts_do_not_edit_behind_modals_or_focused_text() {
 #[test]
 fn edit_shortcuts_bilingual_menu_hints_use_the_same_binding() {
     let (_, mut app) = setup();
+    let (command, option) = if cfg!(target_os = "macos") {
+        ("⌘", "⌥")
+    } else {
+        ("Ctrl+", "Alt+")
+    };
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         app.language = language;
-        assert!(app.edit_menu_label("Drag").contains("⌘D"));
-        assert!(app.edit_menu_label("Redo").contains("⌥⌘Z"));
-        assert!(app.edit_menu_label("Rotate a Copy").contains("⌥⌘R"));
-        assert!(!app.edit_menu_label("Autogroup").contains('⌘'));
+        assert!(app.edit_menu_label("Drag").contains(&format!("{command}D")));
+        assert!(
+            app.edit_menu_label("Redo")
+                .contains(&format!("{option}{command}Z"))
+        );
+        assert!(
+            app.edit_menu_label("Rotate a Copy")
+                .contains(&format!("{option}{command}R"))
+        );
+        assert!(!app.edit_menu_label("Autogroup").contains(command));
         assert!(
             app.edit_menu_label("Drag")
                 .starts_with(language.translate("Drag"))
