@@ -31,7 +31,8 @@ def package(target=None):
     arch='x64' if windows else ('intel' if (target and target.startswith('x86_64')) or platform.machine()=='x86_64' else 'arm64')
     system='Windows' if windows else 'macOS'
     name=f'OpenArchi-{version}-{system}-{arch}'
-    output=ROOT/'dist';output.mkdir(exist_ok=True)
+    output=ROOT/'dist'
+    if not output.exists():output.mkdir(parents=True,exist_ok=True)
     binary=ROOT/'target'
     if target:binary=binary/target
     binary=binary/'release'/('openarchi.exe' if windows else 'openarchi')

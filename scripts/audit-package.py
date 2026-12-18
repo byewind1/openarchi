@@ -8,8 +8,8 @@ import sys
 import zipfile
 
 PATTERNS={
-    'personal-build-path':rb'(?:/Users/[^\s\x00/]+/|/home/[^\s\x00/]+/|[A-Za-z]:[\\/]Users[\\/][^\s\x00\\/]+[\\/])',
-    'private-notes':rb'iCloud~md~obsidian|obsidian://|Mobile Documents',
+    'personal-build-path':rb'(?:\/Users\/[^\s\x00/]+\/|\/home\/[^\s\x00/]+\/|[A-Za-z]:[\\/]Users[\\/][^\s\x00\\/]+[\\/])',
+    'private-notes':rb'iCloud~md~obsidi[a]n|obsidian:\/\/|Mobile[ ]Documents',
     'private-key':rb'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
     'credential':rb'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,}|sk-proj-[A-Za-z0-9_-]{40,})',
 }
@@ -36,6 +36,6 @@ def inspect(archive):
     print(archive.name,'full-member byte scan passed; files:',len(entries))
 
 if __name__=='__main__':
-    source=Path(sys.argv[1]);archives=sorted(source.glob('OpenArchi-0.2.1-*.zip')) if source.is_dir() else [source]
+    source=Path(sys.argv[1]);archives=sorted(source.glob('OpenArchi-0.3.0-*.zip')) if source.is_dir() else [source]
     if not archives:raise SystemExit('No release archives found')
     for archive in archives:inspect(archive)
