@@ -37,6 +37,14 @@ impl GeometrySource {
 
     pub fn display_bounds(&self) -> Option<[glam::DVec3; 2]> {
         Some(match self {
+            Self::VoidOpening(g) => g.geometry.bounds,
+            Self::WallEnd(g) => g.geometry.bounds,
+            Self::CornerWindow(g) => g.geometry.bounds,
+            Self::Skylight(g) => g.geometry.bounds,
+            Self::Mesh(g) => g.geometry.bounds,
+            Self::Shell(g) => g.geometry.bounds,
+            Self::CurtainWall(g) => g.geometry.bounds,
+            Self::Lamp(g) => g.geometry.bounds,
             Self::Morph(g) => g.geometry.bounds,
             Self::GsmObject(g) => g.bounds,
             Self::Wall(g) => return g.geometry.bounds,
@@ -47,6 +55,7 @@ impl GeometrySource {
             Self::Railing(g) => g.geometry.bounds,
             Self::Column(g) => g.geometry.bounds,
             Self::Stair(g) => g.geometry.display_bounds,
+            Self::Ramp(g) => g.geometry.display_bounds,
             Self::Polyline(g) => g.geometry.bounds,
             Self::Drafting(g) => g.geometry.bounds,
         })
@@ -73,6 +82,50 @@ impl GeometrySource {
                 Cow::Borrowed(g.geometry.plan_paths.first().map_or(&[], Vec::as_slice))
             }
             Self::Beam(g) => Cow::Borrowed(&g.geometry.plan_path),
+            Self::VoidOpening(g) => {
+                Cow::Borrowed(g.geometry.plan_paths.first().map_or(&[], Vec::as_slice))
+            }
+            Self::WallEnd(g) => {
+                Cow::Borrowed(g.geometry.plan_paths.first().map_or(&[], Vec::as_slice))
+            }
+            Self::Mesh(g) => {
+                Cow::Borrowed(g.geometry.plan_paths.first().map_or(&[], Vec::as_slice))
+            }
+            Self::Shell(g) => {
+                Cow::Borrowed(g.geometry.plan_paths.first().map_or(&[], Vec::as_slice))
+            }
+            Self::CornerWindow(g) => {
+                return Err(GeometryDiagnostic::error(
+                    g.identity.element_id,
+                    "CORNER_WINDOW_MULTIPART_PLAN",
+                    "plan",
+                    "Use corner window component plan_paths; a single enclosing path is not its geometry",
+                ));
+            }
+            Self::Skylight(g) => {
+                return Err(GeometryDiagnostic::error(
+                    g.identity.element_id,
+                    "SKYLIGHT_MULTIPART_PLAN",
+                    "plan",
+                    "Use skylight component plan_paths; a single enclosing path is not its geometry",
+                ));
+            }
+            Self::CurtainWall(g) => {
+                return Err(GeometryDiagnostic::error(
+                    g.identity.element_id,
+                    "CURTAIN_WALL_MULTIPART_PLAN",
+                    "plan",
+                    "Use curtain wall component plan_paths; a single enclosing path is not its geometry",
+                ));
+            }
+            Self::Lamp(g) => {
+                return Err(GeometryDiagnostic::error(
+                    g.identity.element_id,
+                    "LAMP_MULTIPART_PLAN",
+                    "plan",
+                    "Use lamp component plan_paths; a single enclosing path is not its geometry",
+                ));
+            }
             Self::Railing(g) => {
                 return Err(GeometryDiagnostic::error(
                     g.identity.element_id,
@@ -81,7 +134,8 @@ impl GeometrySource {
                     "Use railing component plan_paths; a single enclosing path is not its geometry",
                 ));
             }
-            Self::Stair(g) => Cow::Borrowed(&g.geometry.source.footprint),
+            Self::Stair(g) => Cow::Borrowed(&g.geometry.source.plan_outline),
+            Self::Ramp(g) => Cow::Borrowed(&g.geometry.source.footprint),
             Self::Polyline(g) => Cow::Borrowed(&g.geometry.plan_path),
             Self::Drafting(g) => Cow::Borrowed(&g.geometry.plan_outline),
             Self::Column(g) => {
@@ -123,6 +177,30 @@ impl GeometrySource {
                     })
             }),
             Self::Drafting(g) => g.geometry.intersects_polygon(polygon),
+            Self::VoidOpening(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::WallEnd(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::CornerWindow(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::Skylight(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::Mesh(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::Shell(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::CurtainWall(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
+            Self::Lamp(g) => {
+                geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
+            }
             Self::Railing(g) => {
                 geometry::triangles_intersect_polygon(&g.geometry.plan_triangles, polygon)
             }
@@ -164,6 +242,62 @@ impl GeometrySource {
                     .plan_triangles
                     .iter()
                     .all(|triangle| geometry::path_fully_inside_polygon(triangle, true, polygon)));
+        }
+        if let Self::VoidOpening(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::WallEnd(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::CornerWindow(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::Skylight(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::Mesh(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::Shell(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::CurtainWall(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
+        }
+        if let Self::Lamp(g) = self {
+            return Ok(polygon.len() >= 3
+                && g.geometry
+                    .plan_paths
+                    .iter()
+                    .all(|path| geometry::path_fully_inside_polygon(path, true, polygon)));
         }
         if let Self::Railing(g) = self {
             return Ok(polygon.len() >= 3
@@ -250,6 +384,16 @@ impl GeometrySource {
                     ray_triangles(origin, direction, g.mesh.triangles.iter().copied())
                 }
                 Self::Column(g) => g.geometry.ray_hit(origin, direction),
+                Self::VoidOpening(g) => g.geometry.ray_hit(origin, direction),
+                Self::WallEnd(g) => g.geometry.ray_hit(origin, direction),
+                Self::CornerWindow(g) => g.geometry.ray_hit(origin, direction),
+                Self::Skylight(g) => g.geometry.ray_hit(origin, direction),
+                Self::Mesh(g) => g.geometry.ray_hit(origin, direction),
+                Self::Shell(g) => g.geometry.ray_hit(origin, direction),
+                Self::CurtainWall(g) => g.geometry.ray_hit(origin, direction).map_err(|m| {
+                    GeometryDiagnostic::error(id, "INVALID_CURTAIN_WALL_RAY", "query", m)
+                })?,
+                Self::Lamp(g) => g.geometry.ray_hit(origin, direction),
                 Self::Railing(g) => g.geometry.ray_hit(origin, direction),
                 Self::Wall(g) => {
                     ray_triangles(origin, direction, g.geometry.mesh.triangles.iter().copied())
@@ -278,6 +422,11 @@ impl GeometrySource {
                     direction,
                     g.geometry.source.triangles.iter().copied(),
                 ),
+                Self::Ramp(g) => ray_triangles(
+                    origin,
+                    direction,
+                    g.geometry.source.triangles.iter().copied(),
+                ),
                 Self::Polyline(_) | Self::Drafting(_) => None,
             });
         }
@@ -286,6 +435,70 @@ impl GeometrySource {
             Self::Morph(_) => {
                 unreachable!("Morph ray handled with physical-distance validation above")
             }
+            Self::VoidOpening(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("VOID_OPENING_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::WallEnd(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("WALL_END_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::CornerWindow(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("CORNER_WINDOW_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::Skylight(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("SKYLIGHT_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::Mesh(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("MESH_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::Shell(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("SHELL_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::CurtainWall(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("CURTAIN_WALL_CLIP_FAILED", m))?
+                    .triangles,
+            ),
+            Self::Lamp(g) => ray_triangles(
+                origin,
+                direction,
+                g.geometry
+                    .clipped(polygon, range)
+                    .map_err(|m| clip_failure("LAMP_CLIP_FAILED", m))?
+                    .triangles,
+            ),
             Self::Railing(g) => ray_triangles(
                 origin,
                 direction,
@@ -343,6 +556,9 @@ impl GeometrySource {
                 direction,
                 g.clipped(polygon, range)?.geometry.mesh.triangles,
             ),
+            Self::Ramp(g) => {
+                ray_triangles(origin, direction, g.clipped(polygon, range)?.mesh.triangles)
+            }
             Self::Polyline(_) | Self::Drafting(_) => None,
         })
     }
@@ -354,6 +570,14 @@ impl GeometrySource {
         use crate::derivation_cache::NominalMeasure as M;
         match self {
             Self::Morph(g) => M::AreaM2(g.geometry.surface_area_m2),
+            Self::VoidOpening(g) => M::AreaM2(g.geometry.nominal_area_m2),
+            Self::WallEnd(g) => M::AreaM2(g.geometry.plan_area_m2),
+            Self::CornerWindow(g) => M::AreaM2(g.geometry.nominal_area_m2),
+            Self::Skylight(g) => M::AreaM2(g.geometry.nominal_area_m2),
+            Self::Mesh(g) => M::AreaM2(g.geometry.plan_area_m2),
+            Self::Shell(g) => M::AreaM2(g.geometry.surface_area_m2),
+            Self::CurtainWall(g) => M::AreaM2(g.geometry.gross_area_m2),
+            Self::Lamp(_) => M::AreaM2(0.),
             Self::GsmObject(_) => M::AreaM2(0.),
             Self::Wall(g) => M::AreaM2(g.geometry.nominal_reference_area_m2),
             Self::Opening(g) => M::AreaM2(g.geometry.nominal_area_m2),
@@ -362,6 +586,7 @@ impl GeometrySource {
             Self::Beam(g) => M::AreaM2(g.geometry.plan_area_m2),
             Self::Column(g) => M::AreaM2(g.geometry.normal_section_area_m2),
             Self::Stair(g) => M::AreaM2(g.geometry.plan_area_m2),
+            Self::Ramp(g) => M::AreaM2(g.geometry.plan_area_m2),
             Self::Polyline(g) => M::LengthM(g.geometry.length_m),
             Self::Railing(g) => M::LengthM(g.geometry.length_m),
             Self::Drafting(g) => {
@@ -389,7 +614,16 @@ impl GeometrySource {
             Self::Beam(g) => g.geometry.volume_m3,
             Self::Column(g) => g.geometry.volume_m3,
             Self::Stair(g) => g.geometry.material_volume_m3,
+            Self::Ramp(g) => g.geometry.material_volume_m3,
+            Self::WallEnd(g) => g.geometry.material_volume_m3,
+            Self::Mesh(g) => g.geometry.material_volume_m3,
+            Self::Shell(g) => g.geometry.material_volume_m3,
             Self::ConceptMass(_)
+            | Self::VoidOpening(_)
+            | Self::CornerWindow(_)
+            | Self::Skylight(_)
+            | Self::CurtainWall(_)
+            | Self::Lamp(_)
             | Self::Railing(_)
             | Self::GsmObject(_)
             | Self::Zone(_)
@@ -403,6 +637,7 @@ impl GeometrySource {
     pub fn void_volume_m3(&self) -> Option<f64> {
         match self {
             Self::Opening(g) => Some(g.geometry.sampled_cut_volume_m3),
+            Self::VoidOpening(g) => Some(g.geometry.void_volume_m3),
             _ => None,
         }
     }

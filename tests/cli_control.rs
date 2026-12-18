@@ -62,7 +62,7 @@ fn assert_portable_roundtrip(expected: &Project, actual: &Project, root: &std::p
 
 #[test]
 fn real_cli_process_uses_shared_host_preview_commit_readback_and_undo() {
-    let root = std::path::PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-cli-{}",
         &storage::new_document_identity()[..16]
     ));

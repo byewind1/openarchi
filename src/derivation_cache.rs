@@ -19,6 +19,14 @@ pub enum NominalMeasure {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometrySource {
+    VoidOpening(crate::void_opening::DerivedVoidOpening),
+    WallEnd(crate::wall_end::DerivedWallEnd),
+    CornerWindow(crate::corner_window::DerivedCornerWindow),
+    Skylight(crate::skylight::DerivedSkylight),
+    Mesh(crate::mesh_element::DerivedMesh),
+    Shell(crate::shell_element::DerivedShell),
+    CurtainWall(crate::curtain_wall::DerivedCurtainWall),
+    Lamp(crate::lamp::DerivedLamp),
     Morph(crate::morph::DerivedMorph),
     GsmObject(crate::gsm::instance::Derived),
     Drafting(crate::drafting::DerivedDrafting),
@@ -32,12 +40,21 @@ pub enum GeometrySource {
     Railing(crate::railing::DerivedRailing),
     Column(crate::column_geometry::DerivedColumn),
     Stair(crate::stair_geometry::DerivedStair),
+    Ramp(crate::ramp_geometry::DerivedRamp),
     Polyline(crate::polyline_geometry::DerivedPolyline),
 }
 impl GeometrySource {
     /// Pure derivation identity. Document context belongs to GeometryHandle.
     pub fn identity(&self) -> &GeometryIdentity {
         match self {
+            Self::VoidOpening(g) => &g.identity,
+            Self::WallEnd(g) => &g.identity,
+            Self::CornerWindow(g) => &g.identity,
+            Self::Skylight(g) => &g.identity,
+            Self::Mesh(g) => &g.identity,
+            Self::Shell(g) => &g.identity,
+            Self::CurtainWall(g) => &g.identity,
+            Self::Lamp(g) => &g.identity,
             Self::Morph(g) => &g.identity,
             Self::GsmObject(g) => &g.identity,
             Self::Wall(g) => &g.identity,
@@ -48,6 +65,7 @@ impl GeometrySource {
             Self::Railing(g) => &g.identity,
             Self::Column(g) => &g.identity,
             Self::Stair(g) => &g.identity,
+            Self::Ramp(g) => &g.identity,
             Self::Drafting(g) => &g.identity,
             Self::Polyline(g) => &g.identity,
         }
@@ -289,10 +307,27 @@ impl DerivationCache {
                     ),
                     base,
                 ),
-                Shape::Drafting { spec } => derived_geometry::input_fingerprint(
-                    &(spec, crate::drafting::DRAFTING_DERIVATION_VERSION),
-                    base,
-                ),
+                Shape::Drafting { spec } => {
+                    // Associative dimensions must re-derive when any host wall
+                    // changes, exactly like openings with their hosts.
+                    let hosts: Vec<_> = match &spec.geometry {
+                        crate::drafting::DraftingGeometry::Annotation { spec } => {
+                            crate::annotation::associative_hosts(spec)
+                        }
+                        _ => None,
+                    }
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(|id| project.elements.iter().find(|h| h.id == *id))
+                            .map(|h| (h.id, &h.shape, h.wall_contour.as_ref()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                    derived_geometry::input_fingerprint(
+                        &(spec, hosts, crate::drafting::DRAFTING_DERIVATION_VERSION),
+                        base,
+                    )
+                }
                 Shape::ConceptMass { spec } => derived_geometry::input_fingerprint(spec, base),
                 Shape::Zone { spec } => derived_geometry::input_fingerprint(spec, base),
                 Shape::Wall { .. } => {
@@ -333,6 +368,69 @@ impl DerivationCache {
                     &(&e.shape, crate::roof_geometry::ROOF_DERIVATION_VERSION),
                     base,
                 ),
+                Shape::VoidOpening { spec } => {
+                    let host = spec
+                        .host_element_id
+                        .and_then(|id| project.elements.iter().find(|h| h.id == id))
+                        .map(|h| (h.id, h.story, &h.shape));
+                    derived_geometry::input_fingerprint(
+                        &(
+                            &e.shape,
+                            host,
+                            crate::void_opening::VOID_OPENING_DERIVATION_VERSION,
+                        ),
+                        base,
+                    )
+                }
+                Shape::WallEnd { spec } => {
+                    let host = spec
+                        .host_wall
+                        .and_then(|id| project.elements.iter().find(|h| h.id == id))
+                        .map(|h| (h.id, h.story, &h.shape));
+                    derived_geometry::input_fingerprint(
+                        &(&e.shape, host, crate::wall_end::WALL_END_DERIVATION_VERSION),
+                        base,
+                    )
+                }
+                Shape::CornerWindow { .. } => derived_geometry::input_fingerprint(
+                    &(
+                        &e.shape,
+                        crate::corner_window::CORNER_WINDOW_DERIVATION_VERSION,
+                    ),
+                    base,
+                ),
+                Shape::Skylight { spec } => {
+                    let host = spec
+                        .host_roof
+                        .and_then(|id| project.elements.iter().find(|h| h.id == id))
+                        .map(|h| (h.id, h.story, &h.shape));
+                    derived_geometry::input_fingerprint(
+                        &(&e.shape, host, crate::skylight::SKYLIGHT_DERIVATION_VERSION),
+                        base,
+                    )
+                }
+                Shape::Mesh { .. } => derived_geometry::input_fingerprint(
+                    &(
+                        &e.shape,
+                        crate::mesh_element::MESH_ELEMENT_DERIVATION_VERSION,
+                    ),
+                    base,
+                ),
+                Shape::Shell { .. } => derived_geometry::input_fingerprint(
+                    &(&e.shape, crate::shell_element::SHELL_DERIVATION_VERSION),
+                    base,
+                ),
+                Shape::CurtainWall { .. } => derived_geometry::input_fingerprint(
+                    &(
+                        &e.shape,
+                        crate::curtain_wall::CURTAIN_WALL_DERIVATION_VERSION,
+                    ),
+                    base,
+                ),
+                Shape::Lamp { .. } => derived_geometry::input_fingerprint(
+                    &(&e.shape, crate::lamp::LAMP_DERIVATION_VERSION),
+                    base,
+                ),
                 Shape::Railing { .. } => derived_geometry::input_fingerprint(
                     &(&e.shape, crate::railing::RAILING_DERIVATION_VERSION),
                     base,
@@ -350,6 +448,10 @@ impl DerivationCache {
                 }
                 Shape::Stair { .. } => derived_geometry::input_fingerprint(
                     &(&e.shape, crate::stair_geometry::STAIR_DERIVATION_VERSION),
+                    base,
+                ),
+                Shape::Ramp { .. } => derived_geometry::input_fingerprint(
+                    &(&e.shape, crate::ramp_geometry::RAMP_DERIVATION_VERSION),
                     base,
                 ),
                 Shape::Polyline { .. } => derived_geometry::input_fingerprint(
@@ -749,6 +851,28 @@ impl<'a> GeometryRead<'a> {
             Shape::Beam { .. } => {
                 GeometrySource::Beam(crate::beam_geometry::derive(self.project, e)?)
             }
+            Shape::VoidOpening { .. } => {
+                GeometrySource::VoidOpening(crate::void_opening::derive(self.project, e)?)
+            }
+            Shape::WallEnd { .. } => {
+                GeometrySource::WallEnd(crate::wall_end::derive(self.project, e)?)
+            }
+            Shape::CornerWindow { .. } => {
+                GeometrySource::CornerWindow(crate::corner_window::derive(self.project, e)?)
+            }
+            Shape::Skylight { .. } => {
+                GeometrySource::Skylight(crate::skylight::derive(self.project, e)?)
+            }
+            Shape::Mesh { .. } => {
+                GeometrySource::Mesh(crate::mesh_element::derive(self.project, e)?)
+            }
+            Shape::Shell { .. } => {
+                GeometrySource::Shell(crate::shell_element::derive(self.project, e)?)
+            }
+            Shape::CurtainWall { .. } => {
+                GeometrySource::CurtainWall(crate::curtain_wall::derive(self.project, e)?)
+            }
+            Shape::Lamp { .. } => GeometrySource::Lamp(crate::lamp::derive(self.project, e)?),
             Shape::Railing { .. } => {
                 GeometrySource::Railing(crate::railing::derive(self.project, e)?)
             }
@@ -758,6 +882,9 @@ impl<'a> GeometryRead<'a> {
             }
             Shape::Stair { .. } => {
                 GeometrySource::Stair(crate::stair_geometry::derive(self.project, e)?)
+            }
+            Shape::Ramp { .. } => {
+                GeometrySource::Ramp(crate::ramp_geometry::derive(self.project, e)?)
             }
             Shape::Polyline { .. } => {
                 GeometrySource::Polyline(crate::polyline_geometry::derive(self.project, e)?)

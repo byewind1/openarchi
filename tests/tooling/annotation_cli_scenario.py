@@ -234,7 +234,9 @@ bad['creates'][0]['geometry']['spec']['geometry'] = copy.deepcopy(geometry['leve
 prepare(bad, ok=False, error_code='INVALID_NATIVE_COMMAND')
 bad = create(specs)
 bad['creates'][0]['geometry']['spec']['mode'] = 'associative'
-prepare(bad, ok=False, error_code='INVALID_REQUEST')
+# Associative is now implemented: a source-less associative spec is a native
+# command validation failure, not an unknown-mode wire error.
+prepare(bad, ok=False, error_code='INVALID_NATIVE_COMMAND')
 assert {row['id']: row for row in query(ids.values())} == created
 
 

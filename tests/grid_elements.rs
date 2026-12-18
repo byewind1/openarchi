@@ -2,7 +2,7 @@ use atelier_bim::{
     automation_registry::{DiscoveredBatch, Geometry, NativeBatch, describe},
     drafting::DraftingGeometry,
     editor::Editor,
-    grid_element::GridElementSpec,
+    grid_element::{GridElementSpec, GridLinePattern},
     model::{ModelAdapter, Point, Project, Shape},
     storage::JsonAdapter,
 };
@@ -196,8 +196,13 @@ fn grid_refuses_invalid_labels_geometry_fill_unknown_fields_and_cross_subtypes()
     bad["style"]["fill_rgb"] = json!([1, 2, 3]);
     assert!(create(bad).lower(&editor).is_err());
     let mut bad = geometry(&GridElementSpec::default());
-    bad["spec"]["line_pattern"] = json!("dash_dot");
+    bad["spec"]["line_pattern"] = json!("dotted");
     assert!(serde_json::from_value::<Geometry>(bad).is_err());
+    let dash_dot = geometry(&GridElementSpec {
+        line_pattern: GridLinePattern::DashDot,
+        ..Default::default()
+    });
+    assert!(serde_json::from_value::<Geometry>(dash_dot).is_ok());
     let mut bad = geometry(&GridElementSpec::default());
     bad["spec"]["start"]["z"] = json!(1.);
     assert!(serde_json::from_value::<Geometry>(bad).is_err());
@@ -242,6 +247,7 @@ fn grid_discovery_and_version51_preserve_mixed_version_chain() {
     let schema = contract["parameters_schema"].to_string();
     for field in [
         "solid",
+        "dash_dot",
         "marker_start",
         "marker_end",
         "radius_m",

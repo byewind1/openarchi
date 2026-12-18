@@ -28,6 +28,56 @@ class AdapterTests(unittest.TestCase):
             for key in ['target', 'request_id', 'output_dir']:
                 self.assertEqual(error[key], original[key])
 
+    def test_render_view_snapshot_is_read_only_and_uses_independent_discovery(self):
+        from unittest.mock import patch
+        schema = {'type': 'object', 'properties': {'view': {'type': 'object'}}}
+        target = {'instance_id': 'owned', 'project_id': 'a' * 64, 'document_session_id': 1}
+
+        def host(path, name, arguments):
+            if name == 'get_native_schema':
+                return {'result': {'commands': ['render_view_snapshot']}}
+            if name == 'get_target':
+                return {'result': {'target': target}}
+            if name == 'describe_command':
+                self.assertEqual(arguments['command'], 'render_view_snapshot')
+                return {'result': {'name': 'render_view_snapshot', 'input_schema': schema}}
+            raise AssertionError((name, arguments))
+
+        with patch.object(MCP, 'call_host', side_effect=host):
+            tools = MCP.dispatch({'method': 'tools/list'}, '/owned')['tools']
+        tool = next(t for t in tools if t['name'] == 'render_view_snapshot')
+        self.assertEqual(tool['inputSchema'], schema)
+        self.assertTrue(tool['annotations']['readOnlyHint'])
+        self.assertFalse(tool['annotations']['destructiveHint'])
+        with patch.object(MCP, 'call_host', return_value={'result': {'commands': []}}):
+            names = [t['name'] for t in MCP.dispatch({'method': 'tools/list'}, '/owned')['tools']]
+        self.assertNotIn('render_view_snapshot', names)
+
+    def test_audit_model_geometry_is_read_only_and_uses_independent_discovery(self):
+        from unittest.mock import patch
+        schema = {'type': 'object', 'properties': {'story': {'type': ['integer', 'null']}}}
+        target = {'instance_id': 'owned', 'project_id': 'a' * 64, 'document_session_id': 1}
+
+        def host(path, name, arguments):
+            if name == 'get_native_schema':
+                return {'result': {'commands': ['audit_model_geometry']}}
+            if name == 'get_target':
+                return {'result': {'target': target}}
+            if name == 'describe_command':
+                self.assertEqual(arguments['command'], 'audit_model_geometry')
+                return {'result': {'name': 'audit_model_geometry', 'input_schema': schema}}
+            raise AssertionError((name, arguments))
+
+        with patch.object(MCP, 'call_host', side_effect=host):
+            tools = MCP.dispatch({'method': 'tools/list'}, '/owned')['tools']
+        tool = next(t for t in tools if t['name'] == 'audit_model_geometry')
+        self.assertEqual(tool['inputSchema'], schema)
+        self.assertTrue(tool['annotations']['readOnlyHint'])
+        self.assertFalse(tool['annotations']['destructiveHint'])
+        with patch.object(MCP, 'call_host', return_value={'result': {'commands': []}}):
+            names = [t['name'] for t in MCP.dispatch({'method': 'tools/list'}, '/owned')['tools']]
+        self.assertNotIn('audit_model_geometry', names)
+
     def test_shared_gsm_evaluator_schema_is_discovered_and_stays_read_only(self):
         from unittest.mock import patch
         schema={'type':'object','additionalProperties':False,'required':['target','expected_revision','instance'],
@@ -46,7 +96,7 @@ class AdapterTests(unittest.TestCase):
         result = MCP.dispatch({'method': 'initialize'}, '/unused')
         self.assertEqual(result['protocolVersion'], '2025-11-25')
         tools = MCP.dispatch({'method': 'tools/list'}, '/unused')['tools']
-        self.assertEqual(len(tools), 34)
+        self.assertEqual(len(tools), 36)
         self.assertNotIn('inspect_surface_catalog',{t['name'] for t in tools})
         self.assertNotIn('list_installed_gsm_libraries',{t['name'] for t in tools})
         task_ops = next(t for t in tools if t['name'] == 'query_object_task_operations')
@@ -132,7 +182,7 @@ class AdapterTests(unittest.TestCase):
         native={'type':'object','properties':{'target':MCP.TARGET},'additionalProperties':False}
         with patch.object(MCP,'call_host',return_value={'result':{'environment_proposal_version':1,'environment_proposal_schema':native}}):
             tools=MCP.dispatch({'method':'tools/list'},'/owned')['tools']
-        self.assertEqual(len(tools),38)
+        self.assertEqual(len(tools),40)
         self.assertEqual(next(t for t in tools if t['name']=='propose_work_environment')['inputSchema'],native)
         self.assertFalse(next(t for t in tools if t['name']=='propose_work_environment')['annotations']['readOnlyHint'])
         self.assertFalse(next(t for t in tools if t['name']=='cancel_environment_proposal')['annotations']['readOnlyHint'])
@@ -196,7 +246,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in replies],[1,2,3,4])
         self.assertIn('error',replies[0])
         self.assertEqual(replies[1]['result']['protocolVersion'],'2025-11-25')
-        self.assertEqual(len(replies[2]['result']['tools']),34)
+        self.assertEqual(len(replies[2]['result']['tools']),36)
         self.assertTrue(replies[3]['result']['isError'])
 
 

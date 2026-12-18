@@ -115,7 +115,7 @@ fn registry_is_generated_from_wire_and_rejects_unknown_fields() {
             assert_eq!(angle, "degrees", "{name}");
         }
     }
-    assert!(describe("shell").is_none());
+    assert!(describe("unknown_unregistered_command").is_none());
     let mut b = batch();
     b["creates"][0]["geometry"]["unsupported"] = json!(1);
     assert!(serde_json::from_value::<NativeBatch>(b).is_err());

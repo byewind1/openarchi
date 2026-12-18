@@ -2067,6 +2067,71 @@ impl AtelierApp {
                             }
                         }
                     }
+                    Shape::VoidOpening { .. }
+                    | Shape::WallEnd { .. }
+                    | Shape::CornerWindow { .. }
+                    | Shape::Skylight { .. }
+                    | Shape::Mesh { .. }
+                    | Shape::Shell { .. } => {
+                        let paths: Option<&[Vec<Point>]> = match source {
+                            crate::derivation_cache::GeometrySource::VoidOpening(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            crate::derivation_cache::GeometrySource::WallEnd(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            crate::derivation_cache::GeometrySource::CornerWindow(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            crate::derivation_cache::GeometrySource::Skylight(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            crate::derivation_cache::GeometrySource::Mesh(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            crate::derivation_cache::GeometrySource::Shell(g) => {
+                                Some(&g.geometry.plan_paths)
+                            }
+                            _ => None,
+                        };
+                        if let Some(paths) = paths {
+                            let fill = if self.trace.transparent_fills {
+                                Color32::TRANSPARENT
+                            } else {
+                                reference_color(element, fill_alpha)
+                            };
+                            let stroke = Stroke::new(1.05, reference_color(element, stroke_alpha));
+                            for path in paths {
+                                Self::paint_wall_polygon(&painter, path, screen, fill, stroke);
+                            }
+                        }
+                    }
+                    Shape::CurtainWall { .. } => {
+                        if let crate::derivation_cache::GeometrySource::CurtainWall(g) = source {
+                            let fill = if self.trace.transparent_fills {
+                                Color32::TRANSPARENT
+                            } else {
+                                reference_color(element, fill_alpha)
+                            };
+                            let stroke = Stroke::new(1.05, reference_color(element, stroke_alpha));
+                            for path in &g.geometry.plan_paths {
+                                Self::paint_wall_polygon(&painter, path, screen, fill, stroke);
+                            }
+                        }
+                    }
+                    Shape::Lamp { .. } => {
+                        if let crate::derivation_cache::GeometrySource::Lamp(g) = source {
+                            let fill = if self.trace.transparent_fills {
+                                Color32::TRANSPARENT
+                            } else {
+                                reference_color(element, fill_alpha)
+                            };
+                            let stroke = Stroke::new(1.05, reference_color(element, stroke_alpha));
+                            for path in &g.geometry.plan_paths {
+                                Self::paint_wall_polygon(&painter, path, screen, fill, stroke);
+                            }
+                        }
+                    }
                     Shape::Railing { .. } => {
                         if let crate::derivation_cache::GeometrySource::Railing(g) = source {
                             let fill = if self.trace.transparent_fills {
@@ -2099,7 +2164,8 @@ impl AtelierApp {
                     | Shape::Beam { .. }
                     | Shape::Column { .. }
                     | Shape::Slab { .. }
-                    | Shape::Stair { .. } => {
+                    | Shape::Stair { .. }
+                    | Shape::Ramp { .. } => {
                         let fill = if self.trace.transparent_fills {
                             Color32::TRANSPARENT
                         } else {
@@ -2176,6 +2242,10 @@ impl AtelierApp {
                                     );
                                 }
                                 _ => {}
+                            }
+                        } else if let crate::derivation_cache::GeometrySource::Ramp(g) = source {
+                            for path in &g.geometry.plan_paths {
+                                Self::paint_wall_polygon(&painter, path, screen, fill, stroke);
                             }
                         } else {
                             let outline = geometry::element_plan_outline(

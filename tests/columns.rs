@@ -233,14 +233,11 @@ fn column_invalid_bottom_offset_preserves_nonempty_redo() {
 #[test]
 fn rotated_column_matches_ac29_samples_and_preserves_height_history_json() {
     let capture: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/geometry/column-rotation-runtime--both-details.json"
+        "fixtures/geometry-regressions/rotated-columns.json"
     ))
     .unwrap();
-    for sample in capture["structuredContent"]["detailsOfElements"]
-        .as_array()
-        .unwrap()
-    {
-        let details = &sample["details"];
+    for sample in capture.as_array().unwrap() {
+        let details = sample;
         let mut editor = Editor::new(Project::default());
         editor.column_section = atelier_bim::column::ColumnSection::Rectangular {
             width: 0.8,
@@ -248,8 +245,10 @@ fn rotated_column_matches_ac29_samples_and_preserves_height_history_json() {
         };
         editor.column_height = 2.8;
         editor.column_bottom_offset = 1.25;
-        editor.column_axis_rotation =
-            (details["axisRotationAngle"].as_f64().unwrap().to_degrees()) as f64;
+        editor.column_axis_rotation = (details["axis_rotation_radians"]
+            .as_f64()
+            .unwrap()
+            .to_degrees()) as f64;
         let center = Point::new(
             details["origin"]["x"].as_f64().unwrap() as f64,
             details["origin"]["y"].as_f64().unwrap() as f64,
@@ -257,9 +256,7 @@ fn rotated_column_matches_ac29_samples_and_preserves_height_history_json() {
         let id = editor.place_column(center).unwrap();
         let created = editor.project.clone();
         let corners = geometry::corners(&created, &created.elements[0]);
-        for (i, expected) in sample["floorPlanPolygons"][0]["coordinates"]
-            .as_array()
-            .unwrap()[..4]
+        for (i, expected) in sample["corners"].as_array().unwrap()[..4]
             .iter()
             .enumerate()
         {

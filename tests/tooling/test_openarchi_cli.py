@@ -84,6 +84,14 @@ class CliSafety(unittest.TestCase):
                 self.assertEqual(response['error']['request_id'], 'same')
                 self.assertEqual(json.loads(Path(record + '.response.json').read_text()), response)
 
+    def test_audit_model_geometry_is_readonly_and_aliased(self):
+        self.assertIn('audit_model_geometry', cli.READ_ONLY)
+        self.assertEqual(cli.ALIASES['audit'], 'audit_model_geometry')
+        result = cli.call('/not-present', 'audit_model_geometry',
+                          {'target': {}, 'expected_revision': 0})
+        self.assertEqual(result['error']['code'], 'HOST_UNAVAILABLE')
+        self.assertTrue(result['error']['retry_safe'])
+
     def test_invalid_payload_is_rejected_before_record_or_connection(self):
         with tempfile.TemporaryDirectory() as root:
             record = str(Path(root) / 'request.json')

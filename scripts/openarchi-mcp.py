@@ -46,8 +46,10 @@ for name, description, schema in [
     ('query_object_task_operations','Read original journal phases/targets/request IDs for one persisted object task. This is recovery metadata, not current model effect or task reauthorization. Inspect unknown results by original identity; never replay a write. Task handoff is explicit connected-client pull, not an automatic outbound model call.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'request_id':{'type':'string','minLength':64,'maxLength':64}},['target','expected_revision','request_id'])),
     ('prepare_spatial_intent','Prepare two new editable Zone candidates from already-read imported unscaled spatial intent images and the requested outcome. All numerical geometry is declared design assumption, not survey/code fact. Preserves every existing element/task/choice; no complete brief/classification/2D tracing prerequisite. Requires existing explicit write authority and exact model/context/source revisions; reading fresh context never renews permission. Formal SDK discovery exposes the exact Rust schema (raw IPC get_native_schema); commit/cancel/inspect using existing operation tools and retain the original task/request identity. Source references and interpretation claims are declarations, not an automatic architectural verdict.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'expected_context_revision':{'type':'string'},'expected_sources_revision':{'type':'string'},'task_id':{'type':'string','minLength':64,'maxLength':64},'draft':{'type':'object','description':'Typed spatial intent draft; formal SDK exposes exact Rust-generated schema. Geometry coordinates/height in metres; two corresponding candidate sets; existing image page IDs/SHA.'}},['target','expected_revision','expected_context_revision','expected_sources_revision','task_id','draft'])),
     ('query_mass_spaces','Read explicit mass/Zone association status, assumptions, source and target guards and authored area in the shared project. Optional mass/zone filters return current object stamps before creating or binding; no write or renewed authorization. Missing links remain inspectable without filters. Same story/option only; not net floor area or compliance.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'mass':{'type':['integer','null'],'minimum':1},'zone':{'type':['integer','null'],'minimum':1},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':4}},['target','expected_revision','offset','limit'])),
+    ('query_schedule','Read saved interactive schedule definitions and, for one definition name, its live element table (id, kind, story, name, length/area/volume) recomputed from the authoritative model at the exact revision. Omit name for the definition list only. No write and no second model: edit definitions through prepare_native_change edits operation set_schedules (describe_command first); change element names through the existing patch_spatial name field. Quantities use the same derived sources as query_model; lengths metres, areas m2, volumes m3.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'name':{'type':['string','null'],'minLength':1,'maxLength':256}},['target','expected_revision'])),
     ('query_model_figures','Read project-owned linked figure IDs and report_templates (ordered chapter titles and figure references, exact original guards), scope, source hashes, cached quantities and current/stale/missing status. Paginate with exact model revision; no write, approval or task reauthorization.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':4}},['target','expected_revision','offset','limit'])),
     ('query_task_updates','Read immutable project task updates and current scoped geometry/source status. Declarations are not approval or authorization. Paginate with exact model revision; no replay or write.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':4}},['target','expected_revision','offset','limit'])),
+    ('query_design_reviews','Read frozen design reviews over committed scoped updates: bounded paged summaries, one full detail with element diffs, and appended feedback. Briefs are declarations, not host verdicts; no geometry or write authority. Default page size 20, summary pages stay under 16KiB.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':20},'review_id':{'type':'string','maxLength':64,'description':'return the full frozen detail of this review instead of the page'}},['target','expected_revision'])),
     ('prepare_task_update','Prepare a bounded same-type geometry update of 1–16 existing members of the current task candidate, with explicit task instruction/source versions/interpretation/assumptions and comparison fingerprint. No creation, deletion or unrelated edits. Exact Rust schema through formal SDK/get_native_schema. Shared preview/commit/cancel/original operation and user-edit authorization protection; fresh context never renews authority. Source bindings are declarations, not proof of reading/approval. Commit and inspect with the original update_id.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'expected_context_revision':{'type':'string'},'expected_sources_revision':{'type':'string'},'task_id':{'type':'string','minLength':64,'maxLength':64},'update_id':{'type':'string','minLength':64,'maxLength':64},'draft':{'type':'object','description':'Strict Rust-generated scoped update draft exposed by formal SDK.'}},['target','expected_revision','expected_context_revision','expected_sources_revision','task_id','update_id','draft'])),
     ('prepare_mass_intent','Prepare two new editable ConceptMass candidates from already-read imported unscaled intent images with an exterior/massing outcome and the requested outcome. All numerical geometry is declared design assumption, not survey/code fact. Preserves every existing element/task/choice; no complete brief/classification/2D tracing prerequisite. Requires existing explicit write authority and exact model/context/source revisions; reading fresh context never renews permission. Formal SDK discovery exposes the exact Rust schema (raw IPC get_native_schema); commit/cancel/inspect using existing operation tools and retain the original task/request identity. Source references and interpretation claims are declarations, not an automatic architectural verdict.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'expected_context_revision':{'type':'string'},'expected_sources_revision':{'type':'string'},'task_id':{'type':'string','minLength':64,'maxLength':64},'draft':{'type':'object','description':'Typed mass intent draft; formal SDK exposes exact Rust-generated schema. Geometry coordinates/height in metres; two corresponding concept-mass sets with visual surface choices; existing image page IDs/SHA.'}},['target','expected_revision','expected_context_revision','expected_sources_revision','task_id','draft'])),
     ('prepare_parametric_proposal','Prepare one bounded L-shaped two-wing concept pair or regenerate its unchanged mapped members through the shared parametric service. Persisted rule v1, integer-mm parameters, source bindings and assumptions; rejects changed sources, manual edits or locks. Concept envelope only, not compliance, statutory area or global optimum. Exact Rust-generated schema is exposed by formal SDK discovery. Successful preparation also returns declared_check_preview for affected stored definitions, using proposed geometry; saved reports are unchanged and cited-original assessment remains unknown. Requires existing target/revision/context/source/write authority; commit/cancel/inspect through original operation identity. This inbound tool does not dispatch an external Agent.',object_schema({'target':TARGET,'expected_revision':{'type':'integer','minimum':0},'expected_context_revision':{'type':'string'},'expected_sources_revision':{'type':'string'},'task_id':{'type':'string','minLength':64,'maxLength':64},'proposal':{'type':'object','description':'Rust ParametricAction create/update, see get_native_schema.parametric_proposal_schema; parameters in integer millimetres.'}},['target','expected_revision','expected_context_revision','expected_sources_revision','task_id','proposal'])),
@@ -87,6 +89,10 @@ query_tool = next(t for t in TOOLS if t['name'] == 'query_model')
 query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Drafting primitive')
 query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Railing')
 query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Morph')
+query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Lamp')
+query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Curtain Wall')
+for batch2_kind in ['Void Opening', 'Wall End', 'Corner-Window', 'Skylight', 'Mesh', 'Shell']:
+    query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, batch2_kind)
 query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Spline')
 query_tool['inputSchema']['properties']['kind']['enum'].insert(-1, 'Grid Element')
 for annotation_kind in ['Dimension', 'Level Dimension', 'Radial Dimension', 'Angle Dimension', 'Label']:
@@ -101,20 +107,62 @@ query_tool['inputSchema']['properties']['fields']['items']['enum'].append('grid_
 query_tool['description'] += ' Explicit design_scope all/main/option filters membership using the plan predicate; omitted is All, with mixed-alternative warning. Scope binds pagination cursors. Scoped geometry with alternative wall joins is unsupported.'
 
 PUBLICATION_SCHEMAS = {'prepare_publication_change':'publication','query_publication':'query_publication','publish_pdf':'publish_pdf','get_publication_result':'get_publication_result'}
+CAMERA_SCHEMAS = {'prepare_camera_change':'prepare_camera_change','query_cameras':'query_cameras'}
+VIEWPOINT_EXT_SCHEMAS = {'prepare_viewpoint_change':'prepare_viewpoint_change','query_viewpoints':'query_viewpoints'}
+DRAWING_SCHEMAS = {'prepare_drawing_change':'prepare_drawing_change','query_drawings':'query_drawings'}
+FIGURE_SCHEMAS = {'prepare_figure_change':'prepare_figure_change','query_figures':'query_figures'}
+VIEW_SNAPSHOT_SCHEMAS = {'render_view_snapshot':'render_view_snapshot'}
+MODEL_AUDIT_SCHEMAS = {'audit_model_geometry':'audit_model_geometry'}
+HIGHLIGHT_SCHEMAS = {'highlight_elements':'highlight_elements'}
+EXPORT_IFC_SCHEMAS = {'export_ifc':'export_ifc'}
+TOOLS.append({'name':'export_ifc','description':'Pure read-only native IFC4 (STEP-21) export. Writes one immutable .ifc file to an absolute output_path (existing directory plus optional plain file_name, or an absolute .ifc file), rejects relative paths, parent-directory traversal and symlinked destinations, and returns the structured IfcExportReceipt plus a validate_ifc4_text summary. GSM stair/spiral objects map to IFCSTAIR and script DEFINE MATERIAL surfaces export as real IFCCOLOURRGB/IFCSURFACESTYLERENDERING/IFCSURFACESTYLE. Never changes revision, dirty state, selection, undo stack or project fields; no write authorization or receipt required.','inputSchema':object_schema({},[])})
 TOOLS.append({'name':'prepare_native_change','description':'Prepare a typed native batch through the shared application service; commit or cancel the returned preview. Discover exact parameters with describe_command. No model write during preparation.', 'inputSchema':object_schema({},[])})
 for name in PUBLICATION_SCHEMAS:
-    TOOLS.append({'name':name,'description': 'Project-bound saved views, A3 layouts, PDF publisher sets and original publication result. prepare_publication_change uses the shared prepare/commit/cancel/undo service. publish_pdf requires output authorization and an immutable request ID; unknown outcome is queried with get_publication_result, never replayed.', 'inputSchema':object_schema({},[])})
+    TOOLS.append({'name':name,'description': 'Project-bound saved views, A3 layouts, PDF publisher sets and original publication result. Layouts capture a saved view, an engineering viewpoint source (Section, Elevation, Interior Elevation with marker_id, Detail, 3D Document; pass view_id=0 with source), or a model schedule source (kind=schedule with schedule_name and optional 1-based page_index; rendered 1:1 as a vector table with explicit pagination and stale detection). publish_pdf accepts optional auto_grid_dimensions=true (two-tier adjacent/overall dimensions outside an orthogonal plan) and title_block={drawing_number,date,revision?,project_name?} (standard A3 bottom-right Chinese title block); omitting both keeps the historic byte-identical PDF. prepare_publication_change uses the shared prepare/commit/cancel/undo service; referenced viewpoints or schedules cannot be deleted while a layout uses them. publish_pdf requires output authorization and an immutable request ID; unknown outcome is queried with get_publication_result, never replayed.', 'inputSchema':object_schema({},[])})
+for name in CAMERA_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Persistent named Camera viewpoints (eye_m/target_m/up, perspective/orthographic projection, near_m/far_m). prepare_camera_change uses the shared prepare/commit/cancel/undo service; query_cameras returns authoritative parameters and derived projection matrices at an optional aspect without moving saved eye_m.', 'inputSchema':object_schema({},[])})
+for name in VIEWPOINT_EXT_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Persistent Section, Elevation, Interior Elevation (group + child markers), Detail (Independent/DerivedPlan) and 3D Document viewpoints. prepare_viewpoint_change uses the shared prepare/commit/cancel/undo service; query_viewpoints derives real 2D cut/elevation/3D orthographic projections with exact hidden-line removal (hidden_line_removal=true when within the triangle budget; over-budget keeps all edges with an explicit warning).', 'inputSchema':object_schema({},[])})
+for name in DRAWING_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Document-tool Placed Drawing instances referencing SavedView, Viewpoint or RasterPage placed onto a ModelStory, Worksheet or Layout, with live source_hash staleness detection and explicit refresh.', 'inputSchema':object_schema({},[])})
+for name in FIGURE_SCHEMAS:
+    TOOLS.append({'name':name,'description': '2D placed raster Figure management over authoritative DrawingDocument SourcePage/DrawingPlacement and content-addressed drawing-assets. Never accepts arbitrary filesystem paths. prepare_figure_change uses the shared prepare/commit/cancel/undo service; query_figures returns metadata and corners without cache paths.', 'inputSchema':object_schema({},[])})
+for name in VIEW_SNAPSHOT_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Pure read-only PNG snapshots (plan / axon_3d / elevation / section / perspective_3d / 2x2 sheet) rendered through the shared publication capture and HLR projection pipeline plus a software perspective camera. Optional render_style defaults to line; shaded adds Z-buffered sun-lit Project.surfaces RGB/transparency fills plus Evaluation.custom_materials DEFINE MATERIAL colours for GSM objects, fine line overlay and a directional sun hard-shadow map for axon_3d/elevation/perspective_3d (plan/section explicitly return INVALID_VIEW_SNAPSHOT). perspective_3d {eye_m,target_m,fov_deg} is a true perspective camera (line is wireframe without perspective HLR). sheet takes four cells with per-cell view/style/label and composes a labelled 2x2 sheet. Optional crop [x0,y0,x1,y1] is a normalised pixel-space local zoom applied after rendering. Structural GridElements print dash-dot axes with circle labels in plan and vertical axes in elevation/section; native Ramp is supported. No write authorization, receipt, model edit, revision change, recovery write or window focus. After modeling, inspect both 3D and plan via render_view_snapshot; never use osascript or screencapture.', 'inputSchema':object_schema({},[])})
+for name in MODEL_AUDIT_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Pure read-only deterministic BIM geometry audit. Returns sorted findings for OVERLAPPING_ELEMENTS, CIRCULATION_WALL_CLASH, COLUMN_BLOCKS_OPENING, BELOW_STORY_BASE, FLOATING_ELEMENT and FRAGMENT_WALL with exact element ids, names, story, location, measured value and threshold. Optional story filter and max_findings (1..=200, default 100). Set highlight_findings=true to asynchronously select the unique element_ids of returned findings through the existing read-only selection mechanism. No write authorization, receipt, model edit, revision change or window focus. Run after modeling and clear all error findings before visual review.', 'inputSchema':object_schema({},[])})
+for name in HIGHLIGHT_SCHEMAS:
+    TOOLS.append({'name':name,'description': 'Read-only selection helper (Tapir highlight_failures style): pass 1..=256 unique existing element ids such as the flattened element_ids of audit_model_geometry findings and the host calls the same Editor::set_selection used by the desktop pointer/marquee selection. No write authorization, receipt, model edit, revision/dirty/undo change. audit_model_geometry accepts highlight_findings=true to apply the returned finding ids automatically on the next host poll.', 'inputSchema':object_schema({},[])})
 
 def publication_tools(tools, schema, path):
-    if schema.get('publication_version') != 1:
-        return [t for t in tools if t['name'] not in PUBLICATION_SCHEMAS]
-    target = call_host(path, 'get_target', {}).get('result', {}).get('target')
+    groups = [
+        (PUBLICATION_SCHEMAS, schema.get('publication_version') == 1),
+        (CAMERA_SCHEMAS, schema.get('camera_version') == 1),
+        (VIEWPOINT_EXT_SCHEMAS, schema.get('viewpoint_ext_version') == 1),
+        (DRAWING_SCHEMAS, schema.get('drawing_version') == 1),
+        (FIGURE_SCHEMAS, schema.get('figure_version') == 1),
+        (VIEW_SNAPSHOT_SCHEMAS, 'render_view_snapshot' in schema.get('commands', [])),
+        (MODEL_AUDIT_SCHEMAS, 'audit_model_geometry' in schema.get('commands', [])),
+        (HIGHLIGHT_SCHEMAS, 'highlight_elements' in schema.get('commands', [])),
+        (EXPORT_IFC_SCHEMAS, 'export_ifc' in schema.get('commands', [])),
+    ]
+    disabled = set()
+    active = {}
+    for mapping, enabled in groups:
+        if enabled:
+            active.update(mapping)
+        else:
+            disabled.update(mapping)
+    target = call_host(path, 'get_target', {}).get('result', {}).get('target') if active else None
     if not target:
-        return [t for t in tools if t['name'] not in PUBLICATION_SCHEMAS]
+        disabled.update(active)
+        active.clear()
     result = []
     for tool in tools:
-        if tool['name'] in PUBLICATION_SCHEMAS:
-            description = call_host(path, 'describe_command', {**target,'command':PUBLICATION_SCHEMAS[tool['name']]}).get('result',{})
+        if tool['name'] in disabled:
+            continue
+        if tool['name'] in active:
+            description = call_host(path, 'describe_command', {**target,'command':active[tool['name']]}).get('result',{})
             if 'input_schema' not in description:
                 continue
             tool['inputSchema'] = description['input_schema']
@@ -142,7 +190,7 @@ def call_host(path, name, arguments):
         with socket.socket(family, socket.SOCK_STREAM) as connection:
             # Match the host's bounded worker deadline. A valid independent
             # evaluation may outlive the short deadline for ordinary queries.
-            connection.settimeout({'publish_pdf':120,'inspect_surface_catalog':600,'inspect_gsm_library':120, 'evaluate_gsm_object':30}.get(name,6))
+            connection.settimeout({'publish_pdf':120,'inspect_surface_catalog':600,'inspect_gsm_library':120, 'evaluate_gsm_object':30, 'render_view_snapshot':120, 'audit_model_geometry':120, 'export_ifc':120}.get(name,6))
             connection.connect(path)
             connection.sendall(data)
             with connection.makefile('rb') as reader:
@@ -217,7 +265,17 @@ def read_source_content(path, arguments, host_call=None):
     return {'result':receipt}, content
 
 
-def dispatch(request, path):
+def compact_native_input_schema():
+    """Lightweight discovery envelope: detailed geometry/edit schemas are on demand."""
+    return object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'expected_context_revision': {'type': ['string', 'null']},
+        'change': {'type': 'object', 'description': 'Native BatchChange v1. For each creates[].geometry.kind or edits[].operation call describe_command(command=<name>) with the target fields to obtain the complete validation schema. NEVER guess variant fields from this compact envelope.'},
+    }, ['target', 'expected_revision', 'change'])
+
+
+def dispatch(request, path, presentation='compact'):
     method = request.get('method')
     params = request.get('params', {})
     if method == 'initialize':
@@ -227,18 +285,29 @@ def dispatch(request, path):
     if method == 'tools/list':
         tools = [dict(t) for t in TOOLS]
         schema = call_host(path,'get_native_schema',{}).get('result',{})
+        if presentation == 'full' and schema.get('schema_mode') == 'catalog':
+            full = call_host(path, 'get_native_schema_full', {})
+            if isinstance(full, dict) and isinstance(full.get('result'), dict):
+                schema = full['result']
         if schema.get('schema'):
-            native = dict(schema['schema'])
-            definitions = native.pop('$defs', {})
-            native.pop('$schema', None)
-            parameters = object_schema({'target':TARGET, 'expected_revision':{'type':'integer','minimum':0},
-                'expected_context_revision':{'type':['string','null']}, 'change':native},
-                ['target','expected_revision','change'])
-            parameters['$defs'] = definitions
             tool = next(t for t in tools if t['name']=='prepare_native_change')
-            tool['inputSchema'] = parameters
-            if schema.get('prepare_output_schema'):
-                tool['outputSchema'] = schema['prepare_output_schema']
+            if presentation == 'full':
+                native = dict(schema['schema'])
+                definitions = native.pop('$defs', {})
+                native.pop('$schema', None)
+                parameters = object_schema({'target':TARGET, 'expected_revision':{'type':'integer','minimum':0},
+                    'expected_context_revision':{'type':['string','null']}, 'change':native},
+                    ['target','expected_revision','change'])
+                parameters['$defs'] = definitions
+                tool['inputSchema'] = parameters
+                if schema.get('prepare_output_schema'):
+                    tool['outputSchema'] = schema['prepare_output_schema']
+            else:
+                tool['inputSchema'] = compact_native_input_schema()
+                tool['description'] = (tool.get('description','') +
+                    ' COMPACT DISCOVERY: this envelope is not the full validation schema. Call describe_command '
+                    'with instance_id/project_id/document_session_id and command=<geometry kind or edit operation> '
+                    '(for example wall, curtain_wall, opening, upsert_surface), then use the returned input_schema.')
         else:
             tools = [t for t in tools if t['name'] != 'prepare_native_change']
         tools = publication_tools(tools, schema, path)
@@ -297,6 +366,8 @@ def dispatch(request, path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--socket', required=True)
+    parser.add_argument('--presentation', choices=('compact','full'), default='compact',
+                        help='compact (default): lightweight tools/list schema envelopes with describe_command guidance; full: legacy aggregate schema')
     args = parser.parse_args()
     initialized = False
     ready = False
@@ -322,7 +393,7 @@ def main():
                 initialized = True
             elif method != 'ping' and not ready:
                 raise ValueError('Not initialized')
-            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, args.socket)}
+            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, args.socket, args.presentation)}
         except (ValueError, TypeError, AttributeError):
             response = {'jsonrpc': '2.0', 'id': request.get('id') if isinstance(request, dict) else None, 'error': {'code': -32600, 'message': 'Invalid request or unsupported method'}}
         print(json.dumps(response, ensure_ascii=False), flush=True)

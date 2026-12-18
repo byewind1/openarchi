@@ -1,9 +1,7 @@
 use std::path::PathBuf;
 
-pub const RENDERER_LABEL: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+pub const RENDERER_LABEL: &str = if cfg!(target_os = "macos") {
     "Apple Silicon / Metal"
-} else if cfg!(target_os = "macos") {
-    "Intel Mac / Metal"
 } else if cfg!(target_os = "windows") {
     "Windows x64 / DirectX 12"
 } else {

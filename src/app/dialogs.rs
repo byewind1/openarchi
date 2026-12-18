@@ -34,6 +34,7 @@ impl AtelierApp {
                     self.language,
                     &self.host.document.editor.project.surfaces,
                     None,
+                    Some(&self.host.document.editor.project),
                 );
                 if !self.element_settings_error.is_empty() {
                     ui.colored_label(

@@ -163,7 +163,7 @@ fn activate(editor: &mut Editor, option: u32) {
 }
 #[test]
 fn actual_example_candidates_are_editable_isolated_and_choice_versions_survive_reopen() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let original = editor.project.clone();
     let task = create(&mut editor);
     for old in &original.elements {
@@ -272,7 +272,7 @@ fn actual_example_candidates_are_editable_isolated_and_choice_versions_survive_r
 }
 #[test]
 fn candidate_scope_locks_legacy_commits_and_common_changes_are_explicit() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let task = create(&mut editor);
     let a = task.candidates[0].option;
     let b = task.candidates[1].option;
@@ -373,7 +373,7 @@ fn candidate_scope_locks_legacy_commits_and_common_changes_are_explicit() {
 }
 #[test]
 fn undo_creation_retains_history_without_replaying_recorded_request() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let original = editor.project.clone();
     let task = create(&mut editor);
     editor.undo();
@@ -398,7 +398,7 @@ fn undo_creation_retains_history_without_replaying_recorded_request() {
 }
 #[test]
 fn stale_create_and_failed_choice_never_consume_live_ids_or_audit_records() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let request = id();
     let preview = service::prepare_create(&editor, &request, draft(&editor)).unwrap();
     editor.project.name = "User inserted edit".into();
@@ -437,7 +437,7 @@ fn stale_create_and_failed_choice_never_consume_live_ids_or_audit_records() {
 
 #[test]
 fn corresponding_space_uses_declared_copy_identity_and_never_guesses_a_replacement() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let task = create(&mut editor);
     let a = task.candidates[0].option;
     let b = task.candidates[1].option;
@@ -501,7 +501,7 @@ fn current_candidate_filters_plan_hit_hover_snap_marquee_and_actual_model_scene(
         render::{CpuSceneCache, SceneView, prepare_scene},
         view_settings::DesignOptionScope,
     };
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let task = create(&mut editor);
     let a = task.candidates[0].option;
     let b = task.candidates[1].option;
@@ -622,7 +622,7 @@ fn current_candidate_filters_plan_hit_hover_snap_marquee_and_actual_model_scene(
 
 #[test]
 fn changed_basis_choice_needs_exact_manual_review_and_keeps_original_task_and_unknowns() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let task = create(&mut editor);
     let a = task.candidates[0].option;
     let source = task.candidates[0].initial_zone_ids[0];

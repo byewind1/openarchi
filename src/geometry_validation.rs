@@ -218,6 +218,14 @@ pub fn inspect(project: &Project) -> GeometryReport {
             continue;
         }
         let result = match &e.shape {
+            Shape::VoidOpening { .. } => crate::void_opening::derive(project, e).map(|_| ()),
+            Shape::WallEnd { .. } => crate::wall_end::derive(project, e).map(|_| ()),
+            Shape::CornerWindow { .. } => crate::corner_window::derive(project, e).map(|_| ()),
+            Shape::Skylight { .. } => crate::skylight::derive(project, e).map(|_| ()),
+            Shape::Mesh { .. } => crate::mesh_element::derive(project, e).map(|_| ()),
+            Shape::Shell { .. } => crate::shell_element::derive(project, e).map(|_| ()),
+            Shape::CurtainWall { .. } => crate::curtain_wall::derive(project, e).map(|_| ()),
+            Shape::Lamp { .. } => crate::lamp::derive(project, e).map(|_| ()),
             Shape::Morph { .. } => crate::morph::derive(project, e).map(|_| ()),
             Shape::Railing { .. } => crate::railing::derive(project, e).map(|_| ()),
             Shape::GsmObject { .. } => {
@@ -243,6 +251,7 @@ pub fn inspect(project: &Project) -> GeometryReport {
             Shape::Beam { .. } => crate::beam_geometry::derive(project, e).map(|_| ()),
             Shape::Column { .. } => crate::column_geometry::derive(project, e).map(|_| ()),
             Shape::Stair { .. } => crate::stair_geometry::derive(project, e).map(|_| ()),
+            Shape::Ramp { .. } => crate::ramp_geometry::derive(project, e).map(|_| ()),
             Shape::Polyline { .. } => crate::polyline_geometry::derive(project, e).map(|g| {
                 note_polyline(&mut report, e.id, &g.geometry);
             }),

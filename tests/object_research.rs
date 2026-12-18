@@ -10,7 +10,7 @@ use atelier_bim::{
 
 #[test]
 fn discussion_frozen_objects_history_conflict_and_native_roundtrip() {
-    let mut e = Editor::new(common::synthetic_building_98());
+    let mut e = Editor::new(common::legacy_villa_98());
     let id = e
         .project
         .elements
@@ -132,7 +132,7 @@ fn discussion_frozen_objects_history_conflict_and_native_roundtrip() {
 #[test]
 fn agent_reply_is_frozen_undoable_and_versioned_without_geometry_authority() {
     use atelier_bim::design_process::intent::{Claim, ClaimKind};
-    let mut e = Editor::new(common::synthetic_building_98());
+    let mut e = Editor::new(common::legacy_villa_98());
     let id = e
         .project
         .elements

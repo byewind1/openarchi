@@ -1,7 +1,7 @@
 #[test]
 fn reviewed_inputs_default_endpoint_requires_explicit_authority_and_exact_snapshot() {
     use crate::design_process::{Entry, parametric as pm};
-    let root = PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-review-api-{}",
         &crate::storage::new_document_identity()[..12]
     ));

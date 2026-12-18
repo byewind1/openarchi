@@ -198,6 +198,7 @@ fn many_offsets_heights_and_concave_courtyards_preserve_unmentioned_fields() {
             height: Some(height),
             bottom_offset: None,
             name: None,
+            footprint: None,
         };
         e.apply(ModelCommand::PatchSpatialElement { id, patch })
             .unwrap();
@@ -441,6 +442,7 @@ fn protected_project_partial_edit_roundtrip_preserves_every_other_field() {
                 height: Some((spec.envelope_height() + 0.375).min(99.)),
                 bottom_offset: None,
                 name: None,
+                footprint: None,
             },
             Shape::Zone { spec } => SpatialPatch::Zone {
                 height: Some((spec.height + 0.375).min(99.)),
@@ -578,6 +580,7 @@ fn header_transaction_undo_redo_retains_later_pure_navigation() {
                         height: Some(9.),
                         bottom_offset: None,
                         name: None,
+                        footprint: None,
                     },
                 },
                 ModelCommand::SetStoryElevation {
@@ -604,4 +607,263 @@ fn header_transaction_undo_redo_retains_later_pure_navigation() {
     e.redo();
     assert_eq!(e.project.trace.viewport, later);
     assert_eq!(e.project.elevation(0), 2.5);
+}
+
+#[test]
+fn concept_mass_create_supports_parallel_outline_arcs() {
+    let mut e = Editor::new(Project::default());
+    let before = e.project.clone();
+    let ring = json!([
+        {"x":0.,"y":0.},
+        {"x":8.,"y":0.},
+        {"x":8.,"y":6.},
+        {"x":0.,"y":6.}
+    ]);
+    let b: NativeBatch = serde_json::from_value(json!({
+        "version":1,
+        "creates":[{
+            "name":"curved-mass",
+            "story":0,
+            "layer":1,
+            "material":"plaster",
+            "geometry":{"type":"concept_mass","outline":ring,
+                "arcs":[{"radius":5.,"clockwise":false,"large_arc":false},null,null,null],
+                "height":6.,"bottom_offset":0.5}
+        }]
+    }))
+    .unwrap();
+    let p = e
+        .prepare_batch_change(e.revision, &b.lower(&e).unwrap())
+        .unwrap();
+    e.commit_change("curved-mass-create", &p).unwrap();
+    let element = e.project.elements.last().unwrap().clone();
+    let Shape::ConceptMass { spec } = &element.shape else {
+        panic!()
+    };
+    let arc = spec.arcs[0].expect("first segment carries the authored arc");
+    assert!((arc.radius - 5.).abs() < 1e-9);
+    assert_eq!(spec.outline.len(), 4);
+    // Independent geometry re-read agrees with the authored footprint.
+    let derived = atelier_bim::concept_mass::derive(&element, 0.).unwrap();
+    assert!((derived.plan_area_m2 - spec.area()).abs() < 1e-6);
+    // The curved envelope persists and reloads unchanged.
+    assert_eq!(
+        atelier_bim::model::ModelAdapter::import(
+            &atelier_bim::storage::JsonAdapter,
+            &atelier_bim::model::ModelAdapter::export(
+                &atelier_bim::storage::JsonAdapter,
+                &e.project
+            )
+            .unwrap()
+        )
+        .unwrap(),
+        e.project
+    );
+    e.undo();
+    assert_eq!(e.project, before);
+    // Arc metadata must be empty or parallel to the outline; radii positive.
+    for invalid in [
+        json!({"type":"concept_mass","outline":ring,
+            "arcs":[{"radius":5.,"clockwise":false,"large_arc":false}],"height":6.}),
+        json!({"type":"concept_mass","outline":ring,
+            "arcs":[{"radius":-1.,"clockwise":false,"large_arc":false},null,null,null],
+            "height":6.}),
+        json!({"type":"concept_mass","outline":ring,
+            "arcs":[{"radius":0.,"clockwise":false,"large_arc":false},null,null,null],
+            "height":6.}),
+    ] {
+        let b: NativeBatch = serde_json::from_value(json!({
+            "version":1,
+            "creates":[{"name":"bad","story":0,"layer":1,"material":"plaster","geometry":invalid}]
+        }))
+        .unwrap();
+        assert!(b.lower(&e).is_err());
+    }
+    assert_eq!(e.project, before);
+}
+
+#[test]
+fn spatial_patch_footprint_edits_commit_undo_and_reject_invalid() {
+    let mut e = source();
+    let before = e.project.clone();
+    let mass = before.elements[0].id;
+    let straight = json!({"type":"concept_mass","footprint":{"kind":"curve_edge","index":0,"through":{"x":-8.,"y":1.5}}});
+    let p = prepare(&e, vec![patch(mass, straight)]).unwrap();
+    e.commit_change("footprint-curve", &p).unwrap();
+    let curved = e.project.clone();
+    let Shape::ConceptMass { spec } = &curved.elements[0].shape else {
+        panic!()
+    };
+    let arc = spec.arcs[0].expect("edge 0 curved");
+    assert!(arc.radius.is_finite() && arc.radius > 0.);
+    // A footprint-only patch leaves envelope, holes and identity untouched.
+    let Shape::ConceptMass { spec: old } = &before.elements[0].shape else {
+        panic!()
+    };
+    assert_eq!(spec.height, old.height);
+    assert_eq!(spec.bottom_offset, old.bottom_offset);
+    assert_eq!(spec.holes, old.holes);
+    let derived = atelier_bim::concept_mass::derive(&curved.elements[0], 0.).unwrap();
+    assert!((derived.plan_area_m2 - spec.area()).abs() < 1e-6);
+    e.undo();
+    assert_eq!(e.project, before);
+    e.redo();
+    assert_eq!(e.project, curved);
+    // Footprint edits compose with explicit envelope overrides.
+    let p = prepare(
+        &e,
+        vec![patch(
+            mass,
+            json!({"type":"concept_mass","height":9.,"footprint":{"kind":"curve_edge","index":2,"through":{"x":-8.,"y":10.5}}}),
+        )],
+    )
+    .unwrap();
+    e.commit_change("footprint-envelope", &p).unwrap();
+    let Shape::ConceptMass { spec } = &e.project.elements[0].shape else {
+        panic!()
+    };
+    assert!(spec.arcs[0].is_some() && spec.arcs[2].is_some());
+    assert!((spec.height - 9.).abs() < 1e-9);
+    e.undo();
+    assert_eq!(e.project, curved);
+    // Invalid or no-op footprint edits reject the whole batch atomically.
+    // Edge 1 stays straight throughout, so no-op/rejection probes target it.
+    for invalid in [
+        json!({"type":"concept_mass","footprint":{"kind":"curve_edge","index":99,"through":{"x":-4.,"y":6.}}}),
+        json!({"type":"concept_mass","footprint":{"kind":"fillet","index":1,"radius_m":0.}}),
+        json!({"type":"concept_mass","footprint":{"kind":"insert_arc_node","index":1,"anchor":{"x":-4.,"y":6.}}}),
+        json!({"type":"concept_mass","footprint":{"kind":"curve_edge","index":1,"through":{"x":-4.,"y":6.}}}),
+        json!({"type":"concept_mass","footprint":{"kind":"offset_edge","index":1,"anchor":{"x":-4.,"y":6.},"point":{"x":-4.,"y":6.}}}),
+        json!({"type":"concept_mass","footprint":{"kind":"move_node","index":1,"point":{"x":-4.,"y":3.}}}),
+    ] {
+        assert!(prepare(&e, vec![patch(mass, invalid)]).is_err());
+        assert_eq!(e.project, curved);
+    }
+}
+
+#[test]
+fn footprint_edits_match_palette_deformation_and_polyhedron_rules() {
+    use atelier_bim::concept_mass::{deformation::VertexOffsets, surface};
+    // Deformed masses keep per-node offsets: interpolated inserts and remapped
+    // edge offsets succeed, corner/ring-wide edits reject like the palettes.
+    let mut e = source();
+    let original = e.project.elements[0].clone();
+    let Shape::ConceptMass { spec } = &mut e.project.elements[0].shape else {
+        panic!()
+    };
+    spec.deformation = vec![VertexOffsets::default(); 8];
+    spec.deformation[0].upper = [0.25, 0.1, 1.25];
+    spec.validate().unwrap();
+    let id = original.id;
+    let deformed = e.project.clone();
+    let Shape::ConceptMass {
+        spec: deformed_spec,
+    } = &deformed.elements[0].shape
+    else {
+        panic!()
+    };
+    let before_points = atelier_bim::concept_mass::deformation::control_points(deformed_spec, 0.);
+    let p = prepare(
+        &e,
+        vec![patch(
+            id,
+            json!({"type":"concept_mass","footprint":{"kind":"offset_edge","index":1,"anchor":{"x":-4.,"y":6.},"point":{"x":-4.5,"y":6.}}}),
+        )],
+    )
+    .unwrap();
+    e.commit_change("deformed-offset", &p).unwrap();
+    let Shape::ConceptMass { spec } = &e.project.elements[0].shape else {
+        panic!()
+    };
+    // Per-node offsets survive the edge move through the origin remap: the
+    // untouched node 0 keeps its absolute upper control point (normalize
+    // re-bases stored offsets against the authored envelope, not the gesture).
+    assert_eq!(spec.deformation.len(), 8);
+    let after_points = atelier_bim::concept_mass::deformation::control_points(spec, 0.);
+    assert_eq!(after_points.len(), before_points.len());
+    assert!((after_points[0][1][2] - before_points[0][1][2]).abs() < 1e-9);
+    assert!((after_points[0][1][0] - before_points[0][1][0]).abs() < 1e-9);
+    assert!((spec.outline[1].x - (-4.5)).abs() < 1e-9);
+    e.undo();
+    assert_eq!(e.project, deformed);
+    for invalid in [
+        json!({"kind":"fillet","index":1,"radius_m":0.5}),
+        json!({"kind":"chamfer","index":1,"radius_m":0.5}),
+    ] {
+        assert!(
+            prepare(
+                &e,
+                vec![patch(
+                    id,
+                    json!({"type":"concept_mass","footprint":invalid})
+                )]
+            )
+            .is_err()
+        );
+        assert_eq!(e.project, deformed);
+        assert!(e.undo.is_empty());
+    }
+    // Polyhedral masses keep envelope-only support; contour edits all reject.
+    let mut e = source();
+    let original = e.project.elements[0].clone();
+    let Shape::ConceptMass { spec } = &mut e.project.elements[0].shape else {
+        panic!()
+    };
+    spec.polyhedron = Some(surface::promote(&original).unwrap());
+    spec.validate().unwrap();
+    let id = original.id;
+    let poly = e.project.clone();
+    for invalid in [
+        json!({"kind":"curve_edge","index":0,"through":{"x":-8.,"y":1.5}}),
+        json!({"kind":"insert_node","index":0,"point":{"x":-8.,"y":3.}}),
+        json!({"kind":"offset_edge","index":0,"anchor":{"x":-8.,"y":3.},"point":{"x":-8.,"y":2.}}),
+    ] {
+        assert!(
+            prepare(
+                &e,
+                vec![patch(
+                    id,
+                    json!({"type":"concept_mass","footprint":invalid})
+                )]
+            )
+            .is_err()
+        );
+        assert_eq!(e.project, poly);
+        assert!(e.undo.is_empty());
+    }
+    let p = prepare(
+        &e,
+        vec![patch(id, json!({"type":"concept_mass","height":8.25}))],
+    )
+    .unwrap();
+    e.commit_change("poly-envelope-only", &p).unwrap();
+    assert!(!e.undo.is_empty());
+}
+
+#[test]
+fn footprint_capability_and_describe_contracts_stay_discoverable() {
+    let mut e = source();
+    let caps = atelier_bim::spatial_edit::capabilities(&e.project.elements[0]);
+    assert_eq!(caps["fields"][3], "footprint");
+    assert_eq!(caps["footprint_kinds"].as_array().unwrap().len(), 9);
+    let d = atelier_bim::automation_registry::describe("concept_mass").unwrap();
+    assert!(
+        d["concept_mass_semantics"]["boundary"]
+            .as_str()
+            .unwrap()
+            .contains("arcs")
+    );
+    assert!(
+        d["unsupported"]
+            .as_str()
+            .unwrap()
+            .contains("parallel arcs array")
+    );
+    let patch = atelier_bim::automation_registry::describe("patch_spatial").unwrap();
+    assert!(
+        patch["semantics"]
+            .as_str()
+            .unwrap()
+            .contains("footprint replaces the outline")
+    );
 }

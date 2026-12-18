@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 fn fixture() -> (std::path::PathBuf, Editor, String) {
     let root = std::env::temp_dir().join(format!("oa-task-{}", storage::new_document_identity()));
     std::fs::create_dir(&root).unwrap();
-    let editor = Editor::new(common::synthetic_building_98());
+    let editor = Editor::new(common::legacy_villa_98());
     let task = storage::new_document_identity();
     (root, editor, task)
 }

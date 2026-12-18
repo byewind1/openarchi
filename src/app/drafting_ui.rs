@@ -542,6 +542,9 @@ impl AtelierApp {
                 .to_radians() as f32;
                 let local_offset = match run.anchor {
                     crate::annotation::TextAnchor::LeftBottom => vec2(0., galley.size().y * scale),
+                    crate::annotation::TextAnchor::RightBottom => {
+                        vec2(-galley.size().x * scale, galley.size().y * scale)
+                    }
                     crate::annotation::TextAnchor::Center => {
                         // Use the actual rasterized glyph mesh, including width
                         // scaling and multiline layout, rather than character count.
@@ -581,6 +584,7 @@ impl AtelierApp {
         spec: &mut DraftingSpec,
         namespace: &str,
         id: u64,
+        project: Option<&crate::model::Project>,
     ) {
         ui.label(language.translate("Drawing line color"));
         ui.color_edit_button_srgb(&mut spec.style.line_rgb);
@@ -719,7 +723,7 @@ impl AtelierApp {
                 Self::spline_fields(ui, language, spec, namespace, id);
             }
             DraftingGeometry::Annotation { spec } => {
-                Self::annotation_fields(ui, language, spec, namespace, id);
+                Self::annotation_fields(ui, language, spec, namespace, id, project);
             }
             DraftingGeometry::Point { position } => {
                 Self::number(ui, language, "Drawing point X", &mut position.x);

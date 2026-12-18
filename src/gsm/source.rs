@@ -300,3 +300,492 @@ pub fn extract_package(
     }
     Ok((output, before))
 }
+
+// ---------------------------------------------------------------------------
+// Native HSF folder reader (zero external converter, zero dependency)
+// ---------------------------------------------------------------------------
+//
+// A standard HSF object is a plain folder:
+//   paramlist.xml
+//   libpartdata.xml   (optional)
+//   ancestry.xml      (optional)
+//   calledmacros.xml  (optional)
+//   scripts/{1d,2d,3d,vl}.gdl (plus optional ui/pr)
+//
+// This reader strips UTF-8 BOMs, hashes the canonical file set, and builds the
+// existing `Definition` so every downstream consumer (evaluation, catalogue,
+// placement) is unchanged. It never launches a converter and never writes to
+// the source folder.
+
+pub const HSF_SCRIPT_FILES: [(&str, &str); 6] = [
+    ("scripts/1d.gdl", "Script_1D"),
+    ("scripts/2d.gdl", "Script_2D"),
+    ("scripts/3d.gdl", "Script_3D"),
+    ("scripts/vl.gdl", "Script_VL"),
+    ("scripts/ui.gdl", "Script_UI"),
+    ("scripts/pr.gdl", "Script_PR"),
+];
+
+/// One natively-read HSF object: the frozen definition, its content identity,
+/// and the files it was built from (audit only; never copied into a project).
+#[derive(Clone, Debug)]
+pub struct HsfObject {
+    pub path: PathBuf,
+    pub definition: Definition,
+    pub identity: SourceIdentity,
+    pub assets: Vec<PathBuf>,
+}
+
+/// Strip a leading UTF-8 BOM, which the OpenBrep HSF samples carry on every
+/// XML and GDL file.
+pub fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+/// A standard HSF object folder: `paramlist.xml` plus a `scripts/` directory.
+pub fn is_hsf_object_dir(path: &Path) -> bool {
+    path.is_dir() && path.join("paramlist.xml").is_file() && path.join("scripts").is_dir()
+}
+
+/// Accept a single object folder or a library root whose immediate children are
+/// HSF object folders. Symlinks and deeper nesting are deliberately rejected so
+/// discovery stays explicit and bounded.
+pub fn discover_hsf_objects(root: &Path) -> Result<Vec<PathBuf>, String> {
+    if is_hsf_object_dir(root) {
+        return Ok(vec![root.to_owned()]);
+    }
+    if !root.is_dir() {
+        return Err("HSF_ROOT_NOT_A_DIRECTORY".into());
+    }
+    let mut objects = Vec::new();
+    for (count, entry) in fs::read_dir(root).map_err(|e| e.to_string())?.enumerate() {
+        if count >= 4096 || objects.len() >= 4096 {
+            return Err("HSF_CATALOGUE_LIMIT".into());
+        }
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if is_hsf_object_dir(&path) {
+            objects.push(path);
+        }
+    }
+    objects.sort();
+    if objects.is_empty() {
+        return Err("NO_HSF_OBJECTS".into());
+    }
+    Ok(objects)
+}
+
+fn read_text_no_bom(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err("HSF_FILE_SIZE_LIMIT".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|e| format!("HSF_NOT_UTF8: {e}"))?;
+    Ok(strip_bom(&text).to_owned())
+}
+
+/// Canonical file set used for both the content hash and the audit asset list.
+fn hsf_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut files = Vec::new();
+    for name in [
+        "paramlist.xml",
+        "libpartdata.xml",
+        "ancestry.xml",
+        "calledmacros.xml",
+    ] {
+        let path = dir.join(name);
+        if path.is_file() {
+            files.push((
+                name.to_string(),
+                fs::read(&path).map_err(|e| e.to_string())?,
+            ));
+        }
+    }
+    let scripts = dir.join("scripts");
+    if scripts.is_dir() {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&scripts).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if !entry.file_type().map_err(|e| e.to_string())?.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.to_ascii_lowercase().ends_with(".gdl") {
+                names.push(name);
+            }
+        }
+        names.sort();
+        for name in names {
+            let path = scripts.join(&name);
+            files.push((
+                format!("scripts/{name}"),
+                fs::read(&path).map_err(|e| e.to_string())?,
+            ));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+fn hsf_content_hash(files: &[(String, Vec<u8>)]) -> String {
+    let mut hasher = Sha256::new();
+    for (name, bytes) in files {
+        hasher.update(name.as_bytes());
+        hasher.update([0]);
+        hasher.update(bytes);
+        hasher.update([0]);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn synthetic_guid(hash: &str) -> String {
+    let upper = hash.to_ascii_uppercase();
+    let hex = if upper.len() >= 32 {
+        &upper[..32]
+    } else {
+        &upper
+    };
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+fn valid_guid(guid: &str) -> bool {
+    guid.len() == 36
+        && guid.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+fn parse_hsf_paramlist(xml: &str) -> Result<Vec<super::Parameter>, String> {
+    let doc = roxmltree::Document::parse(xml).map_err(|e| format!("INVALID_HSF_PARAMLIST: {e}"))?;
+    let mut parameters = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    let numeric = ["Length", "Angle", "RealNum", "Integer", "Boolean"];
+    for section in doc.descendants().filter(|n| n.has_tag_name("Parameters")) {
+        for p in section.children().filter(|n| n.is_element()) {
+            let Some(pname) = p.attribute("Name") else {
+                continue;
+            };
+            if !names.insert(pname.to_ascii_lowercase()) {
+                return Err(format!("DUPLICATE_HSF_PARAMETER: {pname}"));
+            }
+            let text = |tag: &str| {
+                p.children()
+                    .find(|n| n.has_tag_name(tag))
+                    .and_then(|n| n.text())
+                    .unwrap_or("")
+            };
+            let kind = p.tag_name().name().to_owned();
+            let raw = text("Value").trim().to_owned();
+            let value = if numeric.contains(&kind.as_str()) && !raw.is_empty() {
+                let parsed = raw
+                    .parse::<f64>()
+                    .map_err(|_| format!("INVALID_HSF_PARAMETER_VALUE: {pname}"))?;
+                if !parsed.is_finite() {
+                    return Err(format!("NONFINITE_HSF_PARAMETER: {pname}"));
+                }
+                Some(parsed)
+            } else {
+                None
+            };
+            let mut flags = Vec::new();
+            for child in p.children().filter(|n| n.is_element()) {
+                let tag = child.tag_name().name();
+                if ["Description", "Value", "ArrayValues", "Dictionary", "Fix"].contains(&tag) {
+                    continue;
+                }
+                if ["Group", "ParGroup", "ParameterGroup"].contains(&tag) {
+                    if let Some(label) = child.text() {
+                        let label = label.trim().trim_matches('"');
+                        if !label.is_empty() {
+                            flags.push(format!("group:{label}"));
+                        }
+                    }
+                } else {
+                    flags.push(tag.to_owned());
+                }
+            }
+            let array = p
+                .children()
+                .find(|n| n.has_tag_name("ArrayValues"))
+                .map(|n| {
+                    let first = n
+                        .attribute("FirstDimension")
+                        .unwrap_or("0")
+                        .parse::<usize>()
+                        .map_err(|_| "HSF_ARRAY_DIMENSION")?;
+                    let second = n
+                        .attribute("SecondDimension")
+                        .unwrap_or("0")
+                        .parse::<usize>()
+                        .map_err(|_| "HSF_ARRAY_DIMENSION")?;
+                    let dimensions = if second > 0 {
+                        vec![first, second]
+                    } else {
+                        vec![first]
+                    };
+                    let cells = n
+                        .children()
+                        .filter(|n| n.has_tag_name("AVal"))
+                        .map(|c| {
+                            let row = c
+                                .attribute("Row")
+                                .unwrap_or("1")
+                                .parse::<usize>()
+                                .map_err(|_| "HSF_ARRAY_INDEX")?;
+                            let col = c
+                                .attribute("Column")
+                                .unwrap_or("1")
+                                .parse::<usize>()
+                                .map_err(|_| "HSF_ARRAY_INDEX")?;
+                            Ok(super::ParameterCell {
+                                indices: if second > 0 {
+                                    vec![row, col]
+                                } else {
+                                    vec![row]
+                                },
+                                raw_value: c.text().unwrap_or("").to_owned(),
+                            })
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    Ok::<_, String>(super::ParameterArray { dimensions, cells })
+                })
+                .transpose()?;
+            let dictionary = if kind == "Dictionary" {
+                p.children()
+                    .find(|n| n.has_tag_name("Value"))
+                    .map(|n| super::dictionary_value(n, 0))
+                    .transpose()?
+            } else {
+                None
+            };
+            parameters.push(super::Parameter {
+                name: pname.to_owned(),
+                kind,
+                description: super::unquote(text("Description")),
+                value,
+                raw_value: raw,
+                flags,
+                fixed: p.children().any(|n| n.has_tag_name("Fix")),
+                array,
+                dictionary,
+            });
+            if parameters.len() > 4096 {
+                return Err("HSF_PARAMETER_LIMIT".into());
+            }
+        }
+    }
+    Ok(parameters)
+}
+
+fn parse_hsf_meta(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+) -> Result<
+    (
+        Option<String>,
+        u32,
+        bool,
+        Vec<String>,
+        Vec<super::MacroReference>,
+    ),
+    String,
+> {
+    let find = |name: &str| {
+        files
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, b)| b.as_slice())
+    };
+    let mut main_guid = None;
+    let mut version = 46u32;
+    let mut placeable = true;
+    let mut ancestry = Vec::new();
+    if let Some(bytes) = find("libpartdata.xml") {
+        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let doc = roxmltree::Document::parse(strip_bom(text))
+            .map_err(|e| format!("INVALID_HSF_LIBPARTDATA: {e}"))?;
+        let root = doc.root_element();
+        if let Some(v) = root
+            .attribute("Version")
+            .and_then(|v| v.parse::<u32>().ok())
+        {
+            version = v;
+        }
+        if let Some(id) = root
+            .children()
+            .find(|n| n.has_tag_name("Identification"))
+            .and_then(|n| n.children().find(|c| c.has_tag_name("MainGUID")))
+            .and_then(|n| n.text())
+        {
+            let id = id.trim().to_ascii_uppercase();
+            if valid_guid(&id) {
+                main_guid = Some(id);
+            }
+        }
+        if let Some(flag) = root
+            .children()
+            .find(|n| n.has_tag_name("Identification"))
+            .and_then(|n| n.children().find(|c| c.has_tag_name("IsPlaceable")))
+            .and_then(|n| n.text())
+        {
+            placeable = flag.trim().eq_ignore_ascii_case("true");
+        }
+        if let Some(node) = root.children().find(|n| n.has_tag_name("Ancestry")) {
+            ancestry = node
+                .children()
+                .filter(|n| n.has_tag_name("MainGUID"))
+                .filter_map(|n| n.text())
+                .map(|s| s.trim().to_ascii_uppercase())
+                .filter(|s| valid_guid(s))
+                .collect();
+        }
+    }
+    if let Some(bytes) = find("ancestry.xml") {
+        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let doc = roxmltree::Document::parse(strip_bom(text))
+            .map_err(|e| format!("INVALID_HSF_ANCESTRY: {e}"))?;
+        let found = doc
+            .root_element()
+            .children()
+            .filter(|n| n.has_tag_name("MainGUID"))
+            .filter_map(|n| n.text())
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| valid_guid(s))
+            .collect::<Vec<_>>();
+        if !found.is_empty() {
+            ancestry = found;
+        }
+    }
+    let mut macros = Vec::new();
+    if let Some(bytes) = find("calledmacros.xml") {
+        let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        let doc = roxmltree::Document::parse(strip_bom(text))
+            .map_err(|e| format!("INVALID_HSF_CALLEDMACROS: {e}"))?;
+        for node in doc.descendants().filter(|n| n.has_tag_name("Macro")) {
+            let name = node
+                .children()
+                .find(|n| n.has_tag_name("MName"))
+                .and_then(|n| n.text())
+                .map(|s| super::unquote(s))
+                .unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            macros.push(super::MacroReference {
+                name,
+                main_guid: node
+                    .children()
+                    .find(|n| n.has_tag_name("MainGUID"))
+                    .and_then(|n| n.text())
+                    .map(|s| s.trim().to_ascii_uppercase()),
+            });
+        }
+    }
+    let _ = dir;
+    Ok((main_guid, version, placeable, ancestry, macros))
+}
+
+/// Read one native HSF object folder into a frozen `Definition`.
+pub fn load_hsf_object(dir: &Path) -> Result<HsfObject, String> {
+    if !is_hsf_object_dir(dir) {
+        return Err("NOT_AN_HSF_OBJECT".into());
+    }
+    let files = hsf_files(dir)?;
+    if !files.iter().any(|(name, _)| name == "paramlist.xml") {
+        return Err("HSF_PARAMLIST_MISSING".into());
+    }
+    let content_hash = hsf_content_hash(&files);
+    let paramlist = files
+        .iter()
+        .find(|(name, _)| name == "paramlist.xml")
+        .map(|(_, bytes)| bytes.as_slice())
+        .ok_or("HSF_PARAMLIST_MISSING")?;
+    let paramlist = std::str::from_utf8(paramlist).map_err(|e| e.to_string())?;
+    let parameters = parse_hsf_paramlist(strip_bom(paramlist))?;
+    let (libpart_guid, version, placeable, ancestry, macros) = parse_hsf_meta(dir, &files)?;
+    let main_guid = libpart_guid.unwrap_or_else(|| synthetic_guid(&content_hash));
+    let mut scripts = std::collections::BTreeMap::new();
+    let mut assets = Vec::new();
+    for (relative, key) in HSF_SCRIPT_FILES {
+        let path = dir.join(relative);
+        if path.is_file() {
+            scripts.insert(key.to_owned(), read_text_no_bom(&path)?);
+            assets.push(path);
+        }
+    }
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("HSF_NAME_NOT_UNICODE")?
+        .to_owned();
+    let definition = Definition {
+        placeable,
+        ancestry,
+        name,
+        main_guid,
+        version,
+        parameters,
+        macros,
+        scripts,
+        xml_sha256: content_hash.clone(),
+    };
+    definition.validate()?;
+    let path = dir.canonicalize().map_err(|e| e.to_string())?;
+    let identity = SourceIdentity {
+        path: path.clone(),
+        sha256: content_hash,
+        converter_path: PathBuf::from("native-hsf"),
+        converter_sha256: "0".repeat(64),
+        container: None,
+    };
+    Ok(HsfObject {
+        path,
+        definition,
+        identity,
+        assets,
+    })
+}
+
+/// Read a single object folder or a library root into the existing `Library`
+/// map (keyed by immutable definition identity) plus the individual objects.
+pub fn load_hsf_library(root: &Path) -> Result<(super::Library, Vec<HsfObject>), String> {
+    let mut library = super::Library::new();
+    let mut objects = Vec::new();
+    for dir in discover_hsf_objects(root)? {
+        let object = load_hsf_object(&dir)?;
+        library.insert(
+            format!(
+                "{}:{}",
+                object.definition.main_guid, object.definition.xml_sha256
+            ),
+            object.definition.clone(),
+        );
+        objects.push(object);
+    }
+    Ok((library, objects))
+}
+
+/// Convenience: load one HSF object and evaluate it in an empty macro library.
+pub fn evaluate_hsf_object(
+    dir: &Path,
+    overrides: &std::collections::BTreeMap<String, f64>,
+) -> Result<(HsfObject, super::Evaluation), String> {
+    let object = load_hsf_object(dir)?;
+    let evaluation = super::evaluate(&super::Library::new(), &object.definition, overrides)?;
+    Ok((object, evaluation))
+}

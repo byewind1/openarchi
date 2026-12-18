@@ -218,9 +218,50 @@ impl Vm<'_> {
             }
             return Ok(true);
         }
+        if op == "DEFINE" {
+            let (word, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
+            if word.eq_ignore_ascii_case("MATERIAL") {
+                let rest = rest.trim();
+                let quoted = rest.strip_prefix('"').ok_or("GDL_DEFINE_MATERIAL_NAME")?;
+                let (name, tail) = quoted.split_once('"').ok_or("GDL_DEFINE_MATERIAL_NAME")?;
+                let tail = tail.trim().trim_start_matches(',').trim();
+                let fields = arguments(tail)?;
+                if fields.len() < 4 {
+                    return Err("GDL_DEFINE_MATERIAL_ARGUMENTS".into());
+                }
+                let mut numbers = Vec::with_capacity(5);
+                for field in fields.iter().take(5) {
+                    numbers.push(expression(field, v)?);
+                }
+                if !numbers[0].is_finite()
+                    || numbers[0].fract() != 0.
+                    || numbers[0] < 0.
+                    || numbers[1..].iter().any(|n| !n.is_finite())
+                {
+                    return Err("GDL_DEFINE_MATERIAL_ARGUMENTS".into());
+                }
+                let color = [numbers[1], numbers[2], numbers[3]];
+                let transparency = numbers.get(4).copied().unwrap_or(0.).clamp(0., 1.);
+                self.define_material(name, numbers[0] as u32, color, transparency)?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         if op == "MATERIAL" {
-            let n = expression(args, v)?;
-            self.current_material = self.resolve_material(n)?;
+            match value(args, v)? {
+                Value::Text(name) => {
+                    let id = self
+                        .local_materials
+                        .get(&name.to_ascii_lowercase())
+                        .copied()
+                        .ok_or_else(|| format!("GDL_UNDEFINED_MATERIAL: {name}"))?;
+                    self.current_material = Some(id);
+                }
+                Value::Number(n) => {
+                    self.current_material = self.resolve_material(n)?;
+                }
+                _ => return Err("GDL_MATERIAL_ARGUMENT".into()),
+            }
             return Ok(true);
         }
         if ["PEN", "MATERIAL", "FILL", "SHADOW", "LINE_TYPE"].contains(&op) {
@@ -247,6 +288,50 @@ impl Vm<'_> {
 }
 
 impl Vm<'_> {
+    fn define_material(
+        &mut self,
+        name: &str,
+        kind: u32,
+        color: [f64; 3],
+        transparency: f64,
+    ) -> Result<(), String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            return Err("GDL_DEFINE_MATERIAL_NAME".into());
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if let Some(id) = self.local_materials.get(&key).copied() {
+            if let Some(existing) = self
+                .output
+                .custom_materials
+                .iter_mut()
+                .find(|m| m.surface == id)
+            {
+                existing.kind = kind;
+                existing.color = color;
+                existing.transparency = transparency;
+            }
+            return Ok(());
+        }
+        let index = self.output.custom_materials.len();
+        if index >= 4096 {
+            return Err("GDL_MATERIAL_BUDGET".into());
+        }
+        let surface =
+            crate::surfaces::SurfaceId(crate::gsm::instance::CUSTOM_SURFACE_BASE + index as u32);
+        self.local_materials.insert(key, surface);
+        self.output
+            .custom_materials
+            .push(crate::gsm::instance::CustomMaterial {
+                surface,
+                name: trimmed.to_owned(),
+                kind,
+                color,
+                transparency,
+            });
+        Ok(())
+    }
+
     fn resolve_material(&mut self, n: f64) -> Result<Option<crate::surfaces::SurfaceId>, String> {
         if !n.is_finite() || n.fract() != 0. {
             return Err("GDL_ATTRIBUTE_INDEX".into());

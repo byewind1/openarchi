@@ -71,7 +71,7 @@ fn apply(host: &mut ApplicationHost, repo: &Repository, edit: RuleEdit) {
 #[test]
 fn cited_rule_workflow_is_shared_guarded_undoable_and_portable() {
     let directory = root();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let original = host.document.editor.project.clone();
     let original_ids = original.elements.iter().map(|e| e.id).collect::<Vec<_>>();
     let mut repo =
@@ -196,7 +196,7 @@ fn cited_rule_workflow_is_shared_guarded_undoable_and_portable() {
 }
 #[test]
 fn context_revision_conflict_and_object_change_never_become_compliance_pass() {
-    let mut project = common::synthetic_building_98();
+    let mut project = common::legacy_villa_98();
     let book = &mut project.rules;
     book.sources.push(source("v1", &"a".repeat(64)));
     let row = requirement(book);
@@ -276,7 +276,7 @@ fn context_revision_conflict_and_object_change_never_become_compliance_pass() {
 #[test]
 fn guard_cannot_be_reused_for_other_document_edit_or_after_source_corruption() {
     let directory = root();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let mut repo =
         Repository::create_for_editor(&directory.join("repo"), &host.document.editor).unwrap();
     let file = directory.join("original.txt");
@@ -415,7 +415,7 @@ fn paged_rule_reads_refuse_stale_and_wrong_target_and_expose_unknowns() {
         automation::{ReadService, RulesRequest, RulesSection},
         editor::Editor,
     };
-    let mut project = common::synthetic_building_98();
+    let mut project = common::legacy_villa_98();
     project.rules.sources.push(source("v1", &"a".repeat(64)));
     let row = requirement(&project.rules);
     project.rules.requirements.push(row.clone());
@@ -467,7 +467,7 @@ fn paged_rule_reads_refuse_stale_and_wrong_target_and_expose_unknowns() {
 #[test]
 fn linked_object_changes_and_rejected_originals_stay_explicit() {
     let directory = root();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let mut repo =
         Repository::create_for_editor(&directory.join("repo"), &host.document.editor).unwrap();
     let file = directory.join("original.txt");

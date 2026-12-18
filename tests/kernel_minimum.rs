@@ -323,6 +323,14 @@ fn invalid_updates_identify_each_family_and_preserve_real_redo_and_ids() {
                 spec.parameters.insert("__unsupported".into(), 0.);
             }
             Shape::Drafting { spec } => spec.style.line_width_mm = -1.,
+            Shape::VoidOpening { spec } => spec.extrusion_length_m = 0.,
+            Shape::WallEnd { spec } => spec.height_m = 0.,
+            Shape::CornerWindow { spec } => spec.height_m = 0.,
+            Shape::Skylight { spec } => spec.width_m = 0.,
+            Shape::Mesh { spec } => spec.skirt_depth_m = 0.,
+            Shape::Shell { spec } => spec.thickness_m = 0.,
+            Shape::CurtainWall { spec } => spec.height = 0.,
+            Shape::Lamp { spec } => spec.luminous_flux_lm = -1.,
             Shape::Morph { spec } => spec.faces[0][0] = u32::MAX,
             Shape::Railing { spec } => spec.height = 0.,
             Shape::ConceptMass { spec } => spec.height = 0.,
@@ -334,6 +342,7 @@ fn invalid_updates_identify_each_family_and_preserve_real_redo_and_ids() {
             Shape::Slab { thickness, .. } => *thickness = 0.,
             Shape::Roof { spec } => spec.thickness = 0.,
             Shape::Stair { spec } => spec.end = spec.start,
+            Shape::Ramp { spec } => spec.end = spec.start,
             Shape::Polyline { points, .. } => points[1] = points[0],
         }
         let command = ModelCommand::UpdateElement {

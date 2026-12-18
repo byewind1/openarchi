@@ -1,0 +1,4422 @@
+{
+  "_openarchi_document_id": "dfdd22e3a330fdbe2eff019b37f5b4d9a9131779eb6144da95690634c33fbc4d",
+  "_openarchi_save_id": "5e9dd9a446b5249507115826ed68fe2837d77f1f97c546c6a9f5444b283e421e",
+  "design_options": {
+    "next_id": 0,
+    "options": []
+  },
+  "drawings": {
+    "pages": [],
+    "reference_instances": [],
+    "reference_sources": [],
+    "regions": [],
+    "schema_version": 1,
+    "worksheets": []
+  },
+  "edit_state": {
+    "autogroup": false,
+    "display_order": {},
+    "groups": [],
+    "locked": [],
+    "suspend_groups": false
+  },
+  "elements": [
+    {
+      "design_option": null,
+      "id": 1,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_ground_slab",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 21.5,
+          "y": 19.5
+        },
+        "min": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "thickness": 0.3
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "x": 21.5,
+            "y": 0.0
+          },
+          {
+            "x": 21.5,
+            "y": 19.5
+          },
+          {
+            "x": 0.0,
+            "y": 19.5
+          }
+        ]
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 2,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_1",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 1.4,
+          "y": 1.4
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 3,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_2",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 1.4,
+          "y": 6.2
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 4,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_3",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 1.4,
+          "y": 11.0
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 5,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_4",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 1.4,
+          "y": 18.1
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 6,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_5",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 6.6,
+          "y": 1.4
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 7,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_6",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 6.6,
+          "y": 6.2
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 8,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_7",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 6.6,
+          "y": 11.0
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 9,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_8",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 6.6,
+          "y": 18.1
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 10,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_9",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 11.8,
+          "y": 1.4
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 11,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_10",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 11.8,
+          "y": 6.2
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 12,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_11",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 11.8,
+          "y": 11.0
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 13,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_12",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 11.8,
+          "y": 18.1
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 14,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_13",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 17.0,
+          "y": 1.4
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 15,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_14",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 17.0,
+          "y": 6.2
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 16,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_15",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 17.0,
+          "y": 11.0
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 17,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_16",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 17.0,
+          "y": 18.1
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 18,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_17",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 20.1,
+          "y": 1.4
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 19,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_18",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 20.1,
+          "y": 6.2
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 20,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_19",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 20.1,
+          "y": 11.0
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 21,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_pilotis_20",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.3,
+        "center": {
+          "x": 20.1,
+          "y": 18.1
+        },
+        "depth": 0.3,
+        "height": 3.2,
+        "kind": "Column",
+        "width": 0.3
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 22,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_hall_slab",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 14.399999999999999,
+          "y": 6.7
+        },
+        "min": {
+          "x": 9.2,
+          "y": 0.3
+        },
+        "thickness": 0.05
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.3,
+        "holes": [],
+        "points": [
+          {
+            "x": 9.2,
+            "y": 0.3
+          },
+          {
+            "x": 14.399999999999999,
+            "y": 0.3
+          },
+          {
+            "x": 14.399999999999999,
+            "y": 6.7
+          },
+          {
+            "x": 9.2,
+            "y": 6.7
+          }
+        ]
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 23,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_hall_1",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.399999999999999,
+          "y": 0.3
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 9.2,
+          "y": 0.3
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 24,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_hall_2",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.399999999999999,
+          "y": 6.7
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 14.399999999999999,
+          "y": 0.3
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 25,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_hall_3",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.2,
+          "y": 6.7
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 14.399999999999999,
+          "y": 6.7
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 26,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_hall_4",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.2,
+          "y": 0.3
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 9.2,
+          "y": 6.7
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 27,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l0_entrance_door",
+      "renovation": "New",
+      "shape": {
+        "height": 2.2,
+        "host_wall": 23,
+        "kind": "Opening",
+        "offset": 2.0,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 28,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l0_hall_inner_door",
+      "renovation": "New",
+      "shape": {
+        "height": 2.2,
+        "host_wall": 25,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.0
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 29,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_garage_1",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 8.0,
+          "y": 1.2
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 1.6,
+          "y": 1.2
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 30,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_garage_2",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 8.0,
+          "y": 7.8
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 8.0,
+          "y": 1.2
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 31,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_garage_3",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 1.6,
+          "y": 7.8
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 8.0,
+          "y": 7.8
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 32,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_garage_4",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 1.6,
+          "y": 1.2
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 1.6,
+          "y": 7.8
+        },
+        "thickness": 0.15
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 33,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l0_garage_door",
+      "renovation": "New",
+      "shape": {
+        "height": 2.4,
+        "host_wall": 29,
+        "kind": "Opening",
+        "offset": 1.6,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 3.0
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 34,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "门厅与楼梯间",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.3,
+          "height": 2.6,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 9.5,
+              "y": 0.6
+            },
+            {
+              "x": 14.1,
+              "y": 0.6
+            },
+            {
+              "x": 14.1,
+              "y": 6.4
+            },
+            {
+              "x": 9.5,
+              "y": 6.4
+            }
+          ],
+          "purpose": "Entrance hall"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 35,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "车库与佣人房",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.3,
+          "height": 2.6,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 1.9,
+              "y": 1.5
+            },
+            {
+              "x": 7.7,
+              "y": 1.5
+            },
+            {
+              "x": 7.7,
+              "y": 7.5
+            },
+            {
+              "x": 1.9,
+              "y": 7.5
+            }
+          ],
+          "purpose": "Garage and service rooms"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 36,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_floor_slab",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 21.900000000000002,
+          "y": 19.900000000000002
+        },
+        "min": {
+          "x": -0.4,
+          "y": -0.4
+        },
+        "thickness": 0.3
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": -0.4,
+            "y": -0.4
+          },
+          {
+            "x": 21.900000000000002,
+            "y": -0.4
+          },
+          {
+            "x": 21.900000000000002,
+            "y": 19.900000000000002
+          },
+          {
+            "x": -0.4,
+            "y": 19.900000000000002
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 37,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_outer_1",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 21.900000000000002,
+          "y": -0.4
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": -0.4,
+          "y": -0.4
+        },
+        "thickness": 0.25
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 38,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_outer_2",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 21.900000000000002,
+          "y": 19.900000000000002
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 21.900000000000002,
+          "y": -0.4
+        },
+        "thickness": 0.25
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 39,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_outer_3",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": -0.4,
+          "y": 19.900000000000002
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 21.900000000000002,
+          "y": 19.900000000000002
+        },
+        "thickness": 0.25
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 40,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_outer_4",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": -0.4,
+          "y": -0.4
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": -0.4,
+          "y": 19.900000000000002
+        },
+        "thickness": 0.25
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 41,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_south_window_1",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 37,
+        "kind": "Opening",
+        "offset": 3.0,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 42,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_south_window_2",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 37,
+        "kind": "Opening",
+        "offset": 8.2,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 43,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_south_window_3",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 37,
+        "kind": "Opening",
+        "offset": 13.4,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 44,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_south_window_4",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 37,
+        "kind": "Opening",
+        "offset": 18.6,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 45,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_east_window_1",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 38,
+        "kind": "Opening",
+        "offset": 3.4,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 46,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_east_window_2",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 38,
+        "kind": "Opening",
+        "offset": 9.0,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 47,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_east_window_3",
+      "renovation": "New",
+      "shape": {
+        "height": 1.7,
+        "host_wall": 38,
+        "kind": "Opening",
+        "offset": 14.6,
+        "opening": "Window",
+        "sill": 0.85,
+        "width": 4.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 48,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_north_window_1",
+      "renovation": "New",
+      "shape": {
+        "height": 1.4,
+        "host_wall": 39,
+        "kind": "Opening",
+        "offset": 4.0,
+        "opening": "Window",
+        "sill": 1.0,
+        "width": 3.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 49,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_west_window_1",
+      "renovation": "New",
+      "shape": {
+        "height": 1.4,
+        "host_wall": 40,
+        "kind": "Opening",
+        "offset": 6.0,
+        "opening": "Window",
+        "sill": 1.0,
+        "width": 3.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 50,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_partition_bedrooms",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 11.18,
+          "y": 19.5
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 11.18,
+          "y": 8.19
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 51,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_partition_core",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 11.18,
+          "y": 8.19
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 6.45,
+          "y": 8.19
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 52,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_partition_core_west",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.45,
+          "y": 8.19
+        },
+        "height": 2.9000000000000004,
+        "kind": "Wall",
+        "start": {
+          "x": 6.45,
+          "y": 3.9000000000000004
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 53,
+      "layer": 0,
+      "material": "Timber",
+      "name": "l1_bedroom_door",
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 50,
+        "kind": "Opening",
+        "offset": 1.2,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 54,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "起居厅与餐厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.3,
+          "height": 2.6,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.4,
+              "y": 0.4
+            },
+            {
+              "x": 10.75,
+              "y": 0.4
+            },
+            {
+              "x": 10.75,
+              "y": 19.1
+            },
+            {
+              "x": 0.4,
+              "y": 19.1
+            }
+          ],
+          "purpose": "Living and dining room"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 55,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "主卧室与浴室",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.3,
+          "height": 2.6,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 11.610000000000001,
+              "y": 8.58
+            },
+            {
+              "x": 21.1,
+              "y": 8.58
+            },
+            {
+              "x": 21.1,
+              "y": 19.1
+            },
+            {
+              "x": 11.610000000000001,
+              "y": 19.1
+            }
+          ],
+          "purpose": "Bedrooms and bathrooms"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 56,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_roof_slab",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 21.900000000000002,
+          "y": 19.900000000000002
+        },
+        "min": {
+          "x": -0.4,
+          "y": -0.4
+        },
+        "thickness": 0.3
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": -0.4,
+            "y": -0.4
+          },
+          {
+            "x": 21.900000000000002,
+            "y": -0.4
+          },
+          {
+            "x": 21.900000000000002,
+            "y": 19.900000000000002
+          },
+          {
+            "x": -0.4,
+            "y": 19.900000000000002
+          }
+        ]
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 57,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_parapet_1",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 21.650000000000002,
+          "y": -0.15000000000000002
+        },
+        "height": 1.1,
+        "kind": "Wall",
+        "start": {
+          "x": -0.15000000000000002,
+          "y": -0.15000000000000002
+        },
+        "thickness": 0.18
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 58,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_parapet_2",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 21.650000000000002,
+          "y": 19.650000000000002
+        },
+        "height": 1.1,
+        "kind": "Wall",
+        "start": {
+          "x": 21.650000000000002,
+          "y": -0.15000000000000002
+        },
+        "thickness": 0.18
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 59,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_parapet_3",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": -0.15000000000000002,
+          "y": 19.650000000000002
+        },
+        "height": 1.1,
+        "kind": "Wall",
+        "start": {
+          "x": 21.650000000000002,
+          "y": 19.650000000000002
+        },
+        "thickness": 0.18
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 60,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_parapet_4",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": -0.15000000000000002,
+          "y": -0.15000000000000002
+        },
+        "height": 1.1,
+        "kind": "Wall",
+        "start": {
+          "x": -0.15000000000000002,
+          "y": 19.650000000000002
+        },
+        "thickness": 0.18
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 61,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_1",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 2.9290373558749816,
+          "y": 13.211779055671933
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 2.8200000000000003,
+          "y": 14.04
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 62,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_2",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 3.2487187078897968,
+          "y": 12.439999999999998
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 2.9290373558749816,
+          "y": 13.211779055671933
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 63,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_3",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 3.757258300203048,
+          "y": 11.777258300203048
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 3.2487187078897968,
+          "y": 12.439999999999998
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 64,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_4",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 4.419999999999999,
+          "y": 11.268718707889796
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 3.757258300203048,
+          "y": 11.777258300203048
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 65,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_5",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 5.191779055671934,
+          "y": 10.94903735587498
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 4.419999999999999,
+          "y": 11.268718707889796
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 66,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_6",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.02,
+          "y": 10.84
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 5.191779055671934,
+          "y": 10.94903735587498
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 67,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_7",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.848220944328066,
+          "y": 10.94903735587498
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 6.02,
+          "y": 10.84
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 68,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_8",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 7.620000000000001,
+          "y": 11.268718707889796
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 6.848220944328066,
+          "y": 10.94903735587498
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 69,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_9",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 8.282741699796953,
+          "y": 11.777258300203046
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.620000000000001,
+          "y": 11.268718707889796
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 70,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_10",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 8.791281292110202,
+          "y": 12.439999999999998
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 8.282741699796953,
+          "y": 11.777258300203046
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 71,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_11",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.110962644125019,
+          "y": 13.211779055671933
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 8.791281292110202,
+          "y": 12.439999999999998
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 72,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_12",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.22,
+          "y": 14.04
+        },
+        "height": 2.2,
+        "kind": "Wall",
+        "start": {
+          "x": 9.110962644125019,
+          "y": 13.211779055671933
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 73,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l2_solarium_floor",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 9.22,
+          "y": 14.04
+        },
+        "min": {
+          "x": 2.8200000000000003,
+          "y": 10.84
+        },
+        "thickness": 0.05
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.3,
+        "holes": [],
+        "points": [
+          {
+            "x": 2.8200000000000003,
+            "y": 10.84
+          },
+          {
+            "x": 9.22,
+            "y": 10.84
+          },
+          {
+            "x": 9.22,
+            "y": 14.04
+          },
+          {
+            "x": 2.8200000000000003,
+            "y": 14.04
+          }
+        ]
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 74,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "屋顶花园",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.3,
+          "height": 1.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.19999999999999996,
+              "y": 0.19999999999999996
+            },
+            {
+              "x": 21.3,
+              "y": 0.19999999999999996
+            },
+            {
+              "x": 21.3,
+              "y": 19.3
+            },
+            {
+              "x": 0.19999999999999996,
+              "y": 19.3
+            }
+          ],
+          "purpose": "Roof garden and solarium"
+        }
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 75,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l0_stair",
+      "renovation": "New",
+      "shape": {
+        "kind": "Stair",
+        "spec": {
+          "end": {
+            "x": 10.6,
+            "y": 6.9
+          },
+          "handrail_height": 1.0,
+          "risers": 18,
+          "slab_thickness": 0.1,
+          "start": {
+            "x": 10.6,
+            "y": 2.2
+          },
+          "total_rise": 3.2,
+          "width": 1.15
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 76,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_stair",
+      "renovation": "New",
+      "shape": {
+        "kind": "Stair",
+        "spec": {
+          "end": {
+            "x": 10.6,
+            "y": 6.9
+          },
+          "handrail_height": 1.0,
+          "risers": 18,
+          "slab_thickness": 0.1,
+          "start": {
+            "x": 10.6,
+            "y": 2.2
+          },
+          "total_rise": 3.2,
+          "width": 1.15
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 77,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "l1_ramp",
+      "renovation": "New",
+      "shape": {
+        "kind": "Stair",
+        "spec": {
+          "end": {
+            "x": 16.4,
+            "y": 10.6
+          },
+          "handrail_height": 1.0,
+          "risers": 24,
+          "slab_thickness": 0.1,
+          "start": {
+            "x": 16.4,
+            "y": 1.4
+          },
+          "total_rise": 3.2,
+          "width": 1.0
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    }
+  ],
+  "grid_settings": {
+    "aux_spacing_x": 0.0,
+    "aux_spacing_y": 0.0,
+    "aux_steps_x": 0,
+    "aux_steps_y": 0,
+    "background": [
+      250,
+      250,
+      248,
+      255
+    ],
+    "grid_line_color": [
+      218,
+      222,
+      213,
+      255
+    ],
+    "grid_snap_enabled": false,
+    "main_spacing_x": 2.0,
+    "main_spacing_y": 2.0,
+    "main_steps_x": 1,
+    "main_steps_y": 1,
+    "origin_display": false,
+    "origin_x": 0.0,
+    "origin_y": 0.0,
+    "rotate_enabled": false,
+    "rotated_display": false,
+    "rotation_deg": 45.0,
+    "show_construction_grid": false,
+    "snap_mode": "None",
+    "snap_spacing_x": 0.05,
+    "snap_spacing_y": 0.05
+  },
+  "guide_settings": {
+    "distance": 1.0,
+    "distance_guides_enabled": true,
+    "distance_reference": "Edges",
+    "divisions": 3,
+    "door_reference": "Center",
+    "guide_lines_enabled": true,
+    "method": "Half",
+    "origin": "Endpoint",
+    "percent": 20.0,
+    "scope": "BetweenNodes",
+    "snap_enabled": true
+  },
+  "guides": [],
+  "layers": {
+    "active_combination": 3,
+    "categories": [
+      {
+        "id": 2,
+        "name": "Design",
+        "parent": null
+      },
+      {
+        "id": 3,
+        "name": "Architectural",
+        "parent": 2
+      },
+      {
+        "id": 4,
+        "name": "MEP",
+        "parent": 2
+      },
+      {
+        "id": 5,
+        "name": "Structural",
+        "parent": 2
+      },
+      {
+        "id": 6,
+        "name": "Documentation",
+        "parent": null
+      },
+      {
+        "id": 7,
+        "name": "Viewpoint",
+        "parent": null
+      }
+    ],
+    "combinations": [
+      {
+        "id": 1,
+        "name": "01 Site",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          }
+        }
+      },
+      {
+        "id": 2,
+        "name": "02 Drafting",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 3,
+        "name": "03 Plans - Preliminary",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 4,
+        "name": "04 Plans - Approval",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 5,
+        "name": "05 Plans - Detailed",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 6,
+        "name": "06 Plans - Mechanical",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 7,
+        "name": "07 Plans - Structural",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 8,
+        "name": "08 Rendering",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 9,
+        "name": "09 Layouting",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 10,
+        "name": "10 Show 3D Zones as Solid",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      }
+    ],
+    "layers": [
+      {
+        "category": null,
+        "group": 1,
+        "id": 0,
+        "name": "Archicad Layer",
+        "protected": true,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": null,
+        "group": 1,
+        "id": 1,
+        "name": "- Hidden",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": false
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 2,
+        "name": "Finish - Ceiling",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 3,
+        "name": "Finish - Floor",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 4,
+        "name": "Finish - Wall",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 5,
+        "name": "Interior - Equipment",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 6,
+        "name": "Interior - Furniture",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 7,
+        "name": "Interior - Lamp",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 8,
+        "name": "Interior - Partition",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 9,
+        "name": "Interior - Stair & Railing",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 10,
+        "name": "Model Unit - Module",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 11,
+        "name": "Model Unit - Zone",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 12,
+        "name": "Morph - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 13,
+        "name": "Shell - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 14,
+        "name": "Shell - Roof",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 15,
+        "name": "Site & Landscape - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 16,
+        "name": "Site & Landscape - Terrain",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 17,
+        "name": "Mechanical - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 18,
+        "name": "Mechanical - Ductwork",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 19,
+        "name": "Plumbing - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 20,
+        "name": "Electrical - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 21,
+        "name": "Electrical - Lighting",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 22,
+        "name": "Structural - Column",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 23,
+        "name": "Structural - Beam",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 24,
+        "name": "Structural - Slab",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 25,
+        "name": "Structural - Foundation",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 26,
+        "name": "Structural - Wall",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 27,
+        "name": "Annotation - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 28,
+        "name": "Annotation - Dimension",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 29,
+        "name": "Annotation - Label",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 7,
+        "group": 1,
+        "id": 30,
+        "name": "Sections & Details",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 7,
+        "group": 1,
+        "id": 31,
+        "name": "3D Views",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      }
+    ],
+    "next_id": 32
+  },
+  "name": "Untitled project",
+  "next_id": 78,
+  "plan_options": {
+    "active_design_option": null,
+    "dimension_style": "PlainMeter",
+    "drawing_scale": 100,
+    "graphic_overrides": "NoOverrides",
+    "model_view": "BuildingPlans",
+    "orientation_degrees": 0.0,
+    "partial_structure": "EntireModel",
+    "pen_set": "Architectural100",
+    "renovation_filter": "ShowAllElements"
+  },
+  "schema_version": 60,
+  "script_records": [
+    {
+      "fingerprints": {
+        "l0_entrance_door": "092f292608ca0bca4b1c17b03a18fb1259742901168923f812af90f888d2074c",
+        "l0_garage_1": "2d38c2ec8ab376df5762614f115fffaa424ce71ad79e05e40d0cf52eba728d61",
+        "l0_garage_2": "8d14677419c8fd69882a36c6da53458d2c465ade31013bcdf74618b5e940dd12",
+        "l0_garage_3": "56b7263f2f7c46385f9496ffcfe6412aeab1f7f9d59f70446bb65f5b73335884",
+        "l0_garage_4": "0519ca450165b0996dd77ab7048052fba301b84c13c50ad8a52a7c4e6e6cb6bc",
+        "l0_garage_door": "ab083d07950a516caa035942428475e85a5df393e8cfffb501cb9d2af7a8bfe4",
+        "l0_garage_zone": "31405de0c0c4e054ca1d9ba3d03a38bfb7a979993ab8a310e3fa36aa730901ba",
+        "l0_ground_slab": "6902c4f855f2171d75e91b1dcd147a5bcd37f63abde4cc1159c672ee02f8a3ab",
+        "l0_hall_1": "2b1bed8d72dfb2e4e9c1e1cff36be3d9b807925172e147f1210935cb4453eaec",
+        "l0_hall_2": "4fdcf3fb7f9a1f3ff54af1b4e57d03c07b36df59f276bf93b91800851c8896e5",
+        "l0_hall_3": "44b6d16652e1106fbe3b354765b2a771d0df9feab3d2d56fee8fd0cf96429774",
+        "l0_hall_4": "e9ae5125700f48b810976e74ff43fe6ff024a1518cb2df2477379f249e530bba",
+        "l0_hall_inner_door": "0e2bd28fbac8882b7b19ed93ca2f89bf783da72a54b6d263e398b3507362c6cb",
+        "l0_hall_slab": "058be1975da4222db2ab90bf102af7a2b976a9c7c2a11b91f835ee1a2e07e67e",
+        "l0_hall_zone": "4122c4c3b7657a9946e1b7a7c09c0cd1a9eee356cf213df314527c4791426792",
+        "l0_pilotis_1": "97e7cf953919ba83c225ec61e133dcfe9e2771bc42a068e2327ce24311ad64fb",
+        "l0_pilotis_10": "691f173b460ec84035c8342a24a522358ade0efac08bce0b0c693e1041207452",
+        "l0_pilotis_11": "9c686337eec7c7a4b80a3c99de6cc23f797aa67bfb5ec6b1ca263a1c02dcef3c",
+        "l0_pilotis_12": "5b86c4983dd4d5add9272a789c30051ed13fdf5a2778f5fa0e83ef20911a0850",
+        "l0_pilotis_13": "4f995c4d61be722e4de66f6ad611e6aeb380abaa06d6534771ee2477b8e6b5e4",
+        "l0_pilotis_14": "c9c8a00eb7b14715201c78de11265113047693150c59282ac3e0d42012042f90",
+        "l0_pilotis_15": "c1c34e1a39d6b775982a78e543645c643f8998682d0bba2b59ae50ee8ec050c4",
+        "l0_pilotis_16": "93ef5c8edf324f903174df2d5cfa5aca60bb86a97df8b6d95315a46a4d7df97c",
+        "l0_pilotis_17": "c3a2d5a121caa69c5dc8417e7f1d3567bf3be9cbb5af0dc36e471a64e4686ae5",
+        "l0_pilotis_18": "f029f7fac91aadd822016a31e9051baae307cdf68d928486a995b33a7dba7ecc",
+        "l0_pilotis_19": "1aadde54ffc7a9fb7d44b4c5b4776dbb8d59b78e5d92614d6c8d6fc588b89b45",
+        "l0_pilotis_2": "38cca8dbbe5c9a4e0b2694aa2759b4b2c716496175914976b0499fbbe755624c",
+        "l0_pilotis_20": "c953fcacb354a19d449c4894806af4f64c2890dcebb32839340ea6e7c2fe2506",
+        "l0_pilotis_3": "6f86af5d33c0fc5ac4ede54c06b36f8191605bb9f2e720a2e0db1de625ed152b",
+        "l0_pilotis_4": "31ce10b9a86d2faa4229cbb8cc325ca23bb35b46aabc8595c9a62d76540aefb9",
+        "l0_pilotis_5": "b0ac77607261cecf6913ee15ec503fc2ef451879c42eae994f7b2dd85060d15c",
+        "l0_pilotis_6": "b547bdd3f160fab9f8da480327d9e318178af920f2483b1f5703a5f4970ce822",
+        "l0_pilotis_7": "2cca69a736c971408f3c10e67aea6556c755ed6d2599ddabcfcd5e3544e722a6",
+        "l0_pilotis_8": "3c80b9f7b273bfdc636e2ea486f820cca82871b346a2e18e2d7886249ed5ced0",
+        "l0_pilotis_9": "61d4cd6c9a7fb4075c9cdca2f926463fcddfc23fca216ec1987f0db98de88fe7",
+        "l0_stair": "37eb04c3b21a378d86cfeed8db7059ed9254a8f9a43f076d4cf92b3e44de965f",
+        "l1_bedroom_door": "e9ce628ec4d3ba4f00e73ea56cffa3142f8da2134e7d92ac02f0b2e213502c1a",
+        "l1_bedroom_zone": "bace631421f8b65c1e4b6bda7d85073cfafa2bca35f113e89b82d7b217b571de",
+        "l1_east_window_1": "0af6910c0293275222085bd1694b4ed378ddbb3136e3b7a41bb4e14d0dc37819",
+        "l1_east_window_2": "a6b32e659b2e22d7f2a95bfb39d90e41f6f16907f426c59497828f6c539e3e19",
+        "l1_east_window_3": "0cc3405e83c1749c8233400d78515bdf4f19d532849e76790c49d8e9d130bb2c",
+        "l1_floor_slab": "697c31ed9daf9d23fc0da4910647b928952d4e376826748001563ce351f8b486",
+        "l1_living_zone": "8a374ca724329c59f47fa660883149cdaa414ca47f7294878f1d56a4488a68b0",
+        "l1_north_window_1": "04eb6a089af836cfa614e64c353e25bae44043f4ccce2fb0443a6899fce8683c",
+        "l1_outer_1": "7313633b6b963b80c1d224735d53f4e93a3b185ebe47cbffa88e43621edd3b25",
+        "l1_outer_2": "d774da934c50e88cb6acf9ba1f8bd659a1a8c97f08dee0d6d3587c143b31f33e",
+        "l1_outer_3": "27c61388e58b77dc4cc6e9f2993889f35d2dcb6af136bfbad769eb081e3afc0c",
+        "l1_outer_4": "be370d2e9f561bd1d3ffd84897aea507c05864bf012c9250178f72a546273935",
+        "l1_partition_bedrooms": "7a81ece7d94291631217faaa09703343dd01d2f2b88c1bac513a19c01cbac607",
+        "l1_partition_core": "bd714f535d912e4ac1dc12d60dbfa0dccfa8538bc60806b489da23ebdf79bd6a",
+        "l1_partition_core_west": "28034b933109470715cf7753a05ca3dcc6d0ad3d2983e3c56de8513dbeadd5b9",
+        "l1_ramp": "c96ce6753be32a1375f604855140398eb054735d574739facc85701bdb692236",
+        "l1_south_window_1": "72c736f362a8d1dda87c72145d4653de1e0542a9bbaa695e1a0bd9e723a06653",
+        "l1_south_window_2": "918e1e5092c1cdf5926c0f5b013f78672789d6b59a27aaa1fd5c6a6d0b720710",
+        "l1_south_window_3": "af1659b23520ff4ad564d1ad4542a55396d4bc3999bd0201c823a2dc7c70aa01",
+        "l1_south_window_4": "65365c2956d7d0442e17acce946cc205431537f5e22b8ba836c5953d3d3c1627",
+        "l1_stair": "fae5bd6023c91e23fe1cf52fd9795930a224c35ce421b42cc7ba088357252b91",
+        "l1_west_window_1": "619be9917b30011cbd217228cd29bd53277a4018fa23a318870722551dab2557",
+        "l2_parapet_1": "f0bf50f3552d4720c3c481ce35789328ee0a5b1193a453cb4784a48d39876a3d",
+        "l2_parapet_2": "db5f2a6947b5738604bc07f3dd9125ccf048366725d3fa77240fd3cf5aa9ee1b",
+        "l2_parapet_3": "e23aa8a13081964538ac665f7b2f26423301b3d1680c9538d43994c52ee57f1b",
+        "l2_parapet_4": "dc9067726e36b83c30b1501366b72b3418428c510495f98301210b2693018d85",
+        "l2_roof_slab": "9d60e5e2b980eb16966f3cf98e3b33144ecfa7541d6cb32c745a3d04c3ee4030",
+        "l2_solarium_1": "1bc056c3d913ec64d915c91604ab67fae8beff4a258350836935c8e85b6817e8",
+        "l2_solarium_10": "42dd5cd85ac9392e336cc610db14cd250e974eb337533b4ed89ee22e6fea6edc",
+        "l2_solarium_11": "116ef9f7debadaea923195b4a2bcfbe881c12c6f0809738bc3e4592b4d3609c6",
+        "l2_solarium_12": "0f0765b80eebc66260a1a05ba1a3f39f1fecd2ae2e8054998c1501e14ddc2a7c",
+        "l2_solarium_2": "5514b13333933314eb4cb40798084b6af85d831b4e20e8bac8b77a4c21a2c08b",
+        "l2_solarium_3": "26e9c8f5cf2dc44f97c30ccbb50fb56dc81d791cd2f7e6e4d50711eda4e2d137",
+        "l2_solarium_4": "6745b4bf1ebacd19c5b12c9b21db7d916ecb5ae72c6548aa8cfb90d2279836e5",
+        "l2_solarium_5": "3a207cb03fa9f67ce760f9ea57ba6136c919a4679f816b515e3fbbd963b79f7f",
+        "l2_solarium_6": "61ac226895117f8d5a415db56be6fdc97f6faeedd45a35332aa6210e6feddc41",
+        "l2_solarium_7": "39e33cc9cac4ea03e04fd49fc00b7e73dd7256914ab89a665e57a77114e327ef",
+        "l2_solarium_8": "854857a0183959ea1454b47d6005ed5f06eb467c47ea54e2cea6e48667bb2dbc",
+        "l2_solarium_9": "fca50584a57341404bdd29a58fcb0a4abf4eb4358cd93ba3c1e2ebd8868f8734",
+        "l2_solarium_floor": "1af683c09e3fac45e0950a4c10a5e9b7e9d7fecd6063bd4b38345252c2a15095",
+        "l2_terrace_zone": "9e7fe1aca115a242f4db8e5870cbcf8e3e7c2b5647ad65b872d394b57443eec4"
+      },
+      "outputs": {
+        "l0_entrance_door": 27,
+        "l0_garage_1": 29,
+        "l0_garage_2": 30,
+        "l0_garage_3": 31,
+        "l0_garage_4": 32,
+        "l0_garage_door": 33,
+        "l0_garage_zone": 35,
+        "l0_ground_slab": 1,
+        "l0_hall_1": 23,
+        "l0_hall_2": 24,
+        "l0_hall_3": 25,
+        "l0_hall_4": 26,
+        "l0_hall_inner_door": 28,
+        "l0_hall_slab": 22,
+        "l0_hall_zone": 34,
+        "l0_pilotis_1": 2,
+        "l0_pilotis_10": 11,
+        "l0_pilotis_11": 12,
+        "l0_pilotis_12": 13,
+        "l0_pilotis_13": 14,
+        "l0_pilotis_14": 15,
+        "l0_pilotis_15": 16,
+        "l0_pilotis_16": 17,
+        "l0_pilotis_17": 18,
+        "l0_pilotis_18": 19,
+        "l0_pilotis_19": 20,
+        "l0_pilotis_2": 3,
+        "l0_pilotis_20": 21,
+        "l0_pilotis_3": 4,
+        "l0_pilotis_4": 5,
+        "l0_pilotis_5": 6,
+        "l0_pilotis_6": 7,
+        "l0_pilotis_7": 8,
+        "l0_pilotis_8": 9,
+        "l0_pilotis_9": 10,
+        "l0_stair": 75,
+        "l1_bedroom_door": 53,
+        "l1_bedroom_zone": 55,
+        "l1_east_window_1": 45,
+        "l1_east_window_2": 46,
+        "l1_east_window_3": 47,
+        "l1_floor_slab": 36,
+        "l1_living_zone": 54,
+        "l1_north_window_1": 48,
+        "l1_outer_1": 37,
+        "l1_outer_2": 38,
+        "l1_outer_3": 39,
+        "l1_outer_4": 40,
+        "l1_partition_bedrooms": 50,
+        "l1_partition_core": 51,
+        "l1_partition_core_west": 52,
+        "l1_ramp": 77,
+        "l1_south_window_1": 41,
+        "l1_south_window_2": 42,
+        "l1_south_window_3": 43,
+        "l1_south_window_4": 44,
+        "l1_stair": 76,
+        "l1_west_window_1": 49,
+        "l2_parapet_1": 57,
+        "l2_parapet_2": 58,
+        "l2_parapet_3": 59,
+        "l2_parapet_4": 60,
+        "l2_roof_slab": 56,
+        "l2_solarium_1": 61,
+        "l2_solarium_10": 70,
+        "l2_solarium_11": 71,
+        "l2_solarium_12": 72,
+        "l2_solarium_2": 62,
+        "l2_solarium_3": 63,
+        "l2_solarium_4": 64,
+        "l2_solarium_5": 65,
+        "l2_solarium_6": 66,
+        "l2_solarium_7": 67,
+        "l2_solarium_8": 68,
+        "l2_solarium_9": 69,
+        "l2_solarium_floor": 73,
+        "l2_terrace_zone": 74
+      },
+      "source": {
+        "assumptions": [
+          "萨伏伊别墅概念重建：平面约21.5×19.5m、层高3.2m为公开资料常见值的设计假设；弧形防风墙以折线墙段近似，坡道以直跑楼梯占位，未推断结构、材料或合规结论。"
+        ],
+        "input_sha256": "440b946e43bf30f457dfaa9af3c6ca0472af278ddb0d2f45fadb8f0fdf265452",
+        "parameters": {
+          "cantilever_m": 0.4,
+          "column_size_m": 0.3,
+          "depth_m": 19.5,
+          "length_m": 21.5,
+          "slab_thickness_m": 0.3,
+          "storey_height_m": 3.2,
+          "wall_thickness_m": 0.25
+        },
+        "run_id": "d5f90286ac11a323abde76b80f9a1da3b2191bca51a00270b19764816fbec779",
+        "source": "\"\"\"Villa Savoye (Le Corbusier, 1928-1931) conceptual reconstruction.\n\nReference dimensions are common published figures (footprint about 21.5 x 19.5 m,\nthree levels of about 3.2 m). Every number here is a design assumption, not a\nsurvey of the existing building.\n\"\"\"\nimport math\n\n\ndef build(ctx, proposal):\n    p = ctx.parameters\n    length = float(p.get('length_m', 21.5))\n    depth = float(p.get('depth_m', 19.5))\n    storey = float(p.get('storey_height_m', 3.2))\n    wall = float(p.get('wall_thickness_m', 0.25))\n    slab = float(p.get('slab_thickness_m', 0.3))\n    cantilever = float(p.get('cantilever_m', 0.4))\n    column = float(p.get('column_size_m', 0.30))\n\n    if not 8.0 <= length <= 60.0 or not 8.0 <= depth <= 60.0:\n        raise ValueError('length_m and depth_m must be between 8 and 60')\n    if not 2.6 <= storey <= 6.0:\n        raise ValueError('storey_height_m must be between 2.6 and 6.0')\n    if not 0.1 <= wall <= 0.6:\n        raise ValueError('wall_thickness_m must be between 0.1 and 0.6')\n\n    # ---- ground floor: pilotis + enclosed service band -------------------\n    proposal.slab.rectangle(key='l0_ground_slab', origin=(0.0, 0.0),\n                            width=length, depth=depth, thickness=slab,\n                            elevation=0.0, story=0)\n\n    grid_x = (1.4, 6.6, 11.8, 17.0, length - 1.4)\n    grid_y = (1.4, 6.2, 11.0, depth - 1.4)\n    index = 0\n    for x in grid_x:\n        for y in grid_y:\n            index += 1\n            proposal.column.rectangular(\n                key=f'l0_pilotis_{index}', center=(x, y),\n                width=column, depth=column, height=storey,\n                bottom_offset=slab, story=0)\n\n    # entrance hall (entrance axis, south side) and garage (west side)\n    proposal.slab.rectangle(key='l0_hall_slab', origin=(9.2, 0.3),\n                            width=5.2, depth=6.4, thickness=0.05,\n                            elevation=slab, story=0)\n    hall = proposal.wall.rectangle(key='l0_hall', origin=(9.2, 0.3),\n                                   width=5.2, depth=6.4, thickness=0.15,\n                                   height=storey - slab, story=0)\n    proposal.opening.door(key='l0_entrance_door', host=hall[0], width=1.2,\n                          height=2.2, sill=0.0, offset=2.0, story=0)\n    proposal.opening.door(key='l0_hall_inner_door', host=hall[2], width=1.0,\n                          height=2.2, sill=0.0, offset=2.4, story=0)\n\n    garage = proposal.wall.rectangle(key='l0_garage', origin=(1.6, 1.2),\n                                     width=6.4, depth=6.6, thickness=0.15,\n                                     height=storey - slab, story=0)\n    proposal.opening.door(key='l0_garage_door', host=garage[0], width=3.0,\n                          height=2.4, sill=0.0, offset=1.6, story=0)\n    proposal.zone.polygon(key='l0_hall_zone', space_name='门厅与楼梯间',\n                          purpose='Entrance hall', height=storey - slab * 2,\n                          outline=[(9.5, 0.6), (14.1, 0.6), (14.1, 6.4), (9.5, 6.4)],\n                          bottom_offset=slab, story=0)\n    proposal.zone.polygon(key='l0_garage_zone', space_name='车库与佣人房',\n                          purpose='Garage and service rooms', height=storey - slab * 2,\n                          outline=[(1.9, 1.5), (7.7, 1.5), (7.7, 7.5), (1.9, 7.5)],\n                          bottom_offset=slab, story=0)\n\n    # ---- first floor: main living level, floating box --------------------\n    first_origin = (-cantilever, -cantilever)\n    first_w = length + 2.0 * cantilever\n    first_d = depth + 2.0 * cantilever\n    proposal.slab.rectangle(key='l1_floor_slab', origin=first_origin,\n                            width=first_w, depth=first_d, thickness=slab,\n                            elevation=0.0, story=1)\n\n    outer = proposal.wall.rectangle(key='l1_outer', origin=first_origin,\n                                    width=first_w, depth=first_d,\n                                    thickness=wall, height=storey - slab,\n                                    story=1)\n    south, east, north, west = outer\n    # horizontal ribbon glazing of the living room on the south and east facades\n    for i, offset in enumerate((3.0, 8.2, 13.4, 18.6)):\n        proposal.opening.window(key=f'l1_south_window_{i + 1}', host=south,\n                                width=4.4, height=1.7, sill=0.85,\n                                offset=offset, story=1)\n    for i, offset in enumerate((3.4, 9.0, 14.6)):\n        proposal.opening.window(key=f'l1_east_window_{i + 1}', host=east,\n                                width=4.0, height=1.7, sill=0.85,\n                                offset=offset, story=1)\n    proposal.opening.window(key='l1_north_window_1', host=north, width=3.0,\n                            height=1.4, sill=1.0, offset=4.0, story=1)\n    proposal.opening.window(key='l1_west_window_1', host=west, width=3.0,\n                            height=1.4, sill=1.0, offset=6.0, story=1)\n\n    # bedroom wing partition and bathroom core\n    proposal.wall.segment(key='l1_partition_bedrooms',\n                          start=(length * 0.52, depth * 0.42),\n                          end=(length * 0.52, depth),\n                          thickness=0.12, height=storey - slab, story=1)\n    proposal.wall.segment(key='l1_partition_core',\n                          start=(length * 0.30, depth * 0.42),\n                          end=(length * 0.52, depth * 0.42),\n                          thickness=0.12, height=storey - slab, story=1)\n    proposal.wall.segment(key='l1_partition_core_west',\n                          start=(length * 0.30, depth * 0.20),\n                          end=(length * 0.30, depth * 0.42),\n                          thickness=0.12, height=storey - slab, story=1)\n    proposal.opening.door(key='l1_bedroom_door', host='l1_partition_bedrooms',\n                          width=0.9, height=2.1, sill=0.0, offset=1.2, story=1)\n\n    proposal.zone.polygon(key='l1_living_zone', space_name='起居厅与餐厅',\n                          purpose='Living and dining room',\n                          height=storey - slab * 2,\n                          outline=[(0.4, 0.4), (length * 0.5, 0.4),\n                                   (length * 0.5, depth - 0.4), (0.4, depth - 0.4)],\n                          bottom_offset=slab, story=1)\n    proposal.zone.polygon(key='l1_bedroom_zone', space_name='主卧室与浴室',\n                          purpose='Bedrooms and bathrooms',\n                          height=storey - slab * 2,\n                          outline=[(length * 0.54, depth * 0.44), (length - 0.4, depth * 0.44),\n                                   (length - 0.4, depth - 0.4), (length * 0.54, depth - 0.4)],\n                          bottom_offset=slab, story=1)\n\n    # ---- roof terrace with solarium -------------------------------------\n    roof_elevation = 2.0 * storey\n    proposal.slab.rectangle(key='l2_roof_slab', origin=first_origin,\n                            width=first_w, depth=first_d, thickness=slab,\n                            elevation=0.0, story=2)\n    terrace_origin = (first_origin[0] + 0.25, first_origin[1] + 0.25)\n    proposal.wall.rectangle(key='l2_parapet', origin=terrace_origin,\n                            width=first_w - 0.5, depth=first_d - 0.5,\n                            thickness=0.18, height=1.1, story=2)\n\n    # windbreak of the solarium approximated by an arc of straight segments\n    center_x = length * 0.28\n    center_y = depth * 0.72\n    radius = 3.2\n    previous = None\n    for step in range(13):\n        angle = math.radians(180.0 + step * 15.0)\n        point = (center_x + radius * math.cos(angle),\n                 center_y + radius * math.sin(angle))\n        if previous is not None:\n            proposal.wall.segment(key=f'l2_solarium_{step}',\n                                  start=previous, end=point,\n                                  thickness=0.2, height=2.2, story=2)\n        previous = point\n    proposal.slab.rectangle(key='l2_solarium_floor', origin=(center_x - radius, center_y - radius),\n                            width=radius * 2.0, depth=radius,\n                            thickness=0.05, elevation=slab, story=2)\n    proposal.zone.polygon(key='l2_terrace_zone', space_name='屋顶花园',\n                          purpose='Roof garden and solarium',\n                          height=1.0,\n                          outline=[(first_origin[0] + 0.6, first_origin[1] + 0.6),\n                                   (first_origin[0] + first_w - 0.6, first_origin[1] + 0.6),\n                                   (first_origin[0] + first_w - 0.6, first_origin[1] + first_d - 0.6),\n                                   (first_origin[0] + 0.6, first_origin[1] + first_d - 0.6)],\n                          bottom_offset=slab, story=2)\n\n    # ---- circulation: ground stair and the ramp -------------------------\n    proposal.stair.straight(key='l0_stair', start=(10.6, 2.2),\n                            end=(10.6, 6.9), width=1.15,\n                            total_rise=storey, risers=18, story=0)\n    proposal.stair.straight(key='l1_stair', start=(10.6, 2.2),\n                            end=(10.6, 6.9), width=1.15,\n                            total_rise=storey, risers=18, story=1)\n    proposal.stair.straight(key='l1_ramp', start=(16.4, 1.4),\n                            end=(16.4, 10.6), width=1.0,\n                            total_rise=storey, risers=24, story=1)\n\n    proposal.declare_assumption(\n        '萨伏伊别墅概念重建：平面约21.5×19.5m、层高3.2m为公开资料常见值的设计假设；'\n        '弧形防风墙以折线墙段近似，坡道以直跑楼梯占位，未推断结构、材料或合规结论。')\n",
+        "source_sha256": "0e05d093218b6e2e43518addb5d968dffa57e8c203695af091844070f30b0b01",
+        "version": 2
+      }
+    }
+  ],
+  "stories": [
+    {
+      "elevation": 0.0,
+      "id": 0,
+      "name": "Ground floor"
+    },
+    {
+      "elevation": 3.2,
+      "id": 1,
+      "name": "First floor"
+    },
+    {
+      "elevation": 6.4,
+      "id": 2,
+      "name": "Roof level"
+    }
+  ],
+  "surfaces": {
+    "next_id": 14,
+    "surfaces": [
+      {
+        "color": [
+          145,
+          158,
+          161
+        ],
+        "id": "Concrete",
+        "name": "Concrete",
+        "transparency": 0
+      },
+      {
+        "color": [
+          227,
+          222,
+          204
+        ],
+        "id": "Plaster",
+        "name": "Warm plaster",
+        "transparency": 0
+      },
+      {
+        "color": [
+          168,
+          112,
+          64
+        ],
+        "id": "Timber",
+        "name": "Oak timber",
+        "transparency": 0
+      },
+      {
+        "color": [
+          86,
+          169,
+          46
+        ],
+        "id": "Greenery",
+        "name": "Greenery",
+        "transparency": 0
+      },
+      {
+        "color": [
+          120,
+          95,
+          75
+        ],
+        "id": "Paving",
+        "name": "Paving",
+        "transparency": 0
+      },
+      {
+        "color": [
+          240,
+          247,
+          243
+        ],
+        "id": "Glass",
+        "name": "Glass",
+        "transparency": 69
+      },
+      {
+        "color": [
+          85,
+          88,
+          94
+        ],
+        "id": "Road",
+        "name": "Road",
+        "transparency": 0
+      },
+      {
+        "color": [
+          148,
+          104,
+          75
+        ],
+        "id": "Soil",
+        "name": "Soil",
+        "transparency": 0
+      },
+      {
+        "color": [
+          134,
+          141,
+          142
+        ],
+        "id": "Metal",
+        "name": "Metal",
+        "transparency": 0
+      },
+      {
+        "color": [
+          216,
+          207,
+          199
+        ],
+        "id": "Fabric",
+        "name": "Fabric",
+        "transparency": 0
+      },
+      {
+        "color": [
+          76,
+          78,
+          85
+        ],
+        "id": "BlackIron",
+        "name": "Black iron",
+        "transparency": 0
+      },
+      {
+        "color": [
+          234,
+          225,
+          225
+        ],
+        "id": "Aluminium",
+        "name": "Aluminium",
+        "transparency": 0
+      },
+      {
+        "color": [
+          255,
+          255,
+          255
+        ],
+        "id": "WhitePlaster",
+        "name": "White plaster",
+        "transparency": 0
+      }
+    ]
+  },
+  "transfer_settings": {
+    "active": 0,
+    "sets": [
+      {
+        "groups": [
+          "data",
+          "floor_plan_display",
+          "geometry",
+          "material_layer",
+          "surfaces"
+        ],
+        "name": "All Parameters"
+      }
+    ]
+  }
+}

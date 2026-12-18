@@ -2,7 +2,7 @@
 fn declared_parameter_check_default_socket_matches_shared_preview_without_report_writes() {
     use crate::{constraints as c, design_process::parametric as pm};
     for enabled in [false, true] {
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-param-check-ipc-{}",
             &crate::storage::new_document_identity()[..12]
         ));

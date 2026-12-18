@@ -447,11 +447,19 @@ pub fn localized_error(language: UiLanguage, error: &str) -> String {
             "Opening {name} must be on the same story as its host wall",
         ),
     ] {
-        if let Some(name) = error
-            .strip_prefix("Opening ")
-            .and_then(|rest| rest.strip_suffix(suffix))
-        {
-            return language.translate(template).replace("{name}", name);
+        if let Some(rest) = error.strip_prefix("Opening ") {
+            if let Some(name) = rest.strip_suffix(suffix) {
+                return language.translate(template).replace("{name}", name);
+            }
+            if let Some((name, context)) = rest.split_once(suffix) {
+                if context.starts_with(" (") {
+                    return format!(
+                        "{}{}",
+                        language.translate(template).replace("{name}", name),
+                        context
+                    );
+                }
+            }
         }
     }
     if error.starts_with("Wall setting ") {

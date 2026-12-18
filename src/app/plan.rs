@@ -67,7 +67,7 @@ impl AtelierApp {
         }
         painter.add(egui::Shape::mesh(mesh));
         painter.add(egui::Shape::closed_line(
-            g.source.footprint.iter().copied().map(&screen).collect(),
+            g.source.plan_outline.iter().copied().map(&screen).collect(),
             stroke,
         ));
         if let Some(stroke) = tread_stroke {
@@ -319,7 +319,16 @@ impl AtelierApp {
         point: Point,
         tolerance: f64,
     ) -> Option<(u64, Option<usize>, Option<usize>)> {
-        let selected = self.host.document.editor.selection_ids();
+        let selected: std::collections::HashSet<u64> = self
+            .host
+            .document
+            .editor
+            .selection_ids()
+            .into_iter()
+            .collect();
+        if selected.is_empty() {
+            return None;
+        }
         let mut mass_hits = vec![];
         let mut eligible: Vec<(
             u64,
@@ -451,7 +460,16 @@ impl AtelierApp {
         point: Point,
         tolerance: f64,
     ) -> Option<(u64, Option<usize>)> {
-        let selected = self.host.document.editor.selection_ids();
+        let selected: std::collections::HashSet<u64> = self
+            .host
+            .document
+            .editor
+            .selection_ids()
+            .into_iter()
+            .collect();
+        if selected.is_empty() {
+            return None;
+        }
         let walls = self
             .host
             .document
@@ -2083,6 +2101,89 @@ impl AtelierApp {
                 }
                 continue;
             }
+            let batch2_paths: Option<&[Vec<Point>]> = match source {
+                crate::derivation_cache::GeometrySource::VoidOpening(g) => {
+                    Some(&g.geometry.plan_paths)
+                }
+                crate::derivation_cache::GeometrySource::WallEnd(g) => Some(&g.geometry.plan_paths),
+                crate::derivation_cache::GeometrySource::CornerWindow(g) => {
+                    Some(&g.geometry.plan_paths)
+                }
+                crate::derivation_cache::GeometrySource::Skylight(g) => {
+                    Some(&g.geometry.plan_paths)
+                }
+                crate::derivation_cache::GeometrySource::Mesh(g) => Some(&g.geometry.plan_paths),
+                crate::derivation_cache::GeometrySource::Shell(g) => Some(&g.geometry.plan_paths),
+                _ => None,
+            };
+            if let Some(paths) = batch2_paths {
+                let stroke = Stroke::new(
+                    if selected {
+                        2.
+                    } else {
+                        self.plan_pen_px(style.line_width_mm)
+                    },
+                    if selected {
+                        ACCENT
+                    } else if matches!(
+                        source,
+                        crate::derivation_cache::GeometrySource::VoidOpening(_)
+                    ) {
+                        Color32::from_rgb(200, 105, 40)
+                    } else {
+                        Self::plan_color(style.line)
+                    },
+                );
+                for path in paths {
+                    p.add(egui::Shape::closed_line(
+                        path.iter().map(|v| self.screen(r, *v)).collect(),
+                        stroke,
+                    ));
+                }
+                continue;
+            }
+            if let crate::derivation_cache::GeometrySource::CurtainWall(g) = source {
+                let stroke = Stroke::new(
+                    if selected {
+                        2.
+                    } else {
+                        self.plan_pen_px(style.line_width_mm)
+                    },
+                    if selected {
+                        ACCENT
+                    } else {
+                        Self::plan_color(style.line)
+                    },
+                );
+                for path in &g.geometry.plan_paths {
+                    p.add(egui::Shape::closed_line(
+                        path.iter().map(|v| self.screen(r, *v)).collect(),
+                        stroke,
+                    ));
+                }
+                continue;
+            }
+            if let crate::derivation_cache::GeometrySource::Lamp(g) = source {
+                let stroke = Stroke::new(
+                    if selected {
+                        2.
+                    } else {
+                        self.plan_pen_px(style.line_width_mm)
+                    },
+                    if selected {
+                        ACCENT
+                    } else {
+                        Self::plan_color(style.line)
+                    },
+                );
+                for path in &g.geometry.plan_paths {
+                    p.add(egui::Shape::closed_line(
+                        path.iter().map(|v| self.screen(r, *v)).collect(),
+                        stroke,
+                    ));
+                }
+                continue;
+            }
             if let crate::derivation_cache::GeometrySource::Railing(g) = source {
                 let stroke = Stroke::new(
                     if selected {
@@ -2133,6 +2234,41 @@ impl AtelierApp {
                         );
                     }
                     _ => {}
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Ramp { .. }) {
+                if let crate::derivation_cache::GeometrySource::Ramp(g) = source {
+                    let (fill, stroke) = if selected {
+                        (Color32::from_rgb(195, 225, 218), Stroke::new(2., ACCENT))
+                    } else {
+                        (
+                            style.fill.map_or(Color32::TRANSPARENT, Self::plan_color),
+                            Stroke::new(
+                                self.plan_pen_px(style.line_width_mm),
+                                Self::plan_color(style.line),
+                            ),
+                        )
+                    };
+                    let points: Vec<Pos2> = g
+                        .geometry
+                        .source
+                        .footprint
+                        .iter()
+                        .copied()
+                        .map(|p| self.screen(r, p))
+                        .collect();
+                    p.add(egui::Shape::convex_polygon(
+                        points,
+                        self.trace_active_fill(fill),
+                        stroke,
+                    ));
+                    for path in &g.geometry.plan_paths[1..] {
+                        p.add(egui::Shape::line(
+                            path.iter().copied().map(|p| self.screen(r, p)).collect(),
+                            stroke,
+                        ));
+                    }
                 }
                 continue;
             }

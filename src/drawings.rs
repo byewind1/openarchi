@@ -29,6 +29,11 @@ pub struct DrawingDocument {
         skip_serializing_if = "crate::publication::Document::is_empty"
     )]
     pub publication: crate::publication::Document,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::viewpoints::ViewpointDocument::is_empty"
+    )]
+    pub viewpoints: crate::viewpoints::ViewpointDocument,
     /// Explicit two-dimensional stacking levels for placed CAD and raster drawings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub external_display_order: std::collections::BTreeMap<u64, u8>,
@@ -55,6 +60,7 @@ impl Default for DrawingDocument {
         Self {
             schema_version: 1,
             publication: Default::default(),
+            viewpoints: Default::default(),
             external_display_order: Default::default(),
             cad_sources: vec![],
             cad_underlays: vec![],
@@ -363,6 +369,7 @@ impl DrawingDocument {
     pub fn validate(&self, stories: &[crate::model::Story]) -> Result<(), String> {
         crate::cad_reference::validate(self)?;
         self.publication.validate()?;
+        self.viewpoints.validate()?;
         if self
             .external_display_order
             .values()

@@ -60,6 +60,31 @@ pub struct SpaceRequest {
     pub options: crate::zones::analysis::AnalysisOptions,
 }
 
+/// Canonical projection field allowlist for `query_model`; shared with contract tests.
+pub const PROJECTION_FIELDS: &[&str] = &[
+    "id",
+    "kind",
+    "story",
+    "name",
+    "shape",
+    "slab_contour",
+    "wall_contour",
+    "wall_surfaces",
+    "opening_joinery",
+    "spatial_edit",
+    "gsm_object",
+    "design_option",
+    "worksheet",
+    "annotation",
+    "spline",
+    "grid_element",
+    "layer",
+    "material",
+    "bounds",
+    "quantities",
+    "validation",
+];
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
@@ -76,6 +101,42 @@ pub struct Query {
     pub limit: usize,
     pub cursor: Option<String>,
 }
+/// Canonical element kind names used by `Element::kind()`, query filters and
+/// schedule definitions; one list keeps all three honest.
+pub const ELEMENT_KINDS: &[&str] = &[
+    "GSM object",
+    "Concept mass",
+    "Wall",
+    "Slab",
+    "Column",
+    "Beam",
+    "Railing",
+    "Morph",
+    "Lamp",
+    "Curtain Wall",
+    "Void Opening",
+    "Wall End",
+    "Corner-Window",
+    "Skylight",
+    "Mesh",
+    "Shell",
+    "Spline",
+    "Grid Element",
+    "Dimension",
+    "Level Dimension",
+    "Radial Dimension",
+    "Angle Dimension",
+    "Label",
+    "Roof",
+    "Stair",
+    "Ramp",
+    "Polyline",
+    "Drafting primitive",
+    "Zone",
+    "Door",
+    "Window",
+    "Void",
+];
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Region {
@@ -89,6 +150,16 @@ pub struct Validate {
     pub expected_revision: u64,
     pub limit: usize,
     pub cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleQuery {
+    pub target: Target,
+    pub expected_revision: u64,
+    /// Definition name; omitted returns the saved definitions list only.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -420,6 +491,50 @@ impl ReadService {
             json!({"target":request.target,"revision":editor.revision,"units":{"length":"m","area":"m2","volume":"m3"},"analysis":report}),
         )
     }
+    /// Read-only saved schedule tables; quantities are recomputed live from
+    /// the shared geometry sources, never cached copies of the model.
+    pub fn query_schedule(
+        &self,
+        editor: &Editor,
+        query: &ScheduleQuery,
+    ) -> Result<Value, ReadError> {
+        self.check(editor, &query.target)?;
+        if query.expected_revision != editor.revision {
+            return Err(fail("REVISION_CONFLICT"));
+        }
+        let project = &editor.project;
+        let Some(name) = &query.name else {
+            return Ok(json!({
+                "target": query.target,
+                "revision": editor.revision,
+                "schedules": project.schedules.iter().map(|d| {
+                    json!({"name": d.name, "kinds": d.kinds, "stories": d.stories})
+                }).collect::<Vec<_>>()
+            }));
+        };
+        let definition = project
+            .schedules
+            .iter()
+            .find(|d| d.name == *name)
+            .ok_or_else(|| fail("SCHEDULE_NOT_FOUND"))?;
+        let ids: Vec<u64> = crate::schedule::matching_elements(project, definition)
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        let batch = editor.geometry_batch(&ids, None).map_err(|d| ReadError {
+            code: "GEOMETRY_QUERY_FAILED",
+            diagnostics: vec![d],
+        })?;
+        let table = crate::schedule::table(project, definition, |e| {
+            batch
+                .source(e.id)
+                .map(|h| crate::schedule::quantities_from_source(h.source.as_ref()))
+                .unwrap_or_default()
+        });
+        Ok(
+            json!({"target":query.target,"revision":editor.revision,"units":{"length":"m","area":"m2","volume":"m3"},"table":table}),
+        )
+    }
     pub fn query(&self, editor: &Editor, query: &Query) -> Result<Value, ReadError> {
         self.check(editor, &query.target)?;
         use crate::view_settings::DesignOptionScope;
@@ -457,62 +572,18 @@ impl ReadService {
             return Err(fail("INVALID_REGION"));
         }
         if query.fields.is_empty()
-            || query.fields.iter().any(|f| {
-                ![
-                    "id",
-                    "kind",
-                    "story",
-                    "name",
-                    "shape",
-                    "slab_contour",
-                    "wall_contour",
-                    "wall_surfaces",
-                    "opening_joinery",
-                    "spatial_edit",
-                    "gsm_object",
-                    "design_option",
-                    "worksheet",
-                    "annotation",
-                    "spline",
-                    "grid_element",
-                    "layer",
-                    "material",
-                    "bounds",
-                    "quantities",
-                    "validation",
-                ]
-                .contains(&f.as_str())
-            })
+            || query
+                .fields
+                .iter()
+                .any(|f| !PROJECTION_FIELDS.contains(&f.as_str()))
         {
             return Err(fail("INVALID_PROJECTION"));
         }
-        if query.kind.as_ref().is_some_and(|k| {
-            ![
-                "GSM object",
-                "Concept mass",
-                "Wall",
-                "Slab",
-                "Column",
-                "Beam",
-                "Railing",
-                "Morph",
-                "Spline",
-                "Grid Element",
-                "Dimension",
-                "Level Dimension",
-                "Radial Dimension",
-                "Angle Dimension",
-                "Label",
-                "Roof",
-                "Stair",
-                "Polyline",
-                "Drafting primitive",
-                "Zone",
-                "Door",
-                "Window",
-            ]
-            .contains(&k.as_str())
-        }) {
+        if query
+            .kind
+            .as_ref()
+            .is_some_and(|k| !ELEMENT_KINDS.contains(&k.as_str()))
+        {
             return Err(fail("INVALID_KIND"));
         }
         let binding = serde_json::to_vec(&(
@@ -626,7 +697,9 @@ impl ReadService {
                         } else {Value::Null},
                         "annotation" => if let crate::model::Shape::Drafting {spec} = &e.shape {
                             if let crate::drafting::DraftingGeometry::Annotation {spec} = &spec.geometry {
-                                spec.derive().map(|g| json!({"mode":spec.mode,"measurement":g.measurement,"text_runs":g.text_runs,"plan_paths":g.plan_paths})).unwrap_or_else(|e| json!({"status":"invalid","message":e}))
+                                // Associative dimensions read back their live
+                                // resolved value, matching the rendered plan.
+                                crate::annotation::associative_view(&editor.project, spec).and_then(|view| view.derive()).map(|g| json!({"mode":spec.mode,"measurement":g.measurement,"text_runs":g.text_runs,"plan_paths":g.plan_paths})).unwrap_or_else(|e| json!({"status":"invalid","message":e}))
                             } else { Value::Null }
                         } else { Value::Null },
                         "slab_contour" => json!(e.slab_contour),
@@ -688,8 +761,14 @@ impl ReadService {
                 if row["quantities"]["status"] == "invalid" {
                     quantity_errors.push(e.id);
                 } else {
-                    if matches!(e.shape, crate::model::Shape::Railing { .. })
-                        && row["quantities"]["material_volume_m3"].is_null()
+                    if matches!(
+                        e.shape,
+                        crate::model::Shape::Railing { .. }
+                            | crate::model::Shape::Lamp { .. }
+                            | crate::model::Shape::CurtainWall { .. }
+                            | crate::model::Shape::CornerWindow { .. }
+                            | crate::model::Shape::Skylight { .. }
+                    ) && row["quantities"]["material_volume_m3"].is_null()
                     {
                         unknown_material_volume_ids.push(e.id);
                     }

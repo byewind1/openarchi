@@ -16,7 +16,7 @@ fn id() -> String {
     storage::new_document_identity()
 }
 fn fixture() -> (ApplicationHost, String, u32) {
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     host.configure_operation_journal(Some(
         std::env::temp_dir().join(format!("oa-reviewed-{}", id())),
     ))

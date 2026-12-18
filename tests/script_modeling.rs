@@ -62,7 +62,7 @@ fn assert_portable_roundtrip(expected: &Project, actual: &Project, root: &std::p
 
 #[test]
 fn python_script_builds_three_masses_through_shared_host_and_atomic_provenance() {
-    let root = std::path::PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-script-{}",
         &storage::new_document_identity()[..16]
     ));

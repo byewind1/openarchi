@@ -118,10 +118,20 @@ impl TraceVisibility {
             Shape::Column { .. } => self.columns,
             Shape::Roof { .. } => self.roofs,
             Shape::Beam { .. } => self.beams,
-            Shape::Railing { .. } | Shape::Morph { .. } => self.beams,
+            Shape::Railing { .. }
+            | Shape::Morph { .. }
+            | Shape::Lamp { .. }
+            | Shape::CurtainWall { .. }
+            | Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. } => self.beams,
             Shape::Wall { .. } => self.walls,
             Shape::Slab { .. } => self.slabs,
             Shape::Stair { .. } => self.stairs,
+            Shape::Ramp { .. } => self.stairs,
             Shape::Polyline { .. } | Shape::Drafting { .. } => self.polylines,
             Shape::Opening { .. } => false,
         }

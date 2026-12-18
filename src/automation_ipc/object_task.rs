@@ -41,7 +41,7 @@ mod object_task_tests {
         c.join().unwrap()
     }
     fn setup() -> (std::path::PathBuf, ApplicationHost, Endpoint) {
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-task-{}",
             &crate::storage::new_document_identity()[..12]
         ));

@@ -596,15 +596,15 @@ fn roof_analysis_matches_three_independent_native_region_readbacks() {
     let cases = [
         (
             vec![(350., 350.), (600., 550.), (350., 550.), (550., 350.)],
-            include_str!("fixtures/geometry/roof-region-priority--api.json"),
+            include_str!("fixtures/geometry-regressions/roof-crossing-outline.json"),
         ),
         (
             shared.clone(),
-            include_str!("fixtures/geometry/roof-region-priority--shared-forward--api.json"),
+            include_str!("fixtures/geometry-regressions/roof-shared-forward-outline.json"),
         ),
         (
             shared.into_iter().rev().collect(),
-            include_str!("fixtures/geometry/roof-region-priority--shared-reverse--api.json"),
+            include_str!("fixtures/geometry-regressions/roof-shared-reverse-outline.json"),
         ),
     ];
     for (screen, recorded) in cases {
@@ -623,10 +623,7 @@ fn roof_analysis_matches_three_independent_native_region_readbacks() {
         };
         let actual = &analysis.candidates()[index].contour.as_ref().unwrap().outer;
         let evidence: serde_json::Value = serde_json::from_str(recorded).unwrap();
-        let expected = evidence["details"]["structuredContent"]["detailsOfElements"][0]["details"]
-            ["polygonOutline"]
-            .as_array()
-            .unwrap();
+        let expected = evidence.as_array().unwrap();
         assert_eq!(
             expected.first(),
             expected.last(),

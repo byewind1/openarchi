@@ -172,6 +172,14 @@ fn symbolic_forward_host_eight_types_update_move_remove_and_file_use_real_atomic
         match &mut element.shape {
             Shape::GsmObject { spec } => spec.rotation_degrees += 5.,
             Shape::Drafting { spec } => spec.style.line_width_mm += 0.01,
+            Shape::VoidOpening { spec } => spec.extrusion_length_m += 0.1,
+            Shape::WallEnd { spec } => spec.height_m += 0.1,
+            Shape::CornerWindow { spec } => spec.height_m += 0.1,
+            Shape::Skylight { spec } => spec.width_m += 0.1,
+            Shape::Mesh { spec } => spec.skirt_depth_m += 0.1,
+            Shape::Shell { spec } => spec.thickness_m += 0.02,
+            Shape::CurtainWall { spec } => spec.height += 0.1,
+            Shape::Lamp { spec } => spec.luminous_flux_lm += 100.,
             Shape::Morph { spec } => spec.vertices[0][2] += 0.1,
             Shape::Railing { spec } => spec.height += 0.1,
             Shape::ConceptMass { spec } => spec.height += 0.1,
@@ -189,6 +197,7 @@ fn symbolic_forward_host_eight_types_update_move_remove_and_file_use_real_atomic
             Shape::Slab { thickness, .. } => *thickness += 0.05,
             Shape::Roof { spec } => spec.pitch = 30.,
             Shape::Stair { spec } => spec.width = 1.2,
+            Shape::Ramp { spec } => spec.width += 0.1,
             Shape::Polyline { arcs, .. } => arcs[0].as_mut().unwrap().clockwise = true,
         }
         edits.push(C::Update {

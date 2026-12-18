@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 import threading
 
-PREPARE = {"prepare_publication_change", "prepare_change", "prepare_native_change", "prepare_discovered_change", "prepare_spatial_intent", "prepare_mass_intent", "prepare_parametric_proposal", "prepare_task_update"}
+PREPARE = {"prepare_publication_change", "prepare_camera_change", "prepare_viewpoint_change", "prepare_drawing_change", "prepare_figure_change", "prepare_change", "prepare_native_change", "prepare_discovered_change", "prepare_spatial_intent", "prepare_mass_intent", "prepare_parametric_proposal", "prepare_task_update"}
 WRITE = PREPARE | {"commit_change", "undo_operation", "save_project", "reopen_project", "recover_operation", "recover_document", "publish_pdf"}
 
 

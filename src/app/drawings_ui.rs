@@ -12,6 +12,9 @@ pub(super) enum Pick {
 #[derive(Default)]
 pub(super) struct DrawingsUi {
     pub worksheet_draft: Option<super::worksheet_ui::Draft>,
+    pub camera_draft: Option<super::camera_ui::Draft>,
+    pub viewpoint_ext_draft: Option<super::viewpoint_ui::Draft>,
+    pub figure_param_draft: Option<super::figure_ui::Draft>,
     pub report_open: bool,
     pub report_selected: Option<u64>,
     pub report_draft: Option<super::report_ui::Draft>,

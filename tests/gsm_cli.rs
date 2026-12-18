@@ -40,7 +40,7 @@ fn run_gsm_cli() {
     }
     let mut host = ApplicationHost::new(Project::default());
     let baseline = host.document.editor.project.clone();
-    let socket = PathBuf::from("/tmp")
+    let socket = std::env::temp_dir()
         .join(format!(
             "oa-gsm-{}",
             &storage::new_document_identity()[..12]

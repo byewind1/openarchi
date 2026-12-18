@@ -76,7 +76,7 @@ fn put(draft: Draft, expected_previous: Option<Note>) -> ModelCommand {
 }
 #[test]
 fn link_changes_and_missing_objects_do_not_block_normal_model_editing_or_erase_quotes() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let d = draft(&editor.project);
     let id = editor.project.elements[0].id;
     editor.apply(put(d, None)).unwrap();
@@ -105,7 +105,7 @@ fn link_changes_and_missing_objects_do_not_block_normal_model_editing_or_erase_q
 }
 #[test]
 fn annotation_edit_preserves_changed_baseline_until_explicit_refresh_and_missing_refresh_refuses() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let mut d = draft(&editor.project);
     editor.apply(put(d.clone(), None)).unwrap();
     let old = editor.project.evidence.notes[0].clone();
@@ -147,7 +147,7 @@ fn annotation_edit_preserves_changed_baseline_until_explicit_refresh_and_missing
 #[test]
 fn program_source_or_row_changes_are_detected_without_touching_geometry() {
     use atelier_bim::program::{AreaBasis, AreaUnit, Mapping, ProgramEdit, workbook};
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let proposal = workbook::map(
         &workbook::inspect(b"ID,Name\nA,Classroom\n", "csv").unwrap(),
         &"b".repeat(64),
@@ -209,7 +209,7 @@ fn program_source_or_row_changes_are_detected_without_touching_geometry() {
 #[test]
 fn host_receipt_undo_reopen_and_native_version_marker_preserve_legacy_documents() {
     let f = Fixture::new();
-    let original = common::synthetic_building_98();
+    let original = common::legacy_villa_98();
     let legacy = storage::JsonAdapter.export(&original).unwrap();
     let mut host = ApplicationHost::new(original.clone());
     let r = host
@@ -255,7 +255,7 @@ fn host_receipt_undo_reopen_and_native_version_marker_preserve_legacy_documents(
 }
 #[test]
 fn duplicate_targets_missing_new_targets_and_stale_note_removal_are_atomic() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let original = editor.project.clone();
     let mut d = draft(&original);
     d.targets.push(d.targets[0].clone());
@@ -291,7 +291,7 @@ fn source_guard_checks_original_text_identity_quality_lock_stale_and_portable_re
     let path = f.0.join("brief.docx");
     let bytes = docx();
     std::fs::write(&path, &bytes).unwrap();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let mut repo = Repository::create_for_editor(&f.0.join("repo"), &host.document.editor).unwrap();
     let id = repo.add_source(&path).unwrap();
     let mut d = draft(&host.document.editor.project);
@@ -345,7 +345,7 @@ fn both_ai_adapters_preview_commit_and_read_report_declared_source_and_typed_lin
         automation::ReadService,
         automation_change::{ChangeService, Commit, Prepare},
     };
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let original = editor.project.clone();
     let d = draft(&editor.project);
     let wire = serde_json::json!({"version":1,"edits":[{"operation":"evidence","edit":{"operation":"put","draft":d,"expected_previous":null}}]});
@@ -411,7 +411,7 @@ fn all_batch_quotes_are_rechecked_and_missing_source_does_not_erase_standalone_n
     let f = Fixture::new();
     let source = f.0.join("brief.docx");
     std::fs::write(&source, docx()).unwrap();
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let mut repo = Repository::create_for_editor(&f.0.join("repo"), &editor).unwrap();
     let id = repo.add_source(&source).unwrap();
     let mut d = draft(&editor.project);
@@ -446,7 +446,7 @@ fn complete_notes_page_below_transport_bound_without_truncating_text_or_links() 
         automation::{EvidenceRequest, ReadService},
         evidence::Link,
     };
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     for index in 0..20 {
         let mut note = Note {
             id: format!("large-{index}"),
@@ -537,7 +537,7 @@ fn source_evidence_page_is_available_over_readonly_ipc_without_mutation() {
     let f = Fixture(root);
     let socket = f.0.join("ipc/a.sock");
     let mut endpoint = Endpoint::bind(socket.clone()).unwrap();
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     editor.apply(put(draft(&editor.project), None)).unwrap();
     let before = editor.project.clone();
     let revision = editor.revision;

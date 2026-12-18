@@ -13,13 +13,13 @@ fn points(values: &[(f64, f64)]) -> Vec<Point> {
 fn nonzero_regions_match_actual_ac29_star_and_opposite_overlap() {
     let cases = [
         (
-            include_str!("fixtures/geometry/slab-multicross--star-points.json"),
-            include_str!("fixtures/geometry/slab-multicross--star-api.json"),
+            include_str!("fixtures/geometry-regressions/slab-star-points.json"),
+            include_str!("fixtures/geometry-regressions/slab-star-outline.json"),
             1,
         ),
         (
-            include_str!("fixtures/geometry/slab-overlap--loops-points.json"),
-            include_str!("fixtures/geometry/slab-overlap--loops-api.json"),
+            include_str!("fixtures/geometry-regressions/slab-loops-points.json"),
+            include_str!("fixtures/geometry-regressions/slab-loops-outline.json"),
             2,
         ),
     ];
@@ -37,8 +37,7 @@ fn nonzero_regions_match_actual_ac29_star_and_opposite_overlap() {
             })
             .collect();
         let json: serde_json::Value = serde_json::from_str(evidence).unwrap();
-        let outline = json["response"]["structuredContent"]["detailsOfElements"][0]["details"]["polygonOutline"]
-            .as_array().unwrap();
+        let outline = json.as_array().unwrap();
         let expected = Polygon::new(
             LineString::from(
                 outline

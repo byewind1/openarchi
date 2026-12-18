@@ -514,7 +514,6 @@ impl AtelierApp {
             });
         match worker {
             Ok(worker) => {
-                self.native_metrics.recovery_start();
                 if let Some(metrics) = &mut self.runtime_metrics {
                     metrics.recovery_start(
                         self.host.context().session,
@@ -1165,15 +1164,19 @@ impl AtelierApp {
         if p.expected_revision != self.host.document.editor.revision {
             return error("REVISION_CONFLICT");
         }
-        if p.filename.is_empty()
+        let invalid_filename = p.filename.is_empty()
+            || p.filename.trim().is_empty()
             || p.filename.len() > 128
             || p.filename.starts_with('.')
-            || !p
-                .filename
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        {
-            return error("INVALID_FILENAME");
+            || p.filename.contains('/')
+            || p.filename.contains('\\')
+            || p.filename.contains("..")
+            || p.filename.chars().any(|c| c.is_control());
+        if invalid_filename {
+            return json!({"error":{"code":"INVALID_FILENAME","message":format!(
+                "Pass only a file name, without any folder or path. Allowed: a non-empty Unicode name of at most 128 UTF-8 bytes, not starting with '.', without '/', '\\', '..' or control characters. Current allowed folder: {}",
+                root.display()
+            )}});
         }
         let path = root.join(&p.filename);
         if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -1227,9 +1230,10 @@ impl AtelierApp {
             if path.exists() && bound.as_ref() != Some(&path) {
                 return error("FILE_EXISTS");
             }
-            match self.save_project_to(&path.to_string_lossy()) {
+            let path_text = path.to_string_lossy().into_owned();
+            match self.save_project_to(&path_text) {
                 Ok(()) => {
-                    json!({"result":{"status":"saved","revision":self.host.document.editor.revision}})
+                    json!({"result":{"status":"saved","revision":self.host.document.editor.revision,"filename":p.filename,"path":path_text}})
                 }
                 Err(message) => json!({"error":{"code":"FILE_SAVE_FAILED","message":message}}),
             }

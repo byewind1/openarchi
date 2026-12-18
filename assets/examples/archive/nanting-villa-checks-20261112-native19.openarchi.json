@@ -1,0 +1,6820 @@
+{
+  "design_options": {
+    "next_id": 7,
+    "options": [
+      {
+        "id": 1,
+        "name": "南庭之家：空间净高探索（受控） · Baseline"
+      },
+      {
+        "id": 2,
+        "name": "A · 保留净高"
+      },
+      {
+        "id": 3,
+        "name": "B · 客厅净高试算"
+      },
+      {
+        "id": 4,
+        "name": "无尺寸外观·体量探索 · Intent baseline"
+      },
+      {
+        "id": 5,
+        "name": "高低错动A"
+      },
+      {
+        "id": 6,
+        "name": "高体块右移降高B"
+      }
+    ]
+  },
+  "drawings": {
+    "pages": [],
+    "reference_instances": [],
+    "reference_sources": [],
+    "regions": [],
+    "schema_version": 1,
+    "worksheets": []
+  },
+  "edit_state": {
+    "autogroup": false,
+    "groups": [],
+    "locked": [],
+    "suspend_groups": false
+  },
+  "elements": [
+    {
+      "design_option": null,
+      "id": 13,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Ext.S",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 14,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Ext.E",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 15,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Ext.N",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 16,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Ext.W",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 17,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.DayCorridor",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.0,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 6.0,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 18,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.HallCorridor",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 7.6,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.6,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 19,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.EastBedrooms",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 10.8,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 10.8,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 20,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.EastDivider",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 4.4
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 10.8,
+          "y": 4.4
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 21,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.DayDivider",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.0,
+          "y": 5.0
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 5.0
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 22,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.DiningKitchen",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 3.0,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 3.0,
+          "y": 5.0
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 23,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.BathSouth",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 10.8,
+          "y": 7.0
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.6,
+          "y": 7.0
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 24,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Int.BathDivider",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 10.8,
+          "y": 8.5
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.6,
+          "y": 8.5
+        },
+        "thickness": 0.12
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 25,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L0.Floor",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 15.0,
+          "y": 10.0
+        },
+        "min": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "x": 15.0,
+            "y": 0.0
+          },
+          {
+            "x": 15.0,
+            "y": 10.0
+          },
+          {
+            "x": 0.0,
+            "y": 10.0
+          }
+        ]
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 26,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Ext.S",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 27,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Ext.E",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 28,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Ext.N",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 29,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Ext.W",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 30,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.DayCorridor",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.0,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 6.0,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 31,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.HallCorridor",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 7.6,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.6,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 32,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.EastBedrooms",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 10.8,
+          "y": 9.9
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 10.8,
+          "y": 0.1
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 33,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.EastDivider",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 4.4
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 10.8,
+          "y": 4.4
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 34,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.DayDivider",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 6.0,
+          "y": 5.2
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 5.2
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 35,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Int.BathSouth",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 10.8,
+          "y": 8.0
+        },
+        "height": 3.2,
+        "kind": "Wall",
+        "start": {
+          "x": 7.6,
+          "y": 8.0
+        },
+        "thickness": 0.12
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 36,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 5.94,
+          "y": 4.94
+        },
+        "min": {
+          "x": 0.2,
+          "y": 0.2
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 3.06,
+            "y": 4.94
+          },
+          {
+            "x": 5.94,
+            "y": 4.94
+          },
+          {
+            "x": 5.94,
+            "y": 0.2
+          },
+          {
+            "x": 0.2,
+            "y": 0.2
+          },
+          {
+            "x": 0.2,
+            "y": 4.94
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 37,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Stair",
+      "renovation": "New",
+      "shape": {
+        "kind": "Stair",
+        "spec": {
+          "end": {
+            "x": 9.15,
+            "y": 6.6
+          },
+          "handrail_height": 1.0,
+          "risers": 20,
+          "slab_thickness": 0.12,
+          "start": {
+            "x": 9.15,
+            "y": 1.8
+          },
+          "total_rise": 3.2,
+          "width": 1.2
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 38,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Guard.W",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 7.75,
+          "y": 6.6
+        },
+        "height": 1.0,
+        "kind": "Wall",
+        "start": {
+          "x": 7.75,
+          "y": 1.6
+        },
+        "thickness": 0.1
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 39,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Guard.E",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.35,
+          "y": 6.6
+        },
+        "height": 1.0,
+        "kind": "Wall",
+        "start": {
+          "x": 9.35,
+          "y": 1.6
+        },
+        "thickness": 0.1
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 40,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Guard.S",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 9.35,
+          "y": 1.6
+        },
+        "height": 1.0,
+        "kind": "Wall",
+        "start": {
+          "x": 7.75,
+          "y": 1.6
+        },
+        "thickness": 0.1
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 41,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Roof.Main",
+      "renovation": "New",
+      "shape": {
+        "kind": "Roof",
+        "spec": {
+          "contour": {
+            "outer": [
+              {
+                "x": 0.2,
+                "y": 9.8
+              },
+              {
+                "x": 14.8,
+                "y": 9.8
+              },
+              {
+                "x": 14.8,
+                "y": 0.2
+              },
+              {
+                "x": 0.2,
+                "y": 0.2
+              }
+            ]
+          },
+          "max": {
+            "x": 14.8,
+            "y": 9.8
+          },
+          "min": {
+            "x": 0.2,
+            "y": 0.2
+          },
+          "pitch": 0.0,
+          "pivot_end": {
+            "x": 15.0,
+            "y": 0.0
+          },
+          "pivot_offset": 0.0,
+          "pivot_start": {
+            "x": 0.0,
+            "y": 0.0
+          },
+          "rise_left": true,
+          "thickness": 0.22
+        }
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 42,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.Roof.Parapet.S",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "height": 0.7,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 43,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.Roof.Parapet.E",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "height": 0.7,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 0.1
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 44,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.Roof.Parapet.N",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "height": 0.7,
+        "kind": "Wall",
+        "start": {
+          "x": 14.9,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 45,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.Roof.Parapet.W",
+      "renovation": "New",
+      "shape": {
+        "end": {
+          "x": 0.1,
+          "y": 0.1
+        },
+        "height": 0.7,
+        "kind": "Wall",
+        "start": {
+          "x": 0.1,
+          "y": 9.9
+        },
+        "thickness": 0.2
+      },
+      "story": 2,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 46,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Porch.Floor",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 8.0,
+          "y": 0.0
+        },
+        "min": {
+          "x": 5.6,
+          "y": -1.8
+        },
+        "thickness": 0.16
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 5.6,
+            "y": -1.8
+          },
+          {
+            "x": 8.0,
+            "y": -1.8
+          },
+          {
+            "x": 8.0,
+            "y": 0.0
+          },
+          {
+            "x": 5.6,
+            "y": 0.0
+          }
+        ]
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 47,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Porch.Canopy",
+      "renovation": "New",
+      "shape": {
+        "kind": "Roof",
+        "spec": {
+          "contour": {
+            "outer": [
+              {
+                "x": 8.0,
+                "y": -1.8
+              },
+              {
+                "x": 5.6,
+                "y": -1.8
+              },
+              {
+                "x": 5.6,
+                "y": 0.0
+              },
+              {
+                "x": 8.0,
+                "y": 0.0
+              }
+            ]
+          },
+          "max": {
+            "x": 8.0,
+            "y": 0.0
+          },
+          "min": {
+            "x": 5.6,
+            "y": -1.8
+          },
+          "pitch": 0.0,
+          "pivot_end": {
+            "x": 8.0,
+            "y": 0.0
+          },
+          "pivot_offset": 2.8,
+          "pivot_start": {
+            "x": 5.6,
+            "y": 0.0
+          },
+          "rise_left": true,
+          "thickness": 0.12
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 48,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Porch.Column.W",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.0,
+        "center": {
+          "x": 5.8,
+          "y": -1.6
+        },
+        "depth": 0.18,
+        "height": 2.8,
+        "kind": "Column",
+        "width": 0.18
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 49,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.Porch.Column.E",
+      "renovation": "New",
+      "shape": {
+        "axis_rotation": 0.0,
+        "bottom_offset": 0.0,
+        "center": {
+          "x": 7.8,
+          "y": -1.6
+        },
+        "depth": 0.18,
+        "height": 2.8,
+        "kind": "Column",
+        "width": 0.18
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 50,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Entry",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.4,
+        "host_wall": 13,
+        "kind": "Opening",
+        "offset": 6.7,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 51,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Living",
+      "opening_joinery": {
+        "door_style": "double",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 17,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.4
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 52,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Master",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 19,
+        "kind": "Opening",
+        "offset": 2.1,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 53,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Guest",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 19,
+        "kind": "Opening",
+        "offset": 5.7,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 54,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Hall",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 18,
+        "kind": "Opening",
+        "offset": 0.8,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.0
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 55,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.Living",
+      "opening_joinery": {
+        "door_style": "double",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 30,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 56,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.BedSE",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 32,
+        "kind": "Opening",
+        "offset": 2.1,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 57,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.BedNE",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 32,
+        "kind": "Opening",
+        "offset": 5.7,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 58,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.Hall",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": false,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 31,
+        "kind": "Opening",
+        "offset": 7.15,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 1.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 59,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Dining",
+      "opening_joinery": {
+        "door_style": "double",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 21,
+        "kind": "Opening",
+        "offset": 1.5,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 2.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 60,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Kitchen",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 17,
+        "kind": "Opening",
+        "offset": 7.3,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 61,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.DiningKitchen",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 22,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 62,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Bath1",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 18,
+        "kind": "Opening",
+        "offset": 7.65,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 63,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Door.Bath2",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 18,
+        "kind": "Opening",
+        "offset": 9.1,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 64,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.BedNW",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 30,
+        "kind": "Opening",
+        "offset": 7.3,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 65,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Door.Bath",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": false
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.1,
+        "host_wall": 31,
+        "kind": "Opening",
+        "offset": 8.9,
+        "opening": "Door",
+        "sill": 0.0,
+        "width": 0.9
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 66,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.LivingS",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.0,
+        "host_wall": 13,
+        "kind": "Opening",
+        "offset": 2.7,
+        "opening": "Window",
+        "sill": 0.6,
+        "width": 3.0
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 67,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.LivingW",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.8,
+        "host_wall": 16,
+        "kind": "Opening",
+        "offset": 7.4,
+        "opening": "Window",
+        "sill": 0.6,
+        "width": 2.4
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 68,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.BedSE_S",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 13,
+        "kind": "Opening",
+        "offset": 12.7,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 69,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.BedSE_E",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 14,
+        "kind": "Opening",
+        "offset": 2.3,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.0
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 70,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.BedNE_E",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 14,
+        "kind": "Opening",
+        "offset": 7.1,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 71,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.BedNE_N",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 15,
+        "kind": "Opening",
+        "offset": 2.1,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 72,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.HallS",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 13,
+        "kind": "Opening",
+        "offset": 9.1,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 1.2
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 73,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.BathN",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 0.6,
+        "host_wall": 15,
+        "kind": "Opening",
+        "offset": 5.7,
+        "opening": "Window",
+        "sill": 1.7,
+        "width": 0.8
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 74,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.DiningW",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 16,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 1.8
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 75,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.DiningN",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 15,
+        "kind": "Opening",
+        "offset": 13.3,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 1.6
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 76,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L0.Window.KitchenN",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 15,
+        "kind": "Opening",
+        "offset": 10.4,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 1.8
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 77,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.LivingS",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 2.0,
+        "host_wall": 26,
+        "kind": "Opening",
+        "offset": 2.085232063358583,
+        "opening": "Window",
+        "sill": 0.6,
+        "width": 1.7704641267171652
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 78,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.LivingW",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.8,
+        "host_wall": 29,
+        "kind": "Opening",
+        "offset": 7.4,
+        "opening": "Window",
+        "sill": 0.6,
+        "width": 2.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 79,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedSE_S",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 26,
+        "kind": "Opening",
+        "offset": 12.7,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 80,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedSE_E",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 27,
+        "kind": "Opening",
+        "offset": 2.3,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.0
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 81,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedNE_E",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 27,
+        "kind": "Opening",
+        "offset": 7.1,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 82,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedNE_N",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 28,
+        "kind": "Opening",
+        "offset": 2.1,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 83,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.HallS",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 26,
+        "kind": "Opening",
+        "offset": 7.019767209785285,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 5.3604655804294294
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 84,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BathN",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 0.6,
+        "host_wall": 28,
+        "kind": "Opening",
+        "offset": 5.7,
+        "opening": "Window",
+        "sill": 1.7,
+        "width": 0.8
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 85,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedNW_W",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 29,
+        "kind": "Opening",
+        "offset": 2.4,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 1.8
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 86,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "V.L1.Window.BedNW_N",
+      "opening_joinery": {
+        "door_style": "single",
+        "frame_depth": 0.08,
+        "frame_width": 0.05,
+        "hinge_at_start": true,
+        "leaf_thickness": 0.04,
+        "opens_positive": true
+      },
+      "renovation": "New",
+      "shape": {
+        "height": 1.5,
+        "host_wall": 28,
+        "kind": "Opening",
+        "offset": 11.9,
+        "opening": "Window",
+        "sill": 0.9,
+        "width": 2.4
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 87,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.2",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 14.8,
+          "y": 9.8
+        },
+        "min": {
+          "x": 10.86,
+          "y": 4.46
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 14.8,
+            "y": 9.8
+          },
+          {
+            "x": 14.8,
+            "y": 4.46
+          },
+          {
+            "x": 10.86,
+            "y": 4.46
+          },
+          {
+            "x": 10.86,
+            "y": 9.8
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 88,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.3",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 14.8,
+          "y": 4.34
+        },
+        "min": {
+          "x": 10.86,
+          "y": 0.2
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 10.86,
+            "y": 0.2
+          },
+          {
+            "x": 10.86,
+            "y": 4.34
+          },
+          {
+            "x": 14.8,
+            "y": 4.34
+          },
+          {
+            "x": 14.8,
+            "y": 0.2
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 89,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.4",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 7.54,
+          "y": 9.8
+        },
+        "min": {
+          "x": 6.06,
+          "y": 0.2
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 7.54,
+            "y": 9.8
+          },
+          {
+            "x": 7.54,
+            "y": 0.2
+          },
+          {
+            "x": 6.06,
+            "y": 0.2
+          },
+          {
+            "x": 6.06,
+            "y": 9.8
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 90,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.5",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 5.94,
+          "y": 9.8
+        },
+        "min": {
+          "x": 3.06,
+          "y": 5.06
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 5.94,
+            "y": 5.06
+          },
+          {
+            "x": 3.06,
+            "y": 5.06
+          },
+          {
+            "x": 3.06,
+            "y": 9.8
+          },
+          {
+            "x": 5.94,
+            "y": 9.8
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 91,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.6",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 2.94,
+          "y": 9.8
+        },
+        "min": {
+          "x": 0.2,
+          "y": 5.06
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 0.2,
+            "y": 5.06
+          },
+          {
+            "x": 0.2,
+            "y": 9.8
+          },
+          {
+            "x": 2.94,
+            "y": 9.8
+          },
+          {
+            "x": 2.94,
+            "y": 5.06
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 92,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.7",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 10.74,
+          "y": 6.94
+        },
+        "min": {
+          "x": 7.66,
+          "y": 0.2
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [
+          {
+            "arcs": [],
+            "edge_settings": [],
+            "elevation": 0.0,
+            "holes": [],
+            "points": [
+              {
+                "x": 9.35,
+                "y": 1.6
+              },
+              {
+                "x": 9.35,
+                "y": 6.6
+              },
+              {
+                "x": 7.75,
+                "y": 6.6
+              },
+              {
+                "x": 7.75,
+                "y": 1.6
+              }
+            ]
+          }
+        ],
+        "points": [
+          {
+            "x": 7.66,
+            "y": 0.2
+          },
+          {
+            "x": 7.66,
+            "y": 6.94
+          },
+          {
+            "x": 10.74,
+            "y": 6.94
+          },
+          {
+            "x": 10.74,
+            "y": 0.2
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 93,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.8",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 10.74,
+          "y": 8.44
+        },
+        "min": {
+          "x": 7.66,
+          "y": 7.06
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 10.74,
+            "y": 8.44
+          },
+          {
+            "x": 10.74,
+            "y": 7.06
+          },
+          {
+            "x": 7.66,
+            "y": 7.06
+          },
+          {
+            "x": 7.66,
+            "y": 8.44
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 94,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "V.L1.Floor.WallCut.9",
+      "renovation": "New",
+      "shape": {
+        "kind": "Slab",
+        "max": {
+          "x": 10.74,
+          "y": 9.8
+        },
+        "min": {
+          "x": 7.66,
+          "y": 8.56
+        },
+        "thickness": 0.2
+      },
+      "slab_contour": {
+        "arcs": [],
+        "edge_settings": [],
+        "elevation": 0.0,
+        "holes": [],
+        "points": [
+          {
+            "x": 10.74,
+            "y": 9.8
+          },
+          {
+            "x": 10.74,
+            "y": 8.56
+          },
+          {
+            "x": 7.66,
+            "y": 8.56
+          },
+          {
+            "x": 7.66,
+            "y": 9.8
+          }
+        ]
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 95,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "客厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 4.94
+            },
+            {
+              "x": 0.2,
+              "y": 4.94
+            }
+          ],
+          "purpose": "living"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 96,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "餐厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 9.8
+            },
+            {
+              "x": 0.2,
+              "y": 9.8
+            }
+          ],
+          "purpose": "dining"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 97,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "厨房",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 3.06,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 9.8
+            },
+            {
+              "x": 3.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "kitchen"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 98,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "公共走廊",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 6.06,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 9.8
+            },
+            {
+              "x": 6.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "circulation"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 99,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "楼梯厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 6.94
+            },
+            {
+              "x": 7.66,
+              "y": 6.94
+            }
+          ],
+          "purpose": "stair_hall"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 100,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "主卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 4.34
+            },
+            {
+              "x": 10.86,
+              "y": 4.34
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 101,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "次卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 9.8
+            },
+            {
+              "x": 10.86,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 102,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间1",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 8.44
+            },
+            {
+              "x": 7.66,
+              "y": 8.44
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 1,
+      "id": 103,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间2",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 9.8
+            },
+            {
+              "x": 7.66,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 104,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "家庭起居厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 2.9,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 5.14
+            },
+            {
+              "x": 0.2,
+              "y": 5.14
+            }
+          ],
+          "purpose": "living"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 105,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "西侧卧室",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 5.26
+            },
+            {
+              "x": 5.94,
+              "y": 5.26
+            },
+            {
+              "x": 5.94,
+              "y": 9.8
+            },
+            {
+              "x": 0.2,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 106,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "东南卧室",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 4.34
+            },
+            {
+              "x": 10.86,
+              "y": 4.34
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 107,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "东北卧室",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 9.8
+            },
+            {
+              "x": 10.86,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 108,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "二层走廊",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 6.06,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 9.8
+            },
+            {
+              "x": 6.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "circulation"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 109,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "二层楼梯厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [
+            [
+              {
+                "x": 7.7,
+                "y": 1.55
+              },
+              {
+                "x": 7.7,
+                "y": 6.65
+              },
+              {
+                "x": 9.4,
+                "y": 6.65
+              },
+              {
+                "x": 9.4,
+                "y": 1.55
+              }
+            ]
+          ],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 7.94
+            },
+            {
+              "x": 7.66,
+              "y": 7.94
+            }
+          ],
+          "purpose": "stair_hall"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": null,
+      "id": 110,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "二层卫生间",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 8.06
+            },
+            {
+              "x": 10.74,
+              "y": 8.06
+            },
+            {
+              "x": 10.74,
+              "y": 9.8
+            },
+            {
+              "x": 7.66,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 1,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 111,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "客厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 4.94
+            },
+            {
+              "x": 0.2,
+              "y": 4.94
+            }
+          ],
+          "purpose": "living"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 112,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "餐厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 9.8
+            },
+            {
+              "x": 0.2,
+              "y": 9.8
+            }
+          ],
+          "purpose": "dining"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 113,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "厨房",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 3.06,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 9.8
+            },
+            {
+              "x": 3.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "kitchen"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 114,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "公共走廊",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 6.06,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 9.8
+            },
+            {
+              "x": 6.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "circulation"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 115,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "楼梯厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 6.94
+            },
+            {
+              "x": 7.66,
+              "y": 6.94
+            }
+          ],
+          "purpose": "stair_hall"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 116,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "主卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 4.34
+            },
+            {
+              "x": 10.86,
+              "y": 4.34
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 117,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "次卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 9.8
+            },
+            {
+              "x": 10.86,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 118,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间1",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 8.44
+            },
+            {
+              "x": 7.66,
+              "y": 8.44
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 2,
+      "id": 119,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间2",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 9.8
+            },
+            {
+              "x": 7.66,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 120,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "客厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.2,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 0.2
+            },
+            {
+              "x": 5.94,
+              "y": 4.94
+            },
+            {
+              "x": 0.2,
+              "y": 4.94
+            }
+          ],
+          "purpose": "living"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 121,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "餐厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 0.2,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 5.06
+            },
+            {
+              "x": 2.94,
+              "y": 9.8
+            },
+            {
+              "x": 0.2,
+              "y": 9.8
+            }
+          ],
+          "purpose": "dining"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 122,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "厨房",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 3.06,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 5.06
+            },
+            {
+              "x": 5.94,
+              "y": 9.8
+            },
+            {
+              "x": 3.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "kitchen"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 123,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "公共走廊",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 6.06,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 0.2
+            },
+            {
+              "x": 7.54,
+              "y": 9.8
+            },
+            {
+              "x": 6.06,
+              "y": 9.8
+            }
+          ],
+          "purpose": "circulation"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 124,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "楼梯厅",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 0.2
+            },
+            {
+              "x": 10.74,
+              "y": 6.94
+            },
+            {
+              "x": 7.66,
+              "y": 6.94
+            }
+          ],
+          "purpose": "stair_hall"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 125,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "主卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 0.2
+            },
+            {
+              "x": 14.8,
+              "y": 4.34
+            },
+            {
+              "x": 10.86,
+              "y": 4.34
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 126,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "次卧",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 10.86,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 4.46
+            },
+            {
+              "x": 14.8,
+              "y": 9.8
+            },
+            {
+              "x": 10.86,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bedroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 127,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间1",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 7.06
+            },
+            {
+              "x": 10.74,
+              "y": 8.44
+            },
+            {
+              "x": 7.66,
+              "y": 8.44
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 3,
+      "id": 128,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "卫生间2",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 3.0,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 7.66,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 8.56
+            },
+            {
+              "x": 10.74,
+              "y": 9.8
+            },
+            {
+              "x": 7.66,
+              "y": 9.8
+            }
+          ],
+          "purpose": "bathroom"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 4,
+      "id": 129,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "左侧低体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 5.15,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.0,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 35.0
+            },
+            {
+              "x": 30.0,
+              "y": 35.0
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 4,
+      "id": 130,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "右侧高体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 1.25,
+          "height": 6.7,
+          "holes": [],
+          "outline": [
+            {
+              "x": 35.45,
+              "y": 29.98
+            },
+            {
+              "x": 41.85,
+              "y": 29.98
+            },
+            {
+              "x": 41.85,
+              "y": 34.78
+            },
+            {
+              "x": 35.45,
+              "y": 34.78
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 4,
+      "id": 131,
+      "layer": 0,
+      "material": "Timber",
+      "name": "低体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 3.0,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.75,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.939999999999998
+            },
+            {
+              "x": 30.75,
+              "y": 29.939999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 4,
+      "id": 132,
+      "layer": 0,
+      "material": "Timber",
+      "name": "高体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 6.05,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 35.95,
+              "y": 29.86
+            },
+            {
+              "x": 41.1,
+              "y": 29.86
+            },
+            {
+              "x": 41.1,
+              "y": 29.919999999999998
+            },
+            {
+              "x": 35.95,
+              "y": 29.919999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 133,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "左侧低体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 5.05,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.0,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 35.0
+            },
+            {
+              "x": 30.0,
+              "y": 35.0
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 134,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "右侧高体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 1.25,
+          "height": 6.5,
+          "holes": [
+            [
+              {
+                "x": 39.00000000149012,
+                "y": 30.999999997317794
+              },
+              {
+                "x": 39.00000000149012,
+                "y": 32.99999999731779
+              },
+              {
+                "x": 41.00000000149012,
+                "y": 32.99999999731779
+              },
+              {
+                "x": 41.00000000149012,
+                "y": 30.999999997317794
+              }
+            ]
+          ],
+          "outline": [
+            {
+              "x": 35.44999999701977,
+              "y": 34.779999998509886
+            },
+            {
+              "x": 35.44999999701977,
+              "y": 29.98000000149012
+            },
+            {
+              "x": 41.85000000298024,
+              "y": 29.98000000149012
+            },
+            {
+              "x": 41.85000000298024,
+              "y": 34.779999998509886
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 135,
+      "layer": 0,
+      "material": "Timber",
+      "name": "低体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 3.0,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.75,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.939999999999998
+            },
+            {
+              "x": 30.75,
+              "y": 29.939999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 136,
+      "layer": 0,
+      "material": "Timber",
+      "name": "高体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 6.05,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 35.95,
+              "y": 29.86
+            },
+            {
+              "x": 41.1,
+              "y": 29.86
+            },
+            {
+              "x": 41.1,
+              "y": 29.919999999999998
+            },
+            {
+              "x": 35.95,
+              "y": 29.919999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 6,
+      "id": 137,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "左侧低体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 5.15,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.0,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 35.0
+            },
+            {
+              "x": 30.0,
+              "y": 35.0
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 6,
+      "id": 138,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "右侧高体块",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 1.25,
+          "height": 6.2,
+          "holes": [],
+          "outline": [
+            {
+              "x": 36.0,
+              "y": 29.98
+            },
+            {
+              "x": 42.4,
+              "y": 29.98
+            },
+            {
+              "x": 42.4,
+              "y": 34.78
+            },
+            {
+              "x": 36.0,
+              "y": 34.78
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 6,
+      "id": 139,
+      "layer": 0,
+      "material": "Timber",
+      "name": "低体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 3.0,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 30.75,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.88
+            },
+            {
+              "x": 36.9,
+              "y": 29.939999999999998
+            },
+            {
+              "x": 30.75,
+              "y": 29.939999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 6,
+      "id": 140,
+      "layer": 0,
+      "material": "Timber",
+      "name": "高体块横向意向带",
+      "renovation": "New",
+      "shape": {
+        "kind": "ConceptMass",
+        "spec": {
+          "bottom_offset": 5.55,
+          "height": 0.85,
+          "holes": [],
+          "outline": [
+            {
+              "x": 36.5,
+              "y": 29.86
+            },
+            {
+              "x": 41.65,
+              "y": 29.86
+            },
+            {
+              "x": 41.65,
+              "y": 29.919999999999998
+            },
+            {
+              "x": 36.5,
+              "y": 29.919999999999998
+            }
+          ]
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 141,
+      "layer": 0,
+      "material": "Plaster",
+      "name": "Concept space #133",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 0.0,
+          "height": 2.8,
+          "holes": [],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 30.0,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 30.0
+            },
+            {
+              "x": 37.65,
+              "y": 35.0
+            },
+            {
+              "x": 30.0,
+              "y": 35.0
+            }
+          ],
+          "purpose": "Unknown concept use"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    },
+    {
+      "design_option": 5,
+      "id": 142,
+      "layer": 0,
+      "material": "Concrete",
+      "name": "概念空间 #134",
+      "renovation": "New",
+      "shape": {
+        "kind": "Zone",
+        "spec": {
+          "bottom_offset": 1.25,
+          "height": 3.0,
+          "holes": [
+            [
+              {
+                "x": 39.00000000149012,
+                "y": 30.999999997317794
+              },
+              {
+                "x": 39.00000000149012,
+                "y": 32.99999999731779
+              },
+              {
+                "x": 41.00000000149012,
+                "y": 32.99999999731779
+              },
+              {
+                "x": 41.00000000149012,
+                "y": 30.999999997317794
+              }
+            ]
+          ],
+          "label_position": null,
+          "outline": [
+            {
+              "x": 35.44999999701977,
+              "y": 34.779999998509886
+            },
+            {
+              "x": 35.44999999701977,
+              "y": 29.98000000149012
+            },
+            {
+              "x": 41.85000000298024,
+              "y": 29.98000000149012
+            },
+            {
+              "x": 41.85000000298024,
+              "y": 34.779999998509886
+            }
+          ],
+          "purpose": "用途未知（概念）"
+        }
+      },
+      "story": 0,
+      "wall_settings": null
+    }
+  ],
+  "grid_settings": {
+    "aux_spacing_x": 0.0,
+    "aux_spacing_y": 0.0,
+    "aux_steps_x": 0,
+    "aux_steps_y": 0,
+    "background": [
+      250,
+      250,
+      248,
+      255
+    ],
+    "grid_line_color": [
+      218,
+      222,
+      213,
+      255
+    ],
+    "grid_snap_enabled": false,
+    "main_spacing_x": 2.0,
+    "main_spacing_y": 2.0,
+    "main_steps_x": 1,
+    "main_steps_y": 1,
+    "origin_display": false,
+    "origin_x": 0.0,
+    "origin_y": 0.0,
+    "rotate_enabled": false,
+    "rotated_display": false,
+    "rotation_deg": 45.0,
+    "show_construction_grid": false,
+    "snap_mode": "None",
+    "snap_spacing_x": 0.05,
+    "snap_spacing_y": 0.05
+  },
+  "guide_settings": {
+    "distance": 1.0,
+    "distance_guides_enabled": true,
+    "distance_reference": "Edges",
+    "divisions": 3,
+    "door_reference": "Center",
+    "guide_lines_enabled": true,
+    "method": "Half",
+    "origin": "Endpoint",
+    "percent": 20.0,
+    "scope": "BetweenNodes",
+    "snap_enabled": true
+  },
+  "guides": [],
+  "layers": {
+    "active_combination": 3,
+    "categories": [
+      {
+        "id": 2,
+        "name": "Design",
+        "parent": null
+      },
+      {
+        "id": 3,
+        "name": "Architectural",
+        "parent": 2
+      },
+      {
+        "id": 4,
+        "name": "MEP",
+        "parent": 2
+      },
+      {
+        "id": 5,
+        "name": "Structural",
+        "parent": 2
+      },
+      {
+        "id": 6,
+        "name": "Documentation",
+        "parent": null
+      },
+      {
+        "id": 7,
+        "name": "Viewpoint",
+        "parent": null
+      }
+    ],
+    "combinations": [
+      {
+        "id": 1,
+        "name": "01 Site",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          }
+        }
+      },
+      {
+        "id": 2,
+        "name": "02 Drafting",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 3,
+        "name": "03 Plans - Preliminary",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 4,
+        "name": "04 Plans - Approval",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 5,
+        "name": "05 Plans - Detailed",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 6,
+        "name": "06 Plans - Mechanical",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 7,
+        "name": "07 Plans - Structural",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 8,
+        "name": "08 Rendering",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 9,
+        "name": "09 Layouting",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      },
+      {
+        "id": 10,
+        "name": "10 Show 3D Zones as Solid",
+        "statuses": {
+          "0": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "1": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": false
+          },
+          "10": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "11": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "12": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "13": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "14": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "15": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "16": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "17": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "18": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "19": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "2": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "20": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "21": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "22": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "23": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "24": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "25": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "26": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "27": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "28": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "29": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "3": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "30": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "31": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "4": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "5": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "6": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "7": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "8": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          },
+          "9": {
+            "locked": false,
+            "solid_3d": true,
+            "visible": true
+          }
+        }
+      }
+    ],
+    "layers": [
+      {
+        "category": null,
+        "group": 1,
+        "id": 0,
+        "name": "Archicad Layer",
+        "protected": true,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": null,
+        "group": 1,
+        "id": 1,
+        "name": "- Hidden",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": false
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 2,
+        "name": "Finish - Ceiling",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 3,
+        "name": "Finish - Floor",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 4,
+        "name": "Finish - Wall",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 5,
+        "name": "Interior - Equipment",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 6,
+        "name": "Interior - Furniture",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 7,
+        "name": "Interior - Lamp",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 8,
+        "name": "Interior - Partition",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 9,
+        "name": "Interior - Stair & Railing",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 10,
+        "name": "Model Unit - Module",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 11,
+        "name": "Model Unit - Zone",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 12,
+        "name": "Morph - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 13,
+        "name": "Shell - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 14,
+        "name": "Shell - Roof",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 15,
+        "name": "Site & Landscape - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 3,
+        "group": 1,
+        "id": 16,
+        "name": "Site & Landscape - Terrain",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 17,
+        "name": "Mechanical - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 18,
+        "name": "Mechanical - Ductwork",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 19,
+        "name": "Plumbing - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 20,
+        "name": "Electrical - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 4,
+        "group": 1,
+        "id": 21,
+        "name": "Electrical - Lighting",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 22,
+        "name": "Structural - Column",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 23,
+        "name": "Structural - Beam",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 24,
+        "name": "Structural - Slab",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 25,
+        "name": "Structural - Foundation",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 5,
+        "group": 1,
+        "id": 26,
+        "name": "Structural - Wall",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 27,
+        "name": "Annotation - General",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 28,
+        "name": "Annotation - Dimension",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 6,
+        "group": 1,
+        "id": 29,
+        "name": "Annotation - Label",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 7,
+        "group": 1,
+        "id": 30,
+        "name": "Sections & Details",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      },
+      {
+        "category": 7,
+        "group": 1,
+        "id": 31,
+        "name": "3D Views",
+        "protected": false,
+        "status": {
+          "locked": false,
+          "solid_3d": true,
+          "visible": true
+        }
+      }
+    ],
+    "next_id": 32
+  },
+  "name": "南庭之家 · 300㎡双层别墅",
+  "next_id": 143,
+  "plan_options": {
+    "active_design_option": 5,
+    "dimension_style": "PlainMeter",
+    "drawing_scale": 100,
+    "graphic_overrides": "NoOverrides",
+    "model_view": "BuildingPlans",
+    "orientation_degrees": 0.0,
+    "partial_structure": "EntireModel",
+    "pen_set": "Architectural100",
+    "renovation_filter": "ShowAllElements"
+  },
+  "schema_version": 19,
+  "stories": [
+    {
+      "elevation": 0.0,
+      "id": 0,
+      "name": "Ground floor"
+    },
+    {
+      "elevation": 3.2,
+      "id": 1,
+      "name": "First floor"
+    },
+    {
+      "elevation": 6.4,
+      "id": 2,
+      "name": "Roof level"
+    }
+  ],
+  "transfer_settings": {
+    "active": 0,
+    "sets": [
+      {
+        "groups": [
+          "data",
+          "floor_plan_display",
+          "geometry",
+          "material_layer",
+          "surfaces"
+        ],
+        "name": "All Parameters"
+      }
+    ]
+  },
+  "rules": {
+    "context": {
+      "jurisdiction": "",
+      "uses": "",
+      "assessment_date": "",
+      "stage": ""
+    },
+    "sources": [],
+    "requirements": [],
+    "checks": [
+      {
+        "definition": {
+          "basis": {
+            "note": "验收设计假设；不是业主核准、实测或法定限值。",
+            "type": "design_assumption"
+          },
+          "domain": "concept_masses",
+          "id": "2a8c4588790f9a0f4e044945a205981a2e29b240ae549b218394a319d99b0c31",
+          "limit": 5.5,
+          "metric": "height",
+          "relation": "at_most",
+          "scope": {
+            "option": 5,
+            "story": 0,
+            "type": "candidate"
+          },
+          "title": "概念试算：参数高度≤5.5m（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收设计假设；不是业主核准、实测或法定限值。",
+              "type": "design_assumption"
+            },
+            "domain": "concept_masses",
+            "id": "2a8c4588790f9a0f4e044945a205981a2e29b240ae549b218394a319d99b0c31",
+            "limit": 5.5,
+            "metric": "height",
+            "relation": "at_most",
+            "scope": {
+              "option": 5,
+              "story": 0,
+              "type": "candidate"
+            },
+            "title": "概念试算：参数高度≤5.5m（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                133
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 5.05
+            },
+            {
+              "ids": [
+                134
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "fail",
+              "value": 6.5
+            },
+            {
+              "ids": [
+                135
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 0.85
+            },
+            {
+              "ids": [
+                136
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 0.85
+            }
+          ],
+          "source_sha256": "804d408b6ca82bd76a230c92a279f16b764d5b0ebc78b2c0695a5f4ad5508126"
+        }
+      },
+      {
+        "definition": {
+          "basis": {
+            "note": "验收设计假设；实际参考边界缺失，不推定法定红线。",
+            "type": "design_assumption"
+          },
+          "domain": "concept_masses",
+          "id": "332e4a246b4f7e338e840222bc73c319ce14e3234102a11f30f559fba4dcc3ef",
+          "limit": 3.0,
+          "metric": "reference_boundary_clearance",
+          "relation": "at_least",
+          "scope": {
+            "option": 5,
+            "story": 0,
+            "type": "candidate"
+          },
+          "title": "概念试算：参考边界净距≥3m（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收设计假设；实际参考边界缺失，不推定法定红线。",
+              "type": "design_assumption"
+            },
+            "domain": "concept_masses",
+            "id": "332e4a246b4f7e338e840222bc73c319ce14e3234102a11f30f559fba4dcc3ef",
+            "limit": 3.0,
+            "metric": "reference_boundary_clearance",
+            "relation": "at_least",
+            "scope": {
+              "option": 5,
+              "story": 0,
+              "type": "candidate"
+            },
+            "title": "概念试算：参考边界净距≥3m（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                133,
+                134,
+                135,
+                136
+              ],
+              "reason": "Declared reference boundary is missing; no legal boundary is inferred",
+              "state": "unknown",
+              "value": null
+            }
+          ],
+          "source_sha256": "58299342a09ba94f4fa8a781393b79fb0cb7460fabf38ccf21eba9f999a0fd34"
+        }
+      },
+      {
+        "definition": {
+          "basis": {
+            "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+            "type": "design_assumption"
+          },
+          "domain": "concept_masses",
+          "id": "aec819c1a164499982e8e8ad3a095629f1de529ea92d42ad8e4d7239a9b2cec3",
+          "limit": 70.0,
+          "metric": "footprint_area_sum",
+          "relation": "at_most",
+          "scope": {
+            "option": 5,
+            "story": 0,
+            "type": "candidate"
+          },
+          "title": "概念试算：体量足迹合计≤70㎡（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+              "type": "design_assumption"
+            },
+            "domain": "concept_masses",
+            "id": "aec819c1a164499982e8e8ad3a095629f1de529ea92d42ad8e4d7239a9b2cec3",
+            "limit": 70.0,
+            "metric": "footprint_area_sum",
+            "relation": "at_most",
+            "scope": {
+              "option": 5,
+              "story": 0,
+              "type": "candidate"
+            },
+            "title": "概念试算：体量足迹合计≤70㎡（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                133,
+                134,
+                135,
+                136
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 65.64800000953672
+            }
+          ],
+          "source_sha256": "9103553dea53352493a1a1c37affda7fc9ec5296af3e1ff81f64f79dbc5a540e"
+        }
+      },
+      {
+        "definition": {
+          "basis": {
+            "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+            "type": "design_assumption"
+          },
+          "domain": "concept_masses",
+          "id": "eef2cb66018a44d78e79731d67e1dfa03582bc2ad30444da8961d09915c4768e",
+          "limit": 2.0,
+          "metric": "horizontal_spacing",
+          "relation": "at_least",
+          "scope": {
+            "ids": [
+              133,
+              134
+            ],
+            "type": "objects"
+          },
+          "title": "概念试算：两体量水平净距≥2m（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+              "type": "design_assumption"
+            },
+            "domain": "concept_masses",
+            "id": "eef2cb66018a44d78e79731d67e1dfa03582bc2ad30444da8961d09915c4768e",
+            "limit": 2.0,
+            "metric": "horizontal_spacing",
+            "relation": "at_least",
+            "scope": {
+              "ids": [
+                133,
+                134
+              ],
+              "type": "objects"
+            },
+            "title": "概念试算：两体量水平净距≥2m（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                133,
+                134
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "fail",
+              "value": 0.0
+            }
+          ],
+          "source_sha256": "4cc6ac449c7046fc4ba150bff0da5b3c76ba3b1a6a01978d671b76e3a02506af"
+        }
+      },
+      {
+        "definition": {
+          "basis": {
+            "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+            "type": "design_assumption"
+          },
+          "domain": "zones",
+          "id": "3652e7cf5e60442d8f3f06f09fe85e381c57580583f349b9a6abb5a6a8842eed",
+          "limit": 3.1,
+          "metric": "height",
+          "relation": "at_most",
+          "scope": {
+            "option": 5,
+            "story": 0,
+            "type": "candidate"
+          },
+          "title": "概念试算：Zone概念净高≤3.1m（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+              "type": "design_assumption"
+            },
+            "domain": "zones",
+            "id": "3652e7cf5e60442d8f3f06f09fe85e381c57580583f349b9a6abb5a6a8842eed",
+            "limit": 3.1,
+            "metric": "height",
+            "relation": "at_most",
+            "scope": {
+              "option": 5,
+              "story": 0,
+              "type": "candidate"
+            },
+            "title": "概念试算：Zone概念净高≤3.1m（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                141
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 2.8
+            },
+            {
+              "ids": [
+                142
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 3.0
+            }
+          ],
+          "source_sha256": "e1501906a2ea532e42cb2ff5966c99de98a823d76a5d00a72bdc29a7908be674"
+        }
+      },
+      {
+        "definition": {
+          "basis": {
+            "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+            "type": "design_assumption"
+          },
+          "domain": "zones",
+          "id": "6ce68753260f439fa2c85a52714aa2fb53fb48d7ec8d4a5aab13dc2680273a0b",
+          "limit": 70.0,
+          "metric": "footprint_area_sum",
+          "relation": "at_most",
+          "scope": {
+            "option": 5,
+            "story": 0,
+            "type": "candidate"
+          },
+          "title": "概念试算：Zone作者面积合计≤70㎡（假设）"
+        },
+        "report": {
+          "generation": 1,
+          "input_definition": {
+            "basis": {
+              "note": "验收用概念设计假设，不是实测、核准或法定指标；作者几何扣孔，重叠对象分别计量。",
+              "type": "design_assumption"
+            },
+            "domain": "zones",
+            "id": "6ce68753260f439fa2c85a52714aa2fb53fb48d7ec8d4a5aab13dc2680273a0b",
+            "limit": 70.0,
+            "metric": "footprint_area_sum",
+            "relation": "at_most",
+            "scope": {
+              "option": 5,
+              "story": 0,
+              "type": "candidate"
+            },
+            "title": "概念试算：Zone作者面积合计≤70㎡（假设）"
+          },
+          "rows": [
+            {
+              "ids": [
+                141,
+                142
+              ],
+              "reason": "Explicit design assumption; not a measured or statutory limit",
+              "state": "pass",
+              "value": 64.97000000953673
+            }
+          ],
+          "source_sha256": "bab95a7710bd8cb065c872e0188012b51b5cbfe94a06a649ea4c2287d5aff055"
+        }
+      }
+    ]
+  }
+}

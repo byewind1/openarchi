@@ -24,7 +24,7 @@ __pycache__/
 /docs/development/intelligent-design-foundation/
 /docs/development/**/runs/
 # Private product review project and local runnable preview (2026-11-14)
-/OpenArchi-阶段产品评审-20261114/
+/OpenArchi-*-20261114/
 # Local execution records and raw research are not public build inputs.
 /tools/mcp-eval/*
 !/tools/mcp-eval/run.py

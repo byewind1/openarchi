@@ -936,6 +936,10 @@ impl AtelierApp {
         pos: Pos2,
     ) -> Option<(Point, Vec<u64>, f64)> {
         let selected = self.host.document.editor.selection_ids();
+        if selected.is_empty() {
+            return None;
+        }
+        let selected_set: std::collections::HashSet<u64> = selected.iter().copied().collect();
         let filter = self.model_view_filter(&selected);
         let visible: Vec<_> = self
             .host
@@ -945,10 +949,15 @@ impl AtelierApp {
             .elements
             .iter()
             .filter(|e| {
-                selected.contains(&e.id) && filter.includes(&self.host.document.editor.project, e)
+                selected_set.contains(&e.id)
+                    && matches!(e.shape, Shape::Wall { .. })
+                    && filter.includes(&self.host.document.editor.project, e)
             })
             .map(|e| e.id)
             .collect();
+        if visible.is_empty() {
+            return None;
+        }
         let mut best: Option<(f64, Point, Vec<u64>, f64)> = None;
         let mut stories: Vec<_> = self
             .host
@@ -1048,6 +1057,10 @@ impl AtelierApp {
         pos: Pos2,
     ) -> Option<(u64, Option<usize>, Point, f64)> {
         let ids = self.host.document.editor.selection_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        let selected_set: std::collections::HashSet<u64> = ids.iter().copied().collect();
         let filter = self.model_view_filter(&ids);
         let mut best = None;
         for wall in self
@@ -1058,7 +1071,8 @@ impl AtelierApp {
             .elements
             .iter()
             .filter(|e| {
-                ids.contains(&e.id)
+                selected_set.contains(&e.id)
+                    && matches!(e.shape, Shape::Wall { .. })
                     && filter.includes(&self.host.document.editor.project, e)
                     && self
                         .host

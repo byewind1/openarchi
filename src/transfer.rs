@@ -59,7 +59,16 @@ impl TransferType {
             Shape::Zone { .. }
             | Shape::GsmObject { .. }
             | Shape::Railing { .. }
+            | Shape::Lamp { .. }
+            | Shape::CurtainWall { .. }
+            | Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. }
             | Shape::Morph { .. } => None,
+            Shape::Ramp { .. } => None,
             Shape::Drafting { spec } => Some(match spec.geometry {
                 crate::drafting::DraftingGeometry::Annotation { .. }
                 | crate::drafting::DraftingGeometry::Spline { .. }
@@ -76,10 +85,11 @@ impl TransferType {
             Shape::Slab { .. } => Some(Self::Slab),
             Shape::Stair { .. } => Some(Self::Stair),
             Shape::Polyline { .. } => Some(Self::Polyline),
-            Shape::Opening { kind, .. } => Some(match kind {
-                OpeningKind::Door => Self::Door,
-                OpeningKind::Window => Self::Window,
-            }),
+            Shape::Opening { kind, .. } => match kind {
+                OpeningKind::Door => Some(Self::Door),
+                OpeningKind::Window => Some(Self::Window),
+                OpeningKind::Void => None,
+            },
         }
     }
 }
@@ -499,6 +509,14 @@ pub fn apply_pick_up_defaults(source: &Element, set: &TransferSettings) -> Picke
             Shape::Zone { .. }
             | Shape::GsmObject { .. }
             | Shape::Railing { .. }
+            | Shape::Lamp { .. }
+            | Shape::CurtainWall { .. }
+            | Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. }
             | Shape::Morph { .. } => {}
             Shape::Roof { .. } | Shape::Beam { .. } | Shape::Column { .. } => {
                 picked.model_shape = Some(source.shape.clone());
@@ -524,6 +542,7 @@ pub fn apply_pick_up_defaults(source: &Element, set: &TransferSettings) -> Picke
                 spec.end = crate::stairs::StairSpec::default().end;
                 picked.stair_spec = Some(spec);
             }
+            Shape::Ramp { .. } => {}
             Shape::Opening {
                 kind,
                 width,

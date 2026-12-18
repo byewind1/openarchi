@@ -24,7 +24,7 @@ fn params() -> Parameters {
 }
 #[test]
 fn rule_shared_transactions_parameters_roundtrip_manual_protection_and_undo() {
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let root = std::env::temp_dir().join(format!("oa-param-{}", id()));
     host.configure_operation_journal(Some(root.join("journal")))
         .unwrap();

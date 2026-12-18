@@ -56,18 +56,28 @@ fn legacy_hash_only_before_image_keeps_exact_reconciliation_without_inventing_re
             .to_string()
             .contains("mass_space_figure_sources")
     );
+    // The journal now persists v2; rebuild an equivalent legacy v1 wire from
+    // the materialized records to exercise the hash-only before-image path.
+    let keys: Vec<String> = {
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        on_disk["records"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    let materialized = journal.records().unwrap();
+    assert_eq!(keys.len(), materialized.len());
+    let mut wire_records = serde_json::Map::new();
+    for (stored_key, record) in keys.iter().zip(materialized) {
+        let mut value = serde_json::to_value(record).unwrap();
+        value.as_object_mut().unwrap().remove("before_image");
+        wire_records.insert(stored_key.clone(), value);
+    }
     drop(journal);
-    let mut wire: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    wire["records"]
-        .as_object_mut()
-        .unwrap()
-        .values_mut()
-        .next()
-        .unwrap()
-        .as_object_mut()
-        .unwrap()
-        .remove("before_image");
+    let wire = serde_json::json!({"version": 1, "records": wire_records});
     std::fs::write(&path, serde_json::to_vec(&wire).unwrap()).unwrap();
     let journal = Journal::open(path).unwrap();
     assert!(journal.get(&id).unwrap().unwrap().before_image.is_none());

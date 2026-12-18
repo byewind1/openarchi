@@ -59,6 +59,7 @@ fn create_layout(project: &mut Project, view_id: u64, update_mode: UpdateMode) -
             name: "A-01 总平面".into(),
             view_id,
             update_mode,
+            source: None,
         },
     );
     project.drawings.publication.layouts.last().unwrap().id
@@ -315,7 +316,8 @@ fn publication_rotated_bounds_and_paper_units_do_not_rescale_silently() {
             &Edit::CreateLayout {
                 name: "A3".into(),
                 view_id: 1,
-                update_mode: UpdateMode::Automatic
+                update_mode: UpdateMode::Automatic,
+                source: None,
             }
         )
         .unwrap_err()
@@ -454,6 +456,7 @@ fn publication_switching_automatic_to_manual_freezes_current_not_old_cache() {
             name: old.name,
             view_id: view,
             update_mode: UpdateMode::Manual,
+            source: None,
         },
     );
     assert_eq!(layout(&project, id).unwrap().snapshot, current);

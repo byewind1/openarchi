@@ -307,9 +307,19 @@ fn integrity_hash_still_covers_history_and_corrupt_log_is_never_rehashed() {
     drop(j);
     let mut raw: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let records = raw["records"].as_object_mut().unwrap();
-    let record = records.values_mut().next().unwrap();
-    record["after_image"]["job_archive"]["records"][0]["bundle"]["cancel_requested"] = true.into();
+    // Journal v2 stores non-element project fields in content-addressed section
+    // blobs; corrupt the job-archive section and prove self-hash rejection.
+    let archive = raw["section_blobs"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .find(|blob| {
+            blob["records"]
+                .as_array()
+                .is_some_and(|records| !records.is_empty())
+        })
+        .unwrap();
+    archive["records"][0]["bundle"]["cancel_requested"] = true.into();
     let changed = serde_json::to_vec(&raw).unwrap();
     std::fs::write(&path, &changed).unwrap();
     assert!(Journal::open(path.clone()).is_err());

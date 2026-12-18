@@ -19,7 +19,7 @@ fn setup() -> (ApplicationHost, PathBuf) {
     image::RgbaImage::from_pixel(32, 24, image::Rgba([230, 220, 190, 255]))
         .save(&image)
         .unwrap();
-    let mut project = common::synthetic_building_98();
+    let mut project = common::legacy_villa_98();
     project
         .drawings
         .pages

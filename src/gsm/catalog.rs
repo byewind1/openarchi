@@ -592,3 +592,95 @@ pub fn restore_installed(cancelled: &AtomicBool) -> Result<(Catalogue, Vec<Strin
     }
     Ok((catalogue, errors))
 }
+
+// ---------------------------------------------------------------------------
+// Native HSF catalogue (no converter, no Archicad installation required)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HsfInspect {
+    /// A single HSF object folder or a library root of HSF object folders.
+    pub path: PathBuf,
+    #[serde(default)]
+    pub offset: usize,
+    #[serde(default = "default_limit")]
+    pub limit: usize,
+    #[serde(default)]
+    pub include_instance: bool,
+}
+
+/// Build a read-only catalogue directly from native HSF folders. This mirrors
+/// `inspect_uncached` entry semantics without any converter or extraction step.
+pub fn inspect_hsf(request: &HsfInspect, cancelled: &AtomicBool) -> Result<Catalogue, String> {
+    if !(1..=50).contains(&request.limit) || request.offset > 4096 {
+        return Err("INVALID_GSM_PAGE".into());
+    }
+    let objects = source::discover_hsf_objects(&request.path)?;
+    let mut entries = Vec::new();
+    for dir in objects {
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("GSM_CANCELLED".into());
+        }
+        let name = dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        match source::load_hsf_object(&dir) {
+            Ok(object) => {
+                let mut instance = None;
+                let mut error = None;
+                let mut warnings = Vec::new();
+                let mut parameter_rules = BTreeMap::new();
+                match Bundle::new(
+                    object.definition.clone(),
+                    super::Library::new(),
+                    object.identity.clone(),
+                ) {
+                    Ok(bundle) => {
+                        let candidate = Instance {
+                            bundle: Arc::new(bundle),
+                            material_bindings: Default::default(),
+                            random_seed: 0,
+                            parameters: BTreeMap::new(),
+                            position: crate::model::Point::new(0., 0.),
+                            rotation_degrees: 0.,
+                            bottom_offset: 0.,
+                        };
+                        match candidate.evaluate() {
+                            Ok(result) => {
+                                warnings = result.warnings;
+                                parameter_rules = result.parameter_rules;
+                            }
+                            Err(e) => error = Some(e),
+                        }
+                        instance = Some(candidate);
+                    }
+                    Err(e) => error = Some(e),
+                }
+                entries.push(Entry {
+                    path: object.path,
+                    name,
+                    instance,
+                    error,
+                    warnings,
+                    parameter_rules,
+                });
+            }
+            Err(error) => entries.push(Entry {
+                path: dir,
+                name,
+                instance: None,
+                error: Some(error),
+                warnings: Vec::new(),
+                parameter_rules: BTreeMap::new(),
+            }),
+        }
+    }
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Catalogue {
+        source: request.path.clone(),
+        entries,
+    })
+}

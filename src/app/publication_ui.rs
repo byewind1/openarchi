@@ -3,6 +3,101 @@ use super::*;
 use crate::publication::{self as publication, Edit, ItemKind, UpdateMode};
 use std::sync::mpsc::{Receiver, channel};
 
+fn viewpoint_kind_name(
+    language: UiLanguage,
+    kind: publication::LayoutViewpointKind,
+) -> &'static str {
+    match kind {
+        publication::LayoutViewpointKind::Section => language.translate("Section"),
+        publication::LayoutViewpointKind::Elevation => language.translate("Elevation"),
+        publication::LayoutViewpointKind::InteriorElevation => {
+            language.translate("Interior Elevation")
+        }
+        publication::LayoutViewpointKind::Detail => language.translate("Detail"),
+        publication::LayoutViewpointKind::Document3d => language.translate("3D Document"),
+    }
+}
+
+/// Collapsed source selector text: kind plus the referenced viewpoint name so
+/// the closed dropdown still identifies which section/elevation/detail it uses.
+fn layout_source_label(
+    language: UiLanguage,
+    project: &Project,
+    source: &Option<publication::LayoutSource>,
+) -> String {
+    match source {
+        None => language.translate("Saved view").to_string(),
+        Some(publication::LayoutSource::SavedView { .. }) => {
+            language.translate("Saved view").to_string()
+        }
+        Some(publication::LayoutSource::Viewpoint {
+            viewpoint_kind,
+            id,
+            marker_id,
+            ..
+        }) => {
+            let vps = &project.drawings.viewpoints;
+            let kind = viewpoint_kind_name(language, *viewpoint_kind);
+            let name = match viewpoint_kind {
+                publication::LayoutViewpointKind::Section => vps
+                    .sections
+                    .iter()
+                    .find(|s| s.id == *id)
+                    .map(|s| s.name.clone()),
+                publication::LayoutViewpointKind::Elevation => vps
+                    .elevations
+                    .iter()
+                    .find(|e| e.id == *id)
+                    .map(|e| e.name.clone()),
+                publication::LayoutViewpointKind::InteriorElevation => vps
+                    .interior_elevations
+                    .iter()
+                    .find(|g| g.id == *id)
+                    .and_then(|g| {
+                        marker_id
+                            .and_then(|mid| g.markers.iter().find(|m| m.id == mid))
+                            .map(|m| format!("{} / {}", g.name, m.name))
+                            .or_else(|| Some(g.name.clone()))
+                    }),
+                publication::LayoutViewpointKind::Detail => vps
+                    .details
+                    .iter()
+                    .find(|d| d.id == *id)
+                    .map(|d| d.name.clone()),
+                publication::LayoutViewpointKind::Document3d => vps
+                    .documents_3d
+                    .iter()
+                    .find(|d| d.id == *id)
+                    .map(|d| d.name.clone()),
+            };
+            match name {
+                Some(name) if !name.is_empty() => format!("{kind}: {name}"),
+                _ => kind.to_string(),
+            }
+        }
+        Some(publication::LayoutSource::Schedule {
+            schedule_name,
+            page_index,
+        }) => {
+            let kind = language.translate("Schedule");
+            match page_index {
+                Some(page) if *page > 1 => format!("{kind}: {schedule_name} · #{page}"),
+                _ => format!("{kind}: {schedule_name}"),
+            }
+        }
+    }
+}
+
+/// Scale carried by a Detail viewpoint itself (used when creating a layout
+/// source so Detail keeps its own drawing scale instead of a hardcoded one).
+fn detail_scale(detail: &crate::viewpoint_projections::DetailViewpoint) -> u32 {
+    let scale = match &detail.mode {
+        crate::viewpoint_projections::DetailMode::Independent { scale } => *scale,
+        crate::viewpoint_projections::DetailMode::DerivedPlan { scale, .. } => *scale,
+    };
+    scale.clamp(1., 10_000.) as u32
+}
+
 #[derive(Default)]
 pub(super) struct PublicationUi {
     open: bool,
@@ -37,6 +132,7 @@ struct Draft {
     use_current_settings: bool,
     view: u64,
     mode: UpdateMode,
+    source: Option<publication::LayoutSource>,
     layouts: Vec<u64>,
     revision: u64,
 }
@@ -62,15 +158,17 @@ impl Draft {
             },
             (ItemKind::Layout, None) => Edit::CreateLayout {
                 name: self.name.clone(),
-                view_id: self.view,
+                view_id: if self.source.is_some() { 0 } else { self.view },
                 update_mode: self.mode,
+                source: self.source.clone(),
             },
             (ItemKind::Layout, Some(id)) => Edit::UpdateLayout {
                 id,
                 expected_sha256: self.expected.clone(),
                 name: self.name.clone(),
-                view_id: self.view,
+                view_id: if self.source.is_some() { 0 } else { self.view },
                 update_mode: self.mode,
+                source: self.source.clone(),
             },
             (ItemKind::Set, None) => Edit::CreateSet {
                 name: self.name.clone(),
@@ -191,6 +289,7 @@ impl AtelierApp {
             use_current_settings: false,
             view: 0,
             mode: UpdateMode::Automatic,
+            source: None,
             layouts: vec![],
             revision: e.revision,
         };
@@ -227,6 +326,7 @@ impl AtelierApp {
                     d.expected = publication::hash(v)?;
                     d.view = v.view_id;
                     d.mode = v.update_mode;
+                    d.source = v.source.clone();
                 }
                 (ItemKind::Layout, None) => {
                     d.view = if let Some((ItemKind::View, id)) = self.publication_ui.selected {
@@ -236,8 +336,8 @@ impl AtelierApp {
                             .publication
                             .views
                             .first()
-                            .ok_or("Save a plan view first")?
-                            .id
+                            .map(|v| v.id)
+                            .unwrap_or(0)
                     };
                     d.name = format!("A-{:03}", p.drawings.publication.layouts.len() + 1);
                 }
@@ -272,6 +372,36 @@ impl AtelierApp {
             }
             Err(e) => self.publication_ui.status = e,
         }
+        self.publication_ui.open = true;
+    }
+    /// Open the shared publication draft from the model schedule window with
+    /// this schedule preselected as the A3 layout source. No saved plan view
+    /// is required.
+    pub(super) fn open_schedule_layout_draft(&mut self, schedule_name: String) {
+        self.publication_guard();
+        let e = &self.host.document.editor;
+        let p = &e.project;
+        self.publication_ui.draft = Some(Draft {
+            kind: ItemKind::Layout,
+            id: None,
+            expected: String::new(),
+            name: format!("A-{:03}", p.drawings.publication.layouts.len() + 1),
+            story: e.story,
+            worksheet: p.plan_options.active_worksheet,
+            crop: [0., 0., 10., 10.],
+            scale: p.plan_options.drawing_scale,
+            use_current_settings: false,
+            view: 0,
+            mode: UpdateMode::Automatic,
+            source: Some(publication::LayoutSource::Schedule {
+                schedule_name,
+                page_index: None,
+            }),
+            layouts: vec![],
+            revision: e.revision,
+        });
+        self.publication_ui.selected = None;
+        self.publication_ui.status.clear();
         self.publication_ui.open = true;
     }
     fn publication_prepare(&mut self, edit: Edit) {
@@ -427,9 +557,9 @@ impl AtelierApp {
                 let p = &e.project;
                 if kind == ItemKind::Layout {
                     if let Ok(l) = publication::layout(p, id) {
-                        state.source_stale = publication::saved_view(p, l.view_id)
-                            .and_then(|v| publication::source_hash(p, v))
-                            .is_ok_and(|h| h != l.snapshot.source_sha256);
+                        state.source_stale =
+                            publication::source_fingerprint(p, &l.effective_source())
+                                .is_ok_and(|h| h != l.snapshot.source_sha256);
                     }
                 }
                 let page = (|| -> Result<publication::output::Page, String> {
@@ -573,17 +703,198 @@ impl AtelierApp {
                         }
                         ItemKind::Layout => {
                             ui.label("A3 · 420 × 297 mm · 10 mm");
-                            ComboBox::from_id_salt("publication-view")
-                                .selected_text(
-                                    publication::saved_view(&e.project, d.view)
-                                        .map(|v| v.name.clone())
-                                        .unwrap_or_default(),
-                                )
+                            ui.label(language.translate("Drawing source"));
+                            let vps = &e.project.drawings.viewpoints;
+                            let source_text = layout_source_label(language, &e.project, &d.source);
+                            ComboBox::from_id_salt("publication-layout-source")
+                                .selected_text(source_text)
                                 .show_ui(ui, |ui| {
-                                    for v in &e.project.drawings.publication.views {
-                                        ui.selectable_value(&mut d.view, v.id, &v.name);
+                                    ui.selectable_value(
+                                        &mut d.source,
+                                        None,
+                                        language.translate("Saved view"),
+                                    );
+                                    for schedule in &e.project.schedules {
+                                        ui.selectable_value(
+                                            &mut d.source,
+                                            Some(publication::LayoutSource::Schedule {
+                                                schedule_name: schedule.name.clone(),
+                                                page_index: None,
+                                            }),
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("Schedule"),
+                                                schedule.name
+                                            ),
+                                        );
+                                    }
+                                    for s in &vps.sections {
+                                        ui.selectable_value(
+                                            &mut d.source,
+                                            Some(publication::LayoutSource::Viewpoint {
+                                                viewpoint_kind:
+                                                    publication::LayoutViewpointKind::Section,
+                                                id: s.id,
+                                                marker_id: None,
+                                                crop_m: None,
+                                                scale: s.spec.scale.max(1.) as u32,
+                                            }),
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("Section"),
+                                                s.name
+                                            ),
+                                        );
+                                    }
+                                    for el in &vps.elevations {
+                                        ui.selectable_value(
+                                            &mut d.source,
+                                            Some(publication::LayoutSource::Viewpoint {
+                                                viewpoint_kind:
+                                                    publication::LayoutViewpointKind::Elevation,
+                                                id: el.id,
+                                                marker_id: None,
+                                                crop_m: None,
+                                                scale: el.spec.scale.max(1.) as u32,
+                                            }),
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("Elevation"),
+                                                el.name
+                                            ),
+                                        );
+                                    }
+                                    for g in &vps.interior_elevations {
+                                        for m in &g.markers {
+                                            ui.selectable_value(
+                                                &mut d.source,
+                                                Some(publication::LayoutSource::Viewpoint {
+                                                    viewpoint_kind: publication::
+                                                        LayoutViewpointKind::InteriorElevation,
+                                                    id: g.id,
+                                                    marker_id: Some(m.id),
+                                                    crop_m: None,
+                                                    scale: m.scale.max(1.) as u32,
+                                                }),
+                                                format!(
+                                                    "{}: {} / {}",
+                                                    language.translate("Interior Elevation"),
+                                                    g.name,
+                                                    m.name
+                                                ),
+                                            );
+                                        }
+                                    }
+                                    for dt in &vps.details {
+                                        let scale = detail_scale(dt);
+                                        ui.selectable_value(
+                                            &mut d.source,
+                                            Some(publication::LayoutSource::Viewpoint {
+                                                viewpoint_kind:
+                                                    publication::LayoutViewpointKind::Detail,
+                                                id: dt.id,
+                                                marker_id: None,
+                                                crop_m: None,
+                                                scale,
+                                            }),
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("Detail"),
+                                                dt.name
+                                            ),
+                                        );
+                                    }
+                                    for doc in &vps.documents_3d {
+                                        ui.selectable_value(
+                                            &mut d.source,
+                                            Some(publication::LayoutSource::Viewpoint {
+                                                viewpoint_kind:
+                                                    publication::LayoutViewpointKind::Document3d,
+                                                id: doc.id,
+                                                marker_id: None,
+                                                crop_m: None,
+                                                scale: doc.spec.scale.max(1.) as u32,
+                                            }),
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("3D Document"),
+                                                doc.name
+                                            ),
+                                        );
                                     }
                                 });
+                            match &mut d.source {
+                                None => {
+                                    ComboBox::from_id_salt("publication-view")
+                                        .selected_text(
+                                            publication::saved_view(&e.project, d.view)
+                                                .map(|v| v.name.clone())
+                                                .unwrap_or_default(),
+                                        )
+                                        .show_ui(ui, |ui| {
+                                            for v in &e.project.drawings.publication.views {
+                                                ui.selectable_value(&mut d.view, v.id, &v.name);
+                                            }
+                                        });
+                                }
+                                Some(publication::LayoutSource::Viewpoint {
+                                    viewpoint_kind:
+                                        publication::LayoutViewpointKind::InteriorElevation,
+                                    id,
+                                    marker_id,
+                                    scale,
+                                    ..
+                                }) => {
+                                    let group =
+                                        vps.interior_elevations.iter().find(|g| g.id == *id);
+                                    if let Some(group) = group {
+                                        let selected = marker_id
+                                            .and_then(|mid| {
+                                                group.markers.iter().find(|m| m.id == mid)
+                                            })
+                                            .map(|m| m.name.clone())
+                                            .unwrap_or_default();
+                                        ComboBox::from_id_salt("publication-ie-marker")
+                                            .selected_text(selected)
+                                            .show_ui(ui, |ui| {
+                                                for m in &group.markers {
+                                                    ui.selectable_value(
+                                                        marker_id,
+                                                        Some(m.id),
+                                                        &m.name,
+                                                    );
+                                                }
+                                            });
+                                    }
+                                    ui.horizontal(|ui| {
+                                        ui.label(language.translate("Scale"));
+                                        ui.label("1 :");
+                                        ui.add(DragValue::new(scale).range(1..=10000));
+                                    });
+                                }
+                                Some(publication::LayoutSource::Viewpoint { scale, .. }) => {
+                                    ui.horizontal(|ui| {
+                                        ui.label(language.translate("Scale"));
+                                        ui.label("1 :");
+                                        ui.add(DragValue::new(scale).range(1..=10000));
+                                    });
+                                }
+                                Some(publication::LayoutSource::Schedule {
+                                    page_index, ..
+                                }) => {
+                                    ui.horizontal(|ui| {
+                                        ui.label(language.translate("Schedule page"));
+                                        let mut page = (*page_index).unwrap_or(1);
+                                        if ui
+                                            .add(DragValue::new(&mut page).range(1..=1000))
+                                            .changed()
+                                        {
+                                            *page_index = if page <= 1 { None } else { Some(page) };
+                                        }
+                                    });
+                                }
+                                Some(_) => {}
+                            }
                             ui.radio_value(
                                 &mut d.mode,
                                 UpdateMode::Automatic,
@@ -770,6 +1081,8 @@ impl AtelierApp {
                                         set_id: id,
                                         output_dir: dir.clone(),
                                         request_id: request_id.clone(),
+                                        auto_grid_dimensions: None,
+                                        title_block: None,
                                     };
                                     let (tx, rx) = channel();
                                     state.publish = Some(rx);
@@ -1177,6 +1490,7 @@ mod tests {
                 name: "A3 layout".into(),
                 view_id: 1,
                 update_mode: UpdateMode::Automatic,
+                source: None,
             },
             Edit::CreateSet {
                 name: "PDF issue".into(),

@@ -18,6 +18,19 @@ impl ChangeService {
     /// Called by the host before dispatch. Only an explicit native grant may reset a suspension.
     /// Environment-enabled endpoints bind once to their first observed application document.
     pub fn observe_document(&mut self, editor: &Editor) {
+        {
+            let target = self.read.target(editor);
+            let stale =
+                self.pending_write_request
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(session, project)| {
+                        *session != target.document_session_id || *project != target.project_id
+                    });
+            if stale {
+                self.pending_write_request.borrow_mut().take();
+            }
+        }
         // Native Undo/open may remove the task. Revocation never creates authority.
         if self.object_task_scope.as_ref().is_some_and(|g| {
             g.project_id == editor.project_identity()
@@ -56,6 +69,7 @@ impl ChangeService {
     }
     /// Trusted native/library grant; not exposed as an automation method.
     pub fn authorize_current(&mut self, editor: &Editor) {
+        self.pending_write_request.borrow_mut().take();
         if self
             .object_task_scope
             .as_ref()
@@ -109,7 +123,7 @@ impl ChangeService {
     }
     pub(super) fn check_write_grant(&mut self, editor: &Editor) -> Result<(), Value> {
         self.observe_document(editor);
-        self.write_authorization(editor)
+        self.write_attempt_authorization(editor)
     }
     pub fn authorization_status(&self, editor: &Editor) -> Value {
         let blocked = self.remote_interaction_blocked || editor.model_input_active();

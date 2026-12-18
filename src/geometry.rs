@@ -132,7 +132,16 @@ pub fn wall_reference_line(e: &Element) -> Option<(Point, Point)> {
         | Shape::Column { .. }
         | Shape::Slab { .. }
         | Shape::Stair { .. }
+        | Shape::Ramp { .. }
         | Shape::Railing { .. }
+        | Shape::CurtainWall { .. }
+        | Shape::VoidOpening { .. }
+        | Shape::WallEnd { .. }
+        | Shape::CornerWindow { .. }
+        | Shape::Skylight { .. }
+        | Shape::Mesh { .. }
+        | Shape::Shell { .. }
+        | Shape::Lamp { .. }
         | Shape::Morph { .. }
         | Shape::Polyline { .. }
         | Shape::Drafting { .. }
@@ -348,6 +357,116 @@ pub fn footprint(e: &Element) -> [Point; 4] {
                 });
             [lo, Point::new(hi.x, lo.y), hi, Point::new(lo.x, hi.y)]
         }
+        Shape::VoidOpening { ref spec } => spec
+            .snapshot(0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or_else(|_| {
+                let p = Point::new(spec.position[0], spec.position[1]);
+                [p; 4]
+            }),
+        Shape::WallEnd { ref spec } => spec
+            .snapshot_resolved(
+                spec.position,
+                spec.angle_degrees.to_radians(),
+                spec.width_m,
+                spec.height_m,
+                0.,
+            )
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([spec.position; 4]),
+        Shape::CornerWindow { ref spec } => spec
+            .snapshot(0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([spec.corner; 4]),
+        Shape::Skylight { ref spec } => spec
+            .snapshot_resolved(
+                spec.elevation_offset_m,
+                spec.azimuth_degrees,
+                spec.pitch_degrees,
+            )
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([spec.center; 4]),
+        Shape::Mesh { ref spec } => spec
+            .snapshot(0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([Point::default(); 4]),
+        Shape::Shell { ref spec } => spec
+            .snapshot(0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or_else(|_| {
+                let p = Point::new(spec.origin[0], spec.origin[1]);
+                [p; 4]
+            }),
+        Shape::CurtainWall { ref spec } => crate::curtain_wall::snapshot(spec, 0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([spec.start, spec.end, spec.end, spec.start]),
+        Shape::Lamp { ref spec } => crate::lamp::snapshot(spec, 0.)
+            .map(|g| {
+                let [a, b] = g.bounds;
+                [
+                    Point::new(a.x, a.y),
+                    Point::new(b.x, a.y),
+                    Point::new(b.x, b.y),
+                    Point::new(a.x, b.y),
+                ]
+            })
+            .unwrap_or([Point::new(f64::NAN, f64::NAN); 4]),
         Shape::Railing { ref spec } => crate::railing::snapshot(spec, 0.)
             .map(|g| {
                 let [a, b] = g.bounds;
@@ -360,6 +479,9 @@ pub fn footprint(e: &Element) -> [Point; 4] {
             })
             .unwrap_or([Point::new(f64::NAN, f64::NAN); 4]),
         Shape::Stair { ref spec } => crate::stairs::generate(spec, 0.0)
+            .map(|geometry| geometry.footprint)
+            .unwrap_or([spec.start; 4]),
+        Shape::Ramp { ref spec } => crate::ramp::generate(spec, 0.0)
             .map(|geometry| geometry.footprint)
             .unwrap_or([spec.start; 4]),
         Shape::Polyline {
@@ -630,7 +752,19 @@ pub fn element_plan_outline_on_story(
     story: u32,
 ) -> Vec<Point> {
     // A railing has disconnected member outlines, never one invented hull.
-    if matches!(element.shape, Shape::Railing { .. } | Shape::Morph { .. }) {
+    if matches!(
+        element.shape,
+        Shape::Railing { .. }
+            | Shape::Morph { .. }
+            | Shape::Lamp { .. }
+            | Shape::CurtainWall { .. }
+            | Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. }
+    ) {
         return Vec::new();
     }
     if matches!(element.shape, Shape::Drafting { .. }) {
@@ -661,6 +795,11 @@ pub fn element_plan_outline_on_story(
     }
     if matches!(element.shape, Shape::Stair { .. }) {
         return crate::stair_geometry::derive(project, element)
+            .map(|g| g.geometry.source.plan_outline.clone())
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Ramp { .. }) {
+        return crate::ramp_geometry::derive(project, element)
             .map(|g| g.geometry.source.footprint.to_vec())
             .unwrap_or_default();
     }
@@ -693,6 +832,46 @@ pub fn element_plan_paths_on_story(
 ) -> Vec<Vec<Point>> {
     if matches!(element.shape, Shape::Morph { .. }) {
         return crate::morph::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::VoidOpening { .. }) {
+        return crate::void_opening::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::WallEnd { .. }) {
+        return crate::wall_end::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::CornerWindow { .. }) {
+        return crate::corner_window::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Skylight { .. }) {
+        return crate::skylight::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Mesh { .. }) {
+        return crate::mesh_element::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Shell { .. }) {
+        return crate::shell_element::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::CurtainWall { .. }) {
+        return crate::curtain_wall::derive(project, element)
+            .map(|g| g.geometry.plan_paths)
+            .unwrap_or_default();
+    }
+    if matches!(element.shape, Shape::Lamp { .. }) {
+        return crate::lamp::derive(project, element)
             .map(|g| g.geometry.plan_paths)
             .unwrap_or_default();
     }
@@ -1368,8 +1547,21 @@ pub fn element_edit_nodes(project: &Project, e: &Element) -> Vec<Point> {
             .iter()
             .map(|p| Point::new(p[0], p[1]))
             .collect(),
+        Shape::VoidOpening { ref spec } => vec![Point::new(spec.position[0], spec.position[1])],
+        Shape::WallEnd { ref spec } => vec![spec.position],
+        Shape::CornerWindow { ref spec } => vec![spec.corner],
+        Shape::Skylight { ref spec } => vec![spec.center],
+        Shape::Mesh { ref spec } => spec
+            .boundary
+            .iter()
+            .map(|p| Point::new(p[0], p[1]))
+            .collect(),
+        Shape::Shell { ref spec } => vec![Point::new(spec.origin[0], spec.origin[1])],
+        Shape::CurtainWall { ref spec } => vec![spec.start, spec.end],
+        Shape::Lamp { ref spec } => vec![Point::new(spec.position.x, spec.position.y)],
         Shape::Railing { ref spec } => vec![spec.start, spec.end],
         Shape::Stair { .. } => footprint(e).into_iter().collect(),
+        Shape::Ramp { .. } => footprint(e).into_iter().collect(),
         Shape::Polyline { ref points, .. } => points.clone(),
         Shape::Opening { .. } => element_footprint(project, e).into_iter().collect(),
     }
@@ -1415,6 +1607,38 @@ pub fn element_has_node_in_polygon(project: &Project, e: &Element, polygon: &[Po
 pub fn element_intersects_polygon(project: &Project, e: &Element, polygon: &[Point]) -> bool {
     if matches!(e.shape, Shape::Morph { .. }) {
         return crate::morph::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::VoidOpening { .. }) {
+        return crate::void_opening::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::WallEnd { .. }) {
+        return crate::wall_end::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::CornerWindow { .. }) {
+        return crate::corner_window::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Skylight { .. }) {
+        return crate::skylight::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Mesh { .. }) {
+        return crate::mesh_element::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Shell { .. }) {
+        return crate::shell_element::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::CurtainWall { .. }) {
+        return crate::curtain_wall::derive(project, e)
+            .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
+    }
+    if matches!(e.shape, Shape::Lamp { .. }) {
+        return crate::lamp::derive(project, e)
             .is_ok_and(|g| triangles_intersect_polygon(&g.geometry.plan_triangles, polygon));
     }
     if matches!(e.shape, Shape::Railing { .. }) {
@@ -1571,6 +1795,70 @@ pub fn element_fully_inside_polygon(project: &Project, e: &Element, polygon: &[P
                 .all(|t| path_fully_inside_polygon(t, true, polygon))
         });
     }
+    if matches!(e.shape, Shape::VoidOpening { .. }) {
+        return crate::void_opening::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::WallEnd { .. }) {
+        return crate::wall_end::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::CornerWindow { .. }) {
+        return crate::corner_window::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Skylight { .. }) {
+        return crate::skylight::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Mesh { .. }) {
+        return crate::mesh_element::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Shell { .. }) {
+        return crate::shell_element::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::CurtainWall { .. }) {
+        return crate::curtain_wall::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|path| path_fully_inside_polygon(path, true, polygon))
+        });
+    }
+    if matches!(e.shape, Shape::Lamp { .. }) {
+        return crate::lamp::derive(project, e).is_ok_and(|g| {
+            g.geometry
+                .plan_paths
+                .iter()
+                .all(|p| path_fully_inside_polygon(p, true, polygon))
+        });
+    }
     if matches!(e.shape, Shape::Railing { .. }) {
         return crate::railing::derive(project, e).is_ok_and(|g| {
             g.geometry
@@ -1635,6 +1923,16 @@ fn element_vertical_extent(project: &Project, element: &Element) -> (f64, f64) {
     }
     if matches!(element.shape, Shape::Stair { .. }) {
         return crate::stair_geometry::derive(project, element)
+            .map(|g| {
+                (
+                    g.geometry.display_bounds[0].z,
+                    g.geometry.display_bounds[1].z,
+                )
+            })
+            .unwrap_or((f64::INFINITY, f64::NEG_INFINITY));
+    }
+    if matches!(element.shape, Shape::Ramp { .. }) {
+        return crate::ramp_geometry::derive(project, element)
             .map(|g| {
                 (
                     g.geometry.display_bounds[0].z,
@@ -3404,6 +3702,35 @@ fn hit_plan_impl(
                 }
                 return crate::morph::derive(project,e).is_ok_and(|g|hit(&g.geometry));
             }
+            if matches!(
+                e.shape,
+                Shape::VoidOpening { .. }
+                    | Shape::WallEnd { .. }
+                    | Shape::CornerWindow { .. }
+                    | Shape::Skylight { .. }
+                    | Shape::Mesh { .. }
+                    | Shape::Shell { .. }
+            ) {
+                return element_plan_paths(project, e)
+                    .iter()
+                    .any(|path| contains(p, path) || polygon_edge_distance(p, path) <= tolerance);
+            }
+            if matches!(e.shape, Shape::CurtainWall { .. }) {
+                return crate::curtain_wall::derive(project, e).is_ok_and(|g| {
+                    g.geometry
+                        .plan_paths
+                        .iter()
+                        .any(|path| contains(p, path) || polygon_edge_distance(p, path) <= tolerance)
+                });
+            }
+            if matches!(e.shape, Shape::Lamp { .. }) {
+                return crate::lamp::derive(project, e).is_ok_and(|g| {
+                    g.geometry
+                        .plan_paths
+                        .iter()
+                        .any(|path| contains(p, path) || polygon_edge_distance(p, path) <= tolerance)
+                });
+            }
             if matches!(e.shape, Shape::Railing { .. }) {
                 return crate::railing::derive(project,e).is_ok_and(|g|g.geometry.plan_paths.iter().any(|path|contains(p,path)||polygon_edge_distance(p,path)<=tolerance));
             }
@@ -3569,12 +3896,24 @@ fn plan_hover_kind_impl(
                     nearest_edge = nearest_edge.min(polygon_edge_distance(p, ring));
                 }
             }
-            Shape::Railing { .. } | Shape::Morph { .. } => {
+            Shape::Railing { .. }
+            | Shape::Morph { .. }
+            | Shape::Lamp { .. }
+            | Shape::CurtainWall { .. }
+            | Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. } => {
                 for path in element_plan_paths(project, element) {
                     nearest_edge = nearest_edge.min(polygon_edge_distance(p, &path));
                 }
             }
-            Shape::Beam { .. } | Shape::Column { .. } | Shape::Stair { .. } => {
+            Shape::Beam { .. }
+            | Shape::Column { .. }
+            | Shape::Stair { .. }
+            | Shape::Ramp { .. } => {
                 let corners = element_plan_outline_on_story(project, element, story);
                 for index in 0..corners.len() {
                     nearest_edge = nearest_edge.min(segment_distance(
@@ -3898,6 +4237,25 @@ pub fn polyline_snap_target(
                     .flat_map(|path| path.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
                     .collect(),
             ),
+            Shape::VoidOpening { .. }
+            | Shape::WallEnd { .. }
+            | Shape::CornerWindow { .. }
+            | Shape::Skylight { .. }
+            | Shape::Mesh { .. }
+            | Shape::Shell { .. } => (
+                element_edit_nodes(project, element),
+                element_plan_paths(project, element)
+                    .into_iter()
+                    .flat_map(|path| path.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+                    .collect(),
+            ),
+            Shape::CurtainWall { spec } => {
+                (vec![spec.start, spec.end], vec![(spec.start, spec.end)])
+            }
+            Shape::Lamp { spec } => (
+                vec![Point::new(spec.position.x, spec.position.y)],
+                Vec::new(),
+            ),
             Shape::Railing { spec } => (vec![spec.start, spec.end], vec![(spec.start, spec.end)]),
             Shape::GsmObject { spec } => (
                 element_edit_nodes(project, element),
@@ -3977,7 +4335,10 @@ pub fn polyline_snap_target(
                 section: crate::column::ColumnSection::Circular { .. },
                 ..
             } => (Vec::new(), Vec::new()),
-            Shape::Beam { .. } | Shape::Column { .. } | Shape::Stair { .. } => {
+            Shape::Beam { .. }
+            | Shape::Column { .. }
+            | Shape::Stair { .. }
+            | Shape::Ramp { .. } => {
                 let outline = element_plan_outline(project, element);
                 (
                     outline.to_vec(),
@@ -4098,6 +4459,17 @@ pub fn corners(project: &Project, e: &Element) -> [DVec3; 8] {
             })
             .unwrap_or([DVec3::ZERO; 8]);
     }
+    if matches!(e.shape, Shape::Ramp { .. }) {
+        return crate::ramp_geometry::derive(project, e)
+            .map(|g| {
+                let [lo, hi] = g.geometry.display_bounds;
+                std::array::from_fn(|i| {
+                    let p = g.geometry.source.footprint[i % 4];
+                    DVec3::new(p.x, p.y, if i < 4 { lo.z } else { hi.z })
+                })
+            })
+            .unwrap_or([DVec3::ZERO; 8]);
+    }
 
     if matches!(e.shape, Shape::Column { .. }) {
         return crate::column_geometry::derive(project, e)
@@ -4187,11 +4559,45 @@ pub fn corners(project: &Project, e: &Element) -> [DVec3; 8] {
                 .map(|p| p[2])
                 .fold(f64::NEG_INFINITY, f64::max),
         ),
+        Shape::VoidOpening { .. } => crate::void_opening::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::WallEnd { .. } => crate::wall_end::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::CornerWindow { .. } => crate::corner_window::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::Skylight { .. } => crate::skylight::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::Mesh { .. } => crate::mesh_element::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::Shell { .. } => crate::shell_element::derive(project, e)
+            .map(|g| (g.geometry.bounds[0].z, g.geometry.bounds[1].z))
+            .unwrap_or((base, base)),
+        Shape::CurtainWall { ref spec } => (
+            base + spec.bottom_offset,
+            base + spec.bottom_offset + spec.height,
+        ),
+        Shape::Lamp { ref spec } => crate::lamp::snapshot(spec, base)
+            .map(|g| (g.bounds[0].z, g.bounds[1].z))
+            .unwrap_or((base + spec.position.z, base + spec.position.z)),
         Shape::Railing { ref spec } => (
             base + spec.bottom_offset,
             base + spec.bottom_offset + spec.height,
         ),
         Shape::Stair { ref spec } => (base, base + spec.total_rise),
+        Shape::Ramp { ref spec } => (
+            base + spec.bottom_offset,
+            base + spec.bottom_offset
+                + if spec.total_rise > 0.0 {
+                    spec.total_rise
+                } else {
+                    spec.slab_thickness
+                },
+        ),
         Shape::Polyline { .. } | Shape::Drafting { .. } => (base, base),
         Shape::Opening { sill, height, .. } => (base + sill, base + sill + height),
     };
@@ -4316,6 +4722,118 @@ fn clipped_pick_triangles(
             })?
             .triangles
         }
+        Shape::VoidOpening { .. } => {
+            crate::void_opening::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "VOID_OPENING_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::WallEnd { .. } => {
+            crate::wall_end::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "WALL_END_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::CornerWindow { .. } => {
+            crate::corner_window::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "CORNER_WINDOW_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::Skylight { .. } => {
+            crate::skylight::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "SKYLIGHT_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::Mesh { .. } => {
+            crate::mesh_element::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "MESH_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::Shell { .. } => {
+            crate::shell_element::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "SHELL_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::CurtainWall { .. } => {
+            crate::curtain_wall::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "CURTAIN_WALL_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        Shape::Lamp { .. } => {
+            crate::lamp::derive(project, e)?
+                .geometry
+                .clipped(clip, z)
+                .map_err(|message| {
+                    crate::derived_geometry::GeometryDiagnostic::error(
+                        e.id,
+                        "LAMP_CLIP_FAILED",
+                        "solid",
+                        message,
+                    )
+                })?
+                .triangles
+        }
         Shape::Railing { .. } => {
             crate::railing::derive(project, e)?
                 .geometry
@@ -4335,6 +4853,12 @@ fn clipped_pick_triangles(
                 .clipped(clip, z)?
                 .geometry
                 .mesh
+                .triangles
+        }
+        Shape::Ramp { .. } => {
+            crate::ramp_geometry::derive(project, e)?
+                .geometry
+                .source
                 .triangles
         }
         Shape::Polyline { .. } | Shape::Drafting { .. } => Vec::new(),
@@ -4771,6 +5295,88 @@ impl Camera {
                 }
                 continue;
             }
+            if matches!(e.shape, Shape::VoidOpening { .. }) {
+                if let Ok(g) = crate::void_opening::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::WallEnd { .. }) {
+                if let Ok(g) = crate::wall_end::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::CornerWindow { .. }) {
+                if let Ok(g) = crate::corner_window::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Skylight { .. }) {
+                if let Ok(g) = crate::skylight::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Mesh { .. }) {
+                if let Ok(g) = crate::mesh_element::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Shell { .. }) {
+                if let Ok(g) = crate::shell_element::derive(project, e)
+                    && let Some(t) = g.geometry.ray_hit(origin, dir)
+                    && t < nearest
+                {
+                    nearest = t;
+                    hit = Some(e.id);
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::CurtainWall { .. }) {
+                if let Ok(g) = crate::curtain_wall::derive(project, e) {
+                    if let Ok(Some(t)) = g.geometry.ray_hit(origin, dir)
+                        && t < nearest
+                    {
+                        nearest = t;
+                        hit = Some(e.id);
+                    }
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Lamp { .. }) {
+                if let Ok(g) = crate::lamp::derive(project, e) {
+                    if let Some(t) = g.geometry.ray_hit(origin, dir)
+                        && t < nearest
+                    {
+                        nearest = t;
+                        hit = Some(e.id);
+                    }
+                }
+                continue;
+            }
             if matches!(e.shape, Shape::Railing { .. }) {
                 if let Ok(g) = crate::railing::derive(project, e) {
                     if let Some(t) = g.geometry.ray_hit(origin, dir)
@@ -4784,6 +5390,19 @@ impl Camera {
             }
             if matches!(e.shape, Shape::Stair { .. }) {
                 if let Ok(g) = crate::stair_geometry::derive(project, e) {
+                    for [a, b, c] in g.geometry.source.triangles {
+                        if let Some(t) = ray_triangle(origin, dir, a, b, c)
+                            && t < nearest
+                        {
+                            nearest = t;
+                            hit = Some(e.id);
+                        }
+                    }
+                }
+                continue;
+            }
+            if matches!(e.shape, Shape::Ramp { .. }) {
+                if let Ok(g) = crate::ramp_geometry::derive(project, e) {
                     for [a, b, c] in g.geometry.source.triangles {
                         if let Some(t) = ray_triangle(origin, dir, a, b, c)
                             && t < nearest

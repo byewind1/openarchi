@@ -129,6 +129,8 @@ impl AtelierApp {
                             });
                         });
                     });
+                    ui.separator();
+                    self.ai_access_chip(ui);
                 });
             });
     }

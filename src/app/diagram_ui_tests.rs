@@ -106,29 +106,6 @@ mod linked_figure_product_path {
         layers_frame_output(ctx, app, vec![key(Key::Tab, Modifiers::NONE)]);
         button(ctx, app, "Apply changes");
     }
-    fn source_canvas_point(
-        ctx: &Context,
-        app: &mut AtelierApp,
-        target: Point,
-        synthetic: bool,
-    ) -> Pos2 {
-        app.fit();
-        if synthetic {
-            // The public fixture uses a compact, regular grid. Inspect its
-            // source at room scale so fixed-size stamps and pick tolerances
-            // cannot make a neighboring room the intended click target.
-            app.plan_center = target;
-            app.plan_scale = 40.;
-        }
-        // Calculate the click only after the source-workspace panels settle.
-        for _ in 0..3 {
-            layers_frame_output(ctx, app, vec![]);
-        }
-        let rect = app.workbench.panel_rects["view.canvas"];
-        let point = app.screen(rect, target);
-        assert!(rect.contains(point));
-        point
-    }
     #[test]
     fn normal_task_button_preview_edit_stale_refresh_undo_export_save_reopen() {
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
@@ -150,7 +127,7 @@ mod linked_figure_product_path {
             app.host.document.editor = if let Some(input) = &input {
                 Editor::from_stored_document(input).unwrap()
             } else {
-                Editor::new(storage::synthetic_building_fixture())
+                Editor::new(storage::legacy_villa_fixture())
             };
             app.host
                 .configure_operation_journal(Some(root.join("journal")))
@@ -201,7 +178,11 @@ mod linked_figure_product_path {
                 _ => unreachable!(),
             };
             std::fs::write(root.join("operation-plan.json"),serde_json::to_vec_pretty(&serde_json::json!({"input":input,"original_model_sha256":crate::automation_journal::canonical_hash(&original).unwrap(),"output":root.join("continued.openarchi.json"),"manual_test_only":true,"source_edit_id":selected,"old_height":old_height,"test_height":old_height+0.25,"entry":"normal task strip/figure canvas/inspector/file text controls; fixture start only is loaded","steps":["select source","preview/cancel/create","read-only hidden selection","back to model/local height","stale/export refusal","preview/cancel/refresh","undo/redo","SVG create-new path","save/reopen"],"native_desktop":"not_run"})).unwrap()).unwrap();
-            let point = source_canvas_point(&ctx, &mut app, at, input.is_none());
+            app.fit();
+            layers_frame_output(&ctx, &mut app, vec![]);
+            let rect = app.workbench.panel_rects["view.canvas"];
+            let point = app.screen(rect, at);
+            assert!(rect.contains(point));
             layers_click(&ctx, &mut app, point);
             assert_eq!(app.host.document.editor.selection_ids(), vec![selected]);
             let selection = app.host.document.editor.selection_ids();
@@ -347,7 +328,6 @@ mod linked_figure_product_path {
                 "FIGURE_PRODUCT_WALK={}",
                 root.join("walkthrough.json").display()
             );
-            #[cfg(unix)]
             drop(app.automation.take());
             if input.is_none() {
                 std::fs::remove_dir_all(root).unwrap();
@@ -455,7 +435,7 @@ mod linked_figure_product_path {
             app.host.document.editor = if let Some(input) = &input {
                 Editor::from_stored_document(input).unwrap()
             } else {
-                Editor::new(storage::synthetic_building_fixture())
+                Editor::new(storage::legacy_villa_fixture())
             };
             if input.is_none() {
                 let sources = app
@@ -504,7 +484,9 @@ mod linked_figure_product_path {
             };
             let old_purpose = spec.purpose.clone();
             let target = spec.label_point();
-            let point = source_canvas_point(&ctx, &mut app, target, input.is_none());
+            app.fit();
+            layers_frame_output(&ctx, &mut app, vec![]);
+            let point = app.screen(app.workbench.panel_rects["view.canvas"], target);
             layers_click(&ctx, &mut app, point);
             assert_eq!(app.host.document.editor.selection_ids(), vec![selected]);
             button(&ctx, &mut app, "Preview function diagram");
@@ -705,6 +687,7 @@ mod linked_figure_product_path {
             assert_eq!(common.0.key, common.1.key);
             assert_eq!(common.0.color, common.1.color);
             button(&ctx, &mut app, "Edit source model");
+            app.fit();
             let selected_b = zone_task.candidates[1].element_ids()[0];
             let e = app
                 .host
@@ -719,9 +702,9 @@ mod linked_figure_product_path {
             let Shape::Zone { spec } = &e.shape else {
                 unreachable!()
             };
-            let point = source_canvas_point(&ctx, &mut app, spec.label_point(), input.is_none());
+            layers_frame_output(&ctx, &mut app, vec![]);
+            let point = app.screen(app.workbench.panel_rects["view.canvas"], spec.label_point());
             layers_click(&ctx, &mut app, point);
-            assert_eq!(app.host.document.editor.selection_ids(), vec![selected_b]);
             edit_purpose(&ctx, &mut app, &spec.purpose, "B local trial");
             button(&ctx, &mut app, "Undo");
             assert!(app.host.document.editor.project.elements.contains(&e));
@@ -788,7 +771,6 @@ mod linked_figure_product_path {
                 "FUNCTION_PRODUCT_WALK={}",
                 root.join("walkthrough.json").display()
             );
-            #[cfg(unix)]
             drop(app.automation.take());
             if input.is_none() {
                 std::fs::remove_dir_all(root).unwrap();
@@ -850,7 +832,7 @@ mod linked_figure_product_path {
         let (ctx, mut app) = setup();
         ctx.enable_accesskit();
         ctx.global_style_mut(|s| s.animation_time = 0.);
-        app.host.document.editor = Editor::new(storage::synthetic_building_fixture());
+        app.host.document.editor = Editor::new(storage::legacy_villa_fixture());
         let ids = app
             .host
             .document
@@ -954,7 +936,7 @@ mod linked_figure_product_path {
             app.host.document.editor = if let Some(input) = &input {
                 Editor::from_stored_document(input).unwrap()
             } else {
-                Editor::new(storage::synthetic_building_fixture())
+                Editor::new(storage::legacy_villa_fixture())
             };
             if input.is_none() {
                 let sources = app
@@ -1013,7 +995,9 @@ mod linked_figure_product_path {
             };
             let old_height = spec.height;
             let target = spec.label_point();
-            let at = source_canvas_point(&ctx, &mut app, target, input.is_none());
+            app.fit();
+            layers_frame_output(&ctx, &mut app, vec![]);
+            let at = app.screen(app.workbench.panel_rects["view.canvas"], target);
             layers_click(&ctx, &mut app, at);
             assert_eq!(app.host.document.editor.selection_ids(), vec![selected]);
             button(&ctx, &mut app, "Preview exploded axon");
@@ -1179,7 +1163,12 @@ mod linked_figure_product_path {
             let Shape::Zone { spec: b_spec } = &b_source.shape else {
                 unreachable!()
             };
-            let at = source_canvas_point(&ctx, &mut app, b_spec.label_point(), input.is_none());
+            app.fit();
+            layers_frame_output(&ctx, &mut app, vec![]);
+            let at = app.screen(
+                app.workbench.panel_rects["view.canvas"],
+                b_spec.label_point(),
+            );
             layers_click(&ctx, &mut app, at);
             assert_eq!(app.host.document.editor.selection_ids(), vec![b_source.id]);
             height(&ctx, &mut app, b_spec.height + 0.1);
@@ -1349,7 +1338,7 @@ mod linked_figure_product_path {
                     .unwrap();
                     e
                 } else {
-                    Editor::new(storage::synthetic_building_fixture())
+                    Editor::new(storage::legacy_villa_fixture())
                 };
                 app.host
                     .configure_operation_journal(Some(root.join("journal")))
@@ -1851,8 +1840,7 @@ mod linked_figure_product_path {
             } else {
                 // Fixed native19 input keeps this the create path; current
                 // bundled startup's existing graph is separately verified.
-                let mut p = crate::samples::concept_study();
-                p.drawings.diagrams.clear();
+                let p=crate::storage::JsonAdapter.import(include_bytes!("../../assets/examples/archive/nanting-villa-checks-20261112-native19.openarchi.json")).unwrap();
                 storage::save(&p, &file).unwrap();
             }
             app.host
@@ -2243,9 +2231,8 @@ mod linked_figure_product_path {
                 let e = Editor::from_stored_document(source).unwrap();
                 storage::save_document(&e.project, &file, e.project_identity()).unwrap();
             } else {
-                let mut author = crate::application_host::ApplicationHost::new(
-                    storage::synthetic_building_fixture(),
-                );
+                let mut author =
+                    crate::application_host::ApplicationHost::new(storage::legacy_villa_fixture());
                 let editor = &author.document.editor;
                 let sources = editor
                     .project

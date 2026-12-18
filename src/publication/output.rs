@@ -36,6 +36,32 @@ pub struct Plan {
     source_states: Vec<SourceState>,
     sha256: String,
     original_request: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "super::PublicationOptions::is_default")]
+    options: super::PublicationOptions,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    page_levels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    page_kinds: Vec<PageKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<ResolvedTitle>,
+}
+
+/// Drawing source family, used only by the opt-in title block labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PageKind {
+    Plan,
+    Viewpoint,
+    Schedule,
+}
+
+/// Page-independent title block data resolved once at prepare time.
+#[derive(Clone, Debug, Serialize)]
+struct ResolvedTitle {
+    project_name: String,
+    drawing_number: String,
+    date: String,
+    revision: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -110,22 +136,40 @@ struct Failure {
 /// Capture every automatic drawing now; manual drawings keep their stored scene.
 /// Source warnings remain explicit in the resulting receipt.
 pub fn prepare(project: &Project, set_id: u64) -> Result<Plan, String> {
+    prepare_with_options(project, set_id, &super::PublicationOptions::default())
+}
+
+/// Same capture contract with explicitly enabled optional extras. Default
+/// options produce the identical scene vector and plan fingerprint as before.
+pub fn prepare_with_options(
+    project: &Project,
+    set_id: u64,
+    options: &super::PublicationOptions,
+) -> Result<Plan, String> {
+    options.validate()?;
     let set = super::publisher_set(project, set_id)?;
     if set.layout_ids.is_empty() || set.layout_ids.len() > 32 {
         return Err("PDF publication requires 1 to 32 layouts".into());
     }
     let mut pages = Vec::with_capacity(set.layout_ids.len());
     let mut source_states = Vec::with_capacity(set.layout_ids.len());
+    let mut page_levels = Vec::with_capacity(set.layout_ids.len());
+    let mut page_kinds = Vec::with_capacity(set.layout_ids.len());
     let mut ids = std::collections::HashSet::new();
     for &id in &set.layout_ids {
         if !ids.insert(id) {
             return Err("Publisher set contains a duplicate layout".into());
         }
         let layout = super::layout(project, id)?;
-        let scene = super::render_layout(project, layout)?;
+        let scene = super::render_layout_with_options(project, layout, options)?;
         check_paper_fit(&scene)?;
-        let current_source = super::saved_view(project, layout.view_id)
-            .and_then(|view| super::source_hash(project, view));
+        page_levels.push(source_level(project, layout));
+        page_kinds.push(match layout.effective_source() {
+            super::LayoutSource::SavedView { .. } => PageKind::Plan,
+            super::LayoutSource::Viewpoint { .. } => PageKind::Viewpoint,
+            super::LayoutSource::Schedule { .. } => PageKind::Schedule,
+        });
+        let current_source = super::source_fingerprint(project, &layout.effective_source());
         source_states.push(SourceState {
             update_mode: layout.update_mode,
             source_status: match &current_source {
@@ -143,11 +187,32 @@ pub fn prepare(project: &Project, set_id: u64) -> Result<Plan, String> {
             scene,
         });
     }
-    let bytes = serde_json::to_vec(&("openarchi-pdf-v1", set, &pages, &source_states))
-        .map_err(|e| e.to_string())?;
+    let bytes = if options.is_default() {
+        serde_json::to_vec(&("openarchi-pdf-v1", set, &pages, &source_states))
+    } else {
+        serde_json::to_vec(&(
+            "openarchi-pdf-v1",
+            set,
+            &pages,
+            &source_states,
+            options,
+            &page_levels,
+            &page_kinds,
+        ))
+    }
+    .map_err(|e| e.to_string())?;
     if bytes.len() > MAX_PLAN_BYTES {
         return Err("Publication scene exceeds 32 MiB".into());
     }
+    let title = options.title_block.as_ref().map(|meta| ResolvedTitle {
+        project_name: meta
+            .project_name
+            .clone()
+            .unwrap_or_else(|| project.name.clone()),
+        drawing_number: meta.drawing_number.clone(),
+        date: meta.date.clone(),
+        revision: meta.revision.clone(),
+    });
     Ok(Plan {
         set_id,
         name: set.name.clone(),
@@ -155,7 +220,37 @@ pub fn prepare(project: &Project, set_id: u64) -> Result<Plan, String> {
         source_states,
         sha256: digest(&bytes),
         original_request: None,
+        options: options.clone(),
+        page_levels,
+        page_kinds,
+        title,
     })
+}
+
+/// Human label for the title block's level/source row.
+fn source_level(project: &Project, layout: &super::Layout) -> String {
+    match layout.effective_source() {
+        super::LayoutSource::SavedView { view_id } => super::saved_view(project, view_id)
+            .ok()
+            .map(|view| {
+                project
+                    .stories
+                    .iter()
+                    .find(|story| story.id == view.story)
+                    .map(|story| story.name.clone())
+                    .unwrap_or_else(|| format!("Story {}", view.story))
+            })
+            .unwrap_or_else(|| "Plan".into()),
+        super::LayoutSource::Viewpoint { viewpoint_kind, .. } => match viewpoint_kind {
+            super::LayoutViewpointKind::Section => "Section",
+            super::LayoutViewpointKind::Elevation => "Elevation",
+            super::LayoutViewpointKind::InteriorElevation => "Interior Elevation",
+            super::LayoutViewpointKind::Detail => "Detail",
+            super::LayoutViewpointKind::Document3d => "3D Document",
+        }
+        .into(),
+        super::LayoutSource::Schedule { .. } => "Schedule".into(),
+    }
 }
 
 impl Plan {
@@ -190,6 +285,35 @@ impl Plan {
 
     pub fn pages(&self) -> &[Page] {
         &self.pages
+    }
+
+    /// Vector SVG for every prepared page, including enabled optional extras.
+    /// Diagnostics and raster acceptance use the identical markup as the PDF.
+    pub fn svg_pages(&self) -> Result<Vec<String>, String> {
+        self.pages
+            .iter()
+            .enumerate()
+            .map(|(index, page)| {
+                page_svg_with(
+                    page,
+                    self.title.as_ref().map(|meta| TitleContext {
+                        meta,
+                        level: self
+                            .page_levels
+                            .get(index)
+                            .map(String::as_str)
+                            .unwrap_or("Plan"),
+                        kind: self
+                            .page_kinds
+                            .get(index)
+                            .copied()
+                            .unwrap_or(PageKind::Plan),
+                        index,
+                        total: self.pages.len(),
+                    }),
+                )
+            })
+            .collect()
     }
 
     /// Exclusive request directory binds the operation before rendering starts.
@@ -315,8 +439,25 @@ impl Plan {
             .title(TextStr(&self.name))
             .producer(TextStr("OpenArchi"));
         let mut page_ids = Vec::new();
-        for page in &self.pages {
-            let svg = page_svg(page)?;
+        for (index, page) in self.pages.iter().enumerate() {
+            let svg = page_svg_with(
+                page,
+                self.title.as_ref().map(|meta| TitleContext {
+                    meta,
+                    level: self
+                        .page_levels
+                        .get(index)
+                        .map(String::as_str)
+                        .unwrap_or("Plan"),
+                    kind: self
+                        .page_kinds
+                        .get(index)
+                        .copied()
+                        .unwrap_or(PageKind::Plan),
+                    index,
+                    total: self.pages.len(),
+                }),
+            )?;
             let tree = svg2pdf::usvg::Tree::from_str(&svg, &options)
                 .map_err(|e| format!("Cannot parse publication page: {e}"))?;
             let (chunk, svg_id) = svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default())
@@ -465,8 +606,20 @@ fn centered_text_offset(
     ])
 }
 
+struct TitleContext<'a> {
+    meta: &'a ResolvedTitle,
+    level: &'a str,
+    kind: PageKind,
+    index: usize,
+    total: usize,
+}
+
 /// SVG is an internal vector bridge with paper coordinates in millimetres.
 pub fn page_svg(page: &Page) -> Result<String, String> {
+    page_svg_with(page, None)
+}
+
+fn page_svg_with(page: &Page, title: Option<TitleContext<'_>>) -> Result<String, String> {
     let scene = &page.scene;
     scene.validate()?;
     check_paper_fit(scene)?;
@@ -555,8 +708,15 @@ pub fn page_svg(page: &Page) -> Result<String, String> {
             } => {
                 let p = point(*position_m);
                 match anchor {
-                    crate::annotation::TextAnchor::LeftBottom => {
-                        write!(svg,"<text font-family=\"Noto Sans SC\" font-size=\"{}\" fill=\"{}\" transform=\"translate({} {}) rotate({}) scale({} 1)\">",height_m*f,rgb(*color),p[0],p[1],-angle_degrees,width_factor).unwrap();
+                    crate::annotation::TextAnchor::LeftBottom
+                    | crate::annotation::TextAnchor::RightBottom => {
+                        let anchor = if matches!(anchor, crate::annotation::TextAnchor::RightBottom)
+                        {
+                            " text-anchor=\"end\""
+                        } else {
+                            ""
+                        };
+                        write!(svg,"<text{anchor} font-family=\"Noto Sans SC\" font-size=\"{}\" fill=\"{}\" transform=\"translate({} {}) rotate({}) scale({} 1)\">",height_m*f,rgb(*color),p[0],p[1],-angle_degrees,width_factor).unwrap();
                         // Keep the historic arithmetic order as well as markup
                         // for existing immutable publication scenes.
                         for (i, line) in text.lines().enumerate() {
@@ -596,8 +756,125 @@ pub fn page_svg(page: &Page) -> Result<String, String> {
             return Err("Publication SVG exceeds 32 MiB".into());
         }
     }
-    write!(svg,"</g><rect x=\"10\" y=\"10\" width=\"400\" height=\"277\" fill=\"none\" stroke=\"#444444\" stroke-width=\"0.18\"/><text x=\"10\" y=\"293\" font-family=\"Noto Sans SC\" font-size=\"3\" fill=\"#222222\">{}</text><text x=\"410\" y=\"293\" text-anchor=\"end\" font-family=\"Noto Sans SC\" font-size=\"3\" fill=\"#222222\">1:{} · A3 · OpenArchi</text></svg>",xml(&page.name),scene.scale).unwrap();
+    let footer = match &scene.footer {
+        Some(footer) => xml(footer),
+        None => format!("1:{} · A3 · OpenArchi", scene.scale),
+    };
+    write!(svg,"</g><rect x=\"10\" y=\"10\" width=\"400\" height=\"277\" fill=\"none\" stroke=\"#444444\" stroke-width=\"0.18\"/><text x=\"10\" y=\"293\" font-family=\"Noto Sans SC\" font-size=\"3\" fill=\"#222222\">{}</text><text x=\"410\" y=\"293\" text-anchor=\"end\" font-family=\"Noto Sans SC\" font-size=\"3\" fill=\"#222222\">{}</text>",xml(&page.name),footer).unwrap();
+    if let Some(context) = title {
+        svg.push_str(&title_block_svg(page, &context));
+    }
+    svg.push_str("</svg>");
     Ok(svg)
+}
+
+/// Standard A3 title block in paper millimetres. An opaque white body keeps
+/// the table legible over any drawing content; the footer stays below it.
+fn title_block_svg(page: &Page, context: &TitleContext<'_>) -> String {
+    const X0: f64 = 292.;
+    const Y0: f64 = 247.;
+    const X1: f64 = 410.;
+    const Y1: f64 = 287.;
+    const LABEL: f64 = 26.;
+    const SPLIT_LABEL: f64 = 20.;
+    let mut svg = String::from("<g id=\"title-block\">");
+    write!(
+        svg,
+        "<rect x=\"{X0}\" y=\"{Y0}\" width=\"{}\" height=\"{}\" fill=\"white\" stroke=\"#333333\" stroke-width=\"0.25\"/>",
+        X1 - X0,
+        Y1 - Y0
+    )
+    .unwrap();
+    for row in 1..4 {
+        let y = Y0 + row as f64 * 10.;
+        write!(
+            svg,
+            "<line x1=\"{X0}\" y1=\"{y}\" x2=\"{X1}\" y2=\"{y}\" stroke=\"#333333\" stroke-width=\"0.15\"/>"
+        )
+        .unwrap();
+    }
+    write!(
+        svg,
+        "<line x1=\"{}\" y1=\"{Y0}\" x2=\"{}\" y2=\"{Y1}\" stroke=\"#333333\" stroke-width=\"0.15\"/>",
+        X0 + LABEL,
+        X0 + LABEL
+    )
+    .unwrap();
+    let split = X0 + LABEL + (X1 - X0 - LABEL) * 0.5;
+    for row in [2., 3.] {
+        let y = Y0 + row * 10.;
+        write!(
+            svg,
+            "<line x1=\"{split}\" y1=\"{y}\" x2=\"{split}\" y2=\"{}\" stroke=\"#333333\" stroke-width=\"0.15\"/>",
+            y + 10.
+        )
+        .unwrap();
+    }
+    write!(
+        svg,
+        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{Y1}\" stroke=\"#333333\" stroke-width=\"0.15\"/>",
+        split - SPLIT_LABEL,
+        Y0 + 20.,
+        split - SPLIT_LABEL
+    )
+    .unwrap();
+    let drawing_number = if context.total > 1 {
+        format!("{}-{}", context.meta.drawing_number, context.index + 1)
+    } else {
+        context.meta.drawing_number.clone()
+    };
+    let date = match &context.meta.revision {
+        Some(revision) => format!("{} · {}", context.meta.date, revision),
+        None => context.meta.date.clone(),
+    };
+    let rows: [(&str, &str); 2] = [
+        ("项目名称", &context.meta.project_name),
+        ("图名", &page.name),
+    ];
+    for (index, (label, value)) in rows.iter().enumerate() {
+        let baseline = Y0 + index as f64 * 10. + 6.3;
+        write!(
+            svg,
+            "<text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text><text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text>",
+            X0 + 2.,
+            xml(label),
+            X0 + LABEL + 2.,
+            xml(value)
+        )
+        .unwrap();
+    }
+    let scale = if context.kind == PageKind::Schedule {
+        "-".to_string()
+    } else {
+        format!("1:{}", page.scene.scale)
+    };
+    let level_label = if context.kind == PageKind::Plan {
+        "楼层"
+    } else {
+        "来源"
+    };
+    let lower: [(&str, &str, &str, &str); 2] = [
+        ("比例", &scale, level_label, context.level),
+        ("图号", &drawing_number, "日期/版本", &date),
+    ];
+    for (index, (label, value, label2, value2)) in lower.iter().enumerate() {
+        let baseline = Y0 + (index + 2) as f64 * 10. + 6.3;
+        write!(
+            svg,
+            "<text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text><text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text><text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text><text x=\"{}\" y=\"{baseline}\" font-family=\"Noto Sans SC\" font-size=\"2.4\" fill=\"#222222\">{}</text>",
+            X0 + 2.,
+            xml(label),
+            X0 + LABEL + 2.,
+            xml(value),
+            split - SPLIT_LABEL + 2.,
+            xml(label2),
+            split + 2.,
+            xml(value2)
+        )
+        .unwrap();
+    }
+    svg.push_str("</g>");
+    svg
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -892,6 +1169,7 @@ mod tests {
                 scale: 100,
                 source_sha256: "a".repeat(64),
                 warnings: vec![],
+                footer: None,
                 primitives: vec![
                     Primitive::Path {
                         rings: vec![
@@ -932,6 +1210,10 @@ mod tests {
                 source_status: "current".into(),
                 current_source_sha256: Some("a".repeat(64)),
             }],
+            options: super::super::PublicationOptions::default(),
+            page_levels: vec!["Ground floor".into()],
+            page_kinds: vec![PageKind::Plan],
+            title: None,
         }
     }
 

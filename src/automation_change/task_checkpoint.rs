@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn remote_grant_cannot_claim_native_preview_or_undo_and_local_confirm_does_not_regrant() {
         let root = root();
-        let mut editor = Editor::new(storage::synthetic_building_fixture());
+        let mut editor = Editor::new(storage::legacy_villa_fixture());
         let before = editor.project.clone();
         let mut changes = ChangeService::new("native-owner".into(), false)
             .with_journal_directory(root.join("journal"));
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn native_pending_intent_blocks_new_task_identity_and_cancellation_preserves_user_history() {
         let root = root();
-        let mut editor = Editor::new(storage::synthetic_building_fixture());
+        let mut editor = Editor::new(storage::legacy_villa_fixture());
         let before = editor.project.clone();
         let task = storage::new_document_identity();
         let prepared = proposal(&editor, &task);
@@ -586,7 +586,7 @@ mod tests {
     fn remote_recovery_cannot_restore_a_native_record_after_restart() {
         let root = root();
         let before_file = root.join("before.json");
-        let original = Editor::new(storage::synthetic_building_fixture());
+        let original = Editor::new(storage::legacy_villa_fixture());
         storage::save_document(&original.project, &before_file, original.project_identity())
             .unwrap();
         let mut editor = Editor::from_stored_document(&before_file).unwrap();
@@ -672,7 +672,7 @@ mod native_figure_regression {
             crate::storage::new_document_identity()
         ));
         std::fs::create_dir(&root).unwrap();
-        let mut editor = Editor::new(crate::storage::synthetic_building_fixture());
+        let mut editor = Editor::new(crate::storage::legacy_villa_fixture());
         let mut changes = ChangeService::new("figure-native".into(), true)
             .with_journal_directory(root.join("journal"));
         changes.authorize_current(&editor);
@@ -723,7 +723,7 @@ mod native_figure_regression {
             crate::storage::new_document_identity()
         ));
         std::fs::create_dir(&root).unwrap();
-        let mut editor = Editor::new(crate::storage::synthetic_building_fixture());
+        let mut editor = Editor::new(crate::storage::legacy_villa_fixture());
         let mut changes = ChangeService::new("figure-native".into(), false)
             .with_journal_directory(root.join("journal"));
         let original = changes.read.target(&editor);

@@ -832,7 +832,7 @@ mod plugin_product_path {
             let (ctx, mut app) = setup();
             app.language = language;
             ctx.global_style_mut(|s| s.animation_time = 0.);
-            app.host.document.editor = Editor::new(storage::synthetic_building_fixture());
+            app.host.document.editor = Editor::new(storage::legacy_villa_fixture());
             app.host
                 .configure_operation_journal(Some(root.join("journal")))
                 .unwrap();

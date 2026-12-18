@@ -119,7 +119,8 @@ pub fn legacy_id(name: &str) -> Option<u32> {
         "fabric" | "textile - 01" => 10,
         "black iron" | "blackiron" | "metal - iron" => 11,
         "aluminium" | "aluminum" | "metal - aluminium" => 12,
-        "white plaster" | "whiteplaster" | "stucco - white rough" => 13,
+        "white plaster" | "whiteplaster" | "white_plaster" | "stucco - white rough" => 13,
+        "black_iron" => 11,
         _ => return None,
     })
 }
@@ -343,6 +344,45 @@ impl SurfaceLibrary {
             .iter()
             .find(|surface| surface.name.to_lowercase() == needle)
             .map(|surface| surface.id)
+    }
+
+    /// Resolve a material name used by the native automation API. Built-in
+    /// snake_case names and legacy aliases remain accepted; an explicit
+    /// decimal project surface id is accepted after it exists in this library.
+    pub fn material_by_name(&self, name: &str) -> Option<SurfaceId> {
+        if let Some(id) = self.find_by_name(name) {
+            return Some(id);
+        }
+        if let Ok(value) = name.trim().parse::<u32>() {
+            let id = SurfaceId(value);
+            return self.surface(id).map(|_| id);
+        }
+        let id = SurfaceId(legacy_id(name)?);
+        self.surface(id).map(|_| id)
+    }
+
+    /// Idempotent name-addressed write used by native automation's
+    /// `upsert_surface`; a repeated name keeps its existing SurfaceId.
+    pub fn upsert_named(
+        &mut self,
+        name: &str,
+        color: [u8; 3],
+        transparency: u8,
+    ) -> Result<SurfaceId, String> {
+        let name = name.trim();
+        if name.is_empty() || name.len() > 256 {
+            return Err("Surface name must contain 1–256 bytes".into());
+        }
+        if transparency > 95 {
+            return Err("Surface transparency must be 0–95".into());
+        }
+        if let Some(id) = self.find_by_name(name) {
+            let surface = self.surface_mut(id).expect("name lookup owns a surface");
+            surface.color = color;
+            surface.transparency = transparency;
+            return Ok(id);
+        }
+        Ok(self.add(name.to_owned(), color, transparency))
     }
 
     /// Adds one surface after validating the working copy's own fields.

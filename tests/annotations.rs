@@ -135,7 +135,9 @@ fn annotation_command_kind_unknown_fields_and_invalid_values_are_rejected() {
     assert!(serde_json::from_value::<Geometry>(invalid).is_err());
     let mut invalid = geometries()[0].clone();
     invalid["spec"]["mode"] = json!("associative");
-    assert!(serde_json::from_value::<Geometry>(invalid).is_err());
+    // Associative is a real mode now: the wire value parses, but a static
+    // dimension without source anchors still rejects the batch.
+    assert!(create(vec![invalid]).lower(&editor).is_err());
     let mut invalid = geometries()[0].clone();
     invalid["style"]["fill_rgb"] = json!([255, 0, 0]);
     assert!(create(vec![invalid]).lower(&editor).is_err());

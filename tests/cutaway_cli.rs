@@ -9,7 +9,7 @@ use std::{
 
 #[test]
 fn cutaway_real_cli_preview_cancel_commit_readback_undo_and_refusal() {
-    let root = std::path::PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-cutaway-cli-{}",
         &storage::new_document_identity()[..16]
     ));

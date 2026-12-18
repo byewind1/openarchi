@@ -8,14 +8,78 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 mod capture;
+mod dimensions;
 pub mod output;
+mod schedule_capture;
+pub mod viewpoint_capture;
 pub use capture::{bounds_for_current, capture, project_to_view, source_hash};
+pub use schedule_capture::ROWS_PER_PAGE as SCHEDULE_ROWS_PER_PAGE;
 
 pub const PAGE_MM: [f64; 2] = [420., 297.];
 pub const MARGIN_MM: f64 = 10.;
 pub const MAX_RECORDS: usize = 128;
 pub const MAX_SET_LAYOUTS: usize = 32;
 pub const MAX_PRIMITIVES: usize = 200_000;
+
+/// Optional publication extras. Both entries default to off so existing A3
+/// vector output, receipts and serialized scenes stay byte-compatible.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicationOptions {
+    /// Two-tier architectural dimensions outside an orthogonal plan grid.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_grid_dimensions: bool,
+    /// Standard A3 bottom-right title block, resolved per page at prepare time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_block: Option<TitleBlockMeta>,
+}
+
+impl PublicationOptions {
+    pub fn is_default(&self) -> bool {
+        !self.auto_grid_dimensions && self.title_block.is_none()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if let Some(meta) = &self.title_block {
+            if !text_field_ok(&meta.drawing_number, 64)
+                || !text_field_ok(&meta.date, 32)
+                || meta
+                    .revision
+                    .as_ref()
+                    .is_some_and(|revision| !text_field_ok(revision, 32))
+                || meta
+                    .project_name
+                    .as_ref()
+                    .is_some_and(|name| !text_field_ok(name, 128))
+            {
+                return Err("Invalid title block metadata".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Authored, page-independent title block metadata. The drawing name, scale
+/// and level/source are resolved from each published layout.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleBlockMeta {
+    /// Drawing number prefix; the page index is appended for multi-page sets.
+    pub drawing_number: String,
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_name: Option<String>,
+}
+
+fn text_field_ok(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,6 +138,114 @@ pub struct Layout {
     pub view_id: u64,
     pub update_mode: UpdateMode,
     pub snapshot: Scene,
+    /// Non-saved-view drawing source (engineering viewpoint). `None` keeps the
+    /// historic saved-view layout (view_id must reference an existing view).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<LayoutSource>,
+}
+/// Which engineering viewpoint kind a layout captures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutViewpointKind {
+    Section,
+    Elevation,
+    InteriorElevation,
+    Detail,
+    Document3d,
+}
+/// What a layout draws: a saved plan view or a derived engineering viewpoint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LayoutSource {
+    SavedView {
+        view_id: u64,
+    },
+    Viewpoint {
+        viewpoint_kind: LayoutViewpointKind,
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marker_id: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop_m: Option<[f64; 4]>,
+        scale: u32,
+    },
+    /// Live model schedule table rendered as a 1:1 paper-millimetre vector
+    /// table. `page_index` is 1-based and optional (None means page 1).
+    Schedule {
+        schedule_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page_index: Option<u32>,
+    },
+}
+impl LayoutSource {
+    /// Structural validation without project access; existence is checked at
+    /// capture time.
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            LayoutSource::SavedView { view_id } => {
+                if *view_id == 0 {
+                    return Err("Layout source saved view identity is required".into());
+                }
+            }
+            LayoutSource::Viewpoint {
+                viewpoint_kind,
+                id,
+                marker_id,
+                crop_m,
+                scale,
+            } => {
+                if *id == 0 {
+                    return Err("Layout source viewpoint identity is required".into());
+                }
+                if !matches!(
+                    viewpoint_kind,
+                    LayoutViewpointKind::Section
+                        | LayoutViewpointKind::Elevation
+                        | LayoutViewpointKind::InteriorElevation
+                        | LayoutViewpointKind::Detail
+                        | LayoutViewpointKind::Document3d
+                ) {
+                    return Err("Layout source viewpoint kind is unsupported".into());
+                }
+                if *viewpoint_kind == LayoutViewpointKind::InteriorElevation
+                    && marker_id.is_none_or(|m| m == 0)
+                {
+                    return Err(
+                        "Interior Elevation layout source requires a non-zero marker_id".into(),
+                    );
+                }
+                if !(1..=10_000).contains(scale) {
+                    return Err(
+                        "Layout source scale denominator must be in 1..10000 (metres)".into(),
+                    );
+                }
+                if let Some(c) = crop_m
+                    && (c.iter().any(|v| !v.is_finite() || v.abs() > 1e12)
+                        || c[2] - c[0] < 1e-6
+                        || c[3] - c[1] < 1e-6)
+                {
+                    return Err("Layout source crop must be finite with a positive span".into());
+                }
+            }
+            LayoutSource::Schedule {
+                schedule_name,
+                page_index,
+            } => {
+                if schedule_name.trim().is_empty()
+                    || schedule_name.len() > 256
+                    || schedule_name.chars().any(char::is_control)
+                {
+                    return Err("Schedule layout source requires a non-empty schedule_name".into());
+                }
+                if let Some(page) = page_index
+                    && !(1..=10_000).contains(page)
+                {
+                    return Err("Schedule layout page_index must be 1-based within 1..10000".into());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +263,10 @@ pub struct Scene {
     pub source_sha256: String,
     pub primitives: Vec<Primitive>,
     pub warnings: Vec<String>,
+    /// Explicit paper footer for non-scale drawings (schedule tables). `None`
+    /// keeps the historic `1:scale · A3 · OpenArchi` footer and serialization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
 }
 /// Paths use even-odd filling. Text defaults to its historic left baseline;
 /// Center places the laid-out glyph bounds at position. Height is the font em
@@ -154,6 +330,8 @@ pub enum Edit {
         name: String,
         view_id: u64,
         update_mode: UpdateMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<LayoutSource>,
     },
     UpdateLayout {
         id: u64,
@@ -161,6 +339,8 @@ pub enum Edit {
         name: String,
         view_id: u64,
         update_mode: UpdateMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<LayoutSource>,
     },
     RefreshLayout {
         id: u64,
@@ -234,6 +414,9 @@ impl Scene {
             || self.primitives.len() > MAX_PRIMITIVES
             || self.warnings.len() > 64
             || self.warnings.iter().any(|w| w.len() > 2048)
+            || self.footer.as_ref().is_some_and(|footer| {
+                footer.is_empty() || footer.len() > 256 || footer.chars().any(char::is_control)
+            })
         {
             return Err("Invalid publication scene identity or capacity".into());
         }
@@ -331,12 +514,32 @@ impl Document {
             }
         }
         for layout in &self.layouts {
-            if layout.id == 0
-                || !name_valid(&layout.name)
-                || !ids.insert(layout.id)
-                || !self.views.iter().any(|v| v.id == layout.view_id)
-            {
+            if layout.id == 0 || !name_valid(&layout.name) || !ids.insert(layout.id) {
                 return Err("Invalid layout or view reference".into());
+            }
+            match &layout.source {
+                None => {
+                    if !self.views.iter().any(|v| v.id == layout.view_id) {
+                        return Err("Invalid layout or view reference".into());
+                    }
+                }
+                Some(LayoutSource::SavedView { view_id }) => {
+                    if layout.view_id != *view_id || !self.views.iter().any(|v| v.id == *view_id) {
+                        return Err("Invalid layout or view reference".into());
+                    }
+                }
+                Some(source @ LayoutSource::Viewpoint { .. }) => {
+                    if layout.view_id != 0 {
+                        return Err("Viewpoint layouts must not reference a saved view".into());
+                    }
+                    source.validate()?;
+                }
+                Some(source @ LayoutSource::Schedule { .. }) => {
+                    if layout.view_id != 0 {
+                        return Err("Schedule layouts must not reference a saved view".into());
+                    }
+                    source.validate()?;
+                }
             }
             layout.snapshot.validate()?;
             validate_fits_a3(&layout.snapshot)?;
@@ -399,13 +602,68 @@ pub fn publisher_set(project: &Project, id: u64) -> Result<&PublisherSet, String
         .find(|v| v.id == id)
         .ok_or_else(|| "Publisher set is missing".into())
 }
+impl Layout {
+    /// The drawing source this layout captures from: an explicit viewpoint
+    /// source, or the historic saved view (view_id).
+    pub fn effective_source(&self) -> LayoutSource {
+        self.source.clone().unwrap_or(LayoutSource::SavedView {
+            view_id: self.view_id,
+        })
+    }
+}
+/// Capture the current scene of any layout source (saved view or viewpoint).
+pub fn capture_scene(project: &Project, source: &LayoutSource) -> Result<Scene, String> {
+    match source {
+        LayoutSource::SavedView { view_id } => capture(project, saved_view(project, *view_id)?),
+        LayoutSource::Viewpoint { .. } => viewpoint_capture::capture(project, source),
+        LayoutSource::Schedule { .. } => schedule_capture::capture(project, source),
+    }
+}
+/// Change-detection fingerprint of any layout source.
+pub fn source_fingerprint(project: &Project, source: &LayoutSource) -> Result<String, String> {
+    match source {
+        LayoutSource::SavedView { view_id } => source_hash(project, saved_view(project, *view_id)?),
+        LayoutSource::Viewpoint { .. } => viewpoint_capture::source_hash(project, source),
+        LayoutSource::Schedule { .. } => schedule_capture::source_hash(project, source),
+    }
+}
+/// Resolve an edit's optional source: an embedded saved view folds back into
+/// view_id; a viewpoint source requires view_id == 0.
+fn normalize_layout_source(
+    view_id: u64,
+    source: &Option<LayoutSource>,
+) -> Result<(u64, Option<LayoutSource>), String> {
+    match source {
+        None => Ok((view_id, None)),
+        Some(LayoutSource::SavedView { view_id: v }) => Ok((*v, None)),
+        Some(s @ LayoutSource::Viewpoint { .. }) => {
+            if view_id != 0 {
+                return Err(
+                    "Viewpoint layouts must set view_id to 0; pass the viewpoint in source".into(),
+                );
+            }
+            s.validate()?;
+            Ok((0, Some(s.clone())))
+        }
+        Some(s @ LayoutSource::Schedule { .. }) => {
+            if view_id != 0 {
+                return Err(
+                    "Schedule layouts must set view_id to 0; pass the schedule in source".into(),
+                );
+            }
+            s.validate()?;
+            Ok((0, Some(s.clone())))
+        }
+    }
+}
 pub fn render_layout(project: &Project, layout: &Layout) -> Result<Scene, String> {
+    let source = layout.effective_source();
     let mut scene = match layout.update_mode {
-        UpdateMode::Automatic => capture(project, saved_view(project, layout.view_id)?)?,
+        UpdateMode::Automatic => capture_scene(project, &source)?,
         UpdateMode::Manual => layout.snapshot.clone(),
     };
     if layout.update_mode == UpdateMode::Manual {
-        match saved_view(project, layout.view_id).and_then(|view| source_hash(project, view)) {
+        match source_fingerprint(project, &source) {
             Ok(current) if current != scene.source_sha256 => scene.warnings.push("Manual layout publishes its saved snapshot; the source has changed and was not refreshed.".into()),
             Err(error) => scene.warnings.push(format!("Manual layout publishes its saved snapshot; current source is unavailable: {error}")),
             _ => {}
@@ -413,6 +671,22 @@ pub fn render_layout(project: &Project, layout: &Layout) -> Result<Scene, String
     }
     scene.validate()?;
     validate_fits_a3(&scene)?;
+    Ok(scene)
+}
+
+/// Render a layout and, when explicitly enabled, append the optional
+/// two-tier grid dimensions. Default options take the historic path verbatim.
+pub fn render_layout_with_options(
+    project: &Project,
+    layout: &Layout,
+    options: &PublicationOptions,
+) -> Result<Scene, String> {
+    options.validate()?;
+    let mut scene = render_layout(project, layout)?;
+    if options.auto_grid_dimensions {
+        dimensions::append_grid_dimensions(project, layout, &mut scene)?;
+        scene.validate()?;
+    }
     Ok(scene)
 }
 fn check_expected<T: Serialize>(value: &T, expected: &str) -> Result<(), String> {
@@ -526,16 +800,22 @@ pub fn apply(project: &Project, edit: &Edit) -> Result<DrawingDocument, String> 
             name,
             view_id,
             update_mode,
+            source,
         } => {
-            let snapshot = capture(project, saved_view(project, *view_id)?)?;
+            let (view_id, source) = normalize_layout_source(*view_id, source)?;
+            let effective = source
+                .clone()
+                .unwrap_or(LayoutSource::SavedView { view_id });
+            let snapshot = capture_scene(project, &effective)?;
             validate_fits_a3(&snapshot)?;
             let id = d.allocate()?;
             d.layouts.push(Layout {
                 id,
                 name: name.clone(),
-                view_id: *view_id,
+                view_id,
                 update_mode: *update_mode,
                 snapshot,
+                source,
             });
         }
         Edit::UpdateLayout {
@@ -544,15 +824,23 @@ pub fn apply(project: &Project, edit: &Edit) -> Result<DrawingDocument, String> 
             name,
             view_id,
             update_mode,
+            source,
         } => {
             let old = layout(project, *id)?;
             check_expected(old, expected_sha256)?;
-            let snapshot = if old.view_id == *view_id
+            if old.source.is_some() && source.is_none() {
+                return Err("Layouts with an explicit source require it on every update".into());
+            }
+            let (view_id, source) = normalize_layout_source(*view_id, source)?;
+            let new_effective = source
+                .clone()
+                .unwrap_or(LayoutSource::SavedView { view_id });
+            let snapshot = if old.effective_source() == new_effective
                 && !(old.update_mode == UpdateMode::Automatic && *update_mode == UpdateMode::Manual)
             {
                 old.snapshot.clone()
             } else {
-                capture(project, saved_view(project, *view_id)?)?
+                capture_scene(project, &new_effective)?
             };
             validate_fits_a3(&snapshot)?;
             *d.layouts
@@ -561,9 +849,10 @@ pub fn apply(project: &Project, edit: &Edit) -> Result<DrawingDocument, String> 
                 .ok_or("Layout is missing")? = Layout {
                 id: *id,
                 name: name.clone(),
-                view_id: *view_id,
+                view_id,
                 update_mode: *update_mode,
                 snapshot,
+                source,
             };
         }
         Edit::RefreshLayout {
@@ -572,7 +861,7 @@ pub fn apply(project: &Project, edit: &Edit) -> Result<DrawingDocument, String> 
         } => {
             let old = layout(project, *id)?;
             check_expected(old, expected_sha256)?;
-            let snapshot = capture(project, saved_view(project, old.view_id)?)?;
+            let snapshot = capture_scene(project, &old.effective_source())?;
             validate_fits_a3(&snapshot)?;
             d.layouts
                 .iter_mut()
@@ -664,16 +953,17 @@ pub fn query(project: &Project) -> Value {
         json!({"view":v,"expected_sha256":hash(v).ok(),"status":if source.is_ok(){"available"}else{"missing"},"source_sha256":source.as_ref().ok(),"error":source.err()})
     }).collect();
     let layouts: Vec<_> = d.layouts.iter().map(|l| {
-        let current = saved_view(project,l.view_id).and_then(|v|source_hash(project,v));
+        let source = l.effective_source();
+        let current = source_fingerprint(project, &source);
         let status = match &current { Err(_)=>"missing",Ok(h) if *h==l.snapshot.source_sha256=>"current",_=>"stale" };
-        json!({"layout":{"id":l.id,"name":l.name,"view_id":l.view_id,"update_mode":l.update_mode},"snapshot":{"source_sha256":l.snapshot.source_sha256,"crop_m":l.snapshot.crop_m,"scale":l.snapshot.scale,"primitive_count":l.snapshot.primitives.len(),"warnings":l.snapshot.warnings},"expected_sha256":hash(l).ok(),"status":status,"current_source_sha256":current.as_ref().ok(),"error":current.err(),"publication_behavior":if l.update_mode==UpdateMode::Automatic{"capture_current_source"}else{"publish_saved_snapshot"}})
+        json!({"layout":{"id":l.id,"name":l.name,"view_id":l.view_id,"update_mode":l.update_mode,"source":l.source},"snapshot":{"source_sha256":l.snapshot.source_sha256,"crop_m":l.snapshot.crop_m,"scale":l.snapshot.scale,"primitive_count":l.snapshot.primitives.len(),"warnings":l.snapshot.warnings},"expected_sha256":hash(l).ok(),"status":status,"current_source_sha256":current.as_ref().ok(),"error":current.err(),"publication_behavior":if l.update_mode==UpdateMode::Automatic{"capture_current_source"}else{"publish_saved_snapshot"}})
     }).collect();
     let sets: Vec<_> = d
         .sets
         .iter()
         .map(|s| json!({"set":s,"expected_sha256":hash(s).ok()}))
         .collect();
-    json!({"version":1,"units":{"scene":"m","paper":"mm","angle":"degrees"},"page_mm":PAGE_MM,"margin_mm":MARGIN_MM,"views":views,"layouts":layouts,"sets":sets,"scope":"saved plan views; single drawing per A3 landscape layout; ordered PDF publisher sets; no master layouts, cloning or revision management"})
+    json!({"version":1,"units":{"scene":"m","paper":"mm","angle":"degrees"},"page_mm":PAGE_MM,"margin_mm":MARGIN_MM,"views":views,"layouts":layouts,"sets":sets,"scope":"saved plan views, engineering viewpoints (section, elevation, interior elevation, detail, 3D document) and live model schedules (paginated 1:1 vector tables) as A3 landscape layout sources; single drawing per layout; ordered PDF publisher sets; manual layouts keep snapshots and report stale sources; no master layouts, cloning or revision management"})
 }
 
 #[cfg(test)]

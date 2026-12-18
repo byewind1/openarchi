@@ -60,6 +60,13 @@ impl Vm<'_> {
             self.tube_primitive(args, v, t)?;
             return Ok(true);
         }
+        if op == "TUBE_" {
+            if plan {
+                return Err("GDL_3D_COMMAND_IN_2D".into());
+            }
+            self.tube_underscore_primitive(args, v, t)?;
+            return Ok(true);
+        }
         if op == "REVOLVE" {
             if plan {
                 return Err("GDL_3D_COMMAND_IN_2D".into());

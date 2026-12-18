@@ -172,7 +172,7 @@ fn malformed_duplicate_keys_invalid_counts_and_ranges_refuse() {
 #[test]
 fn shared_transaction_preserves_geometry_undo_reopen_and_version_markers() {
     let f = Fixture::new();
-    let original = common::synthetic_building_98();
+    let original = common::legacy_villa_98();
     let mut host = ApplicationHost::new(original.clone());
     let r = host
         .dispatch(
@@ -214,7 +214,7 @@ fn shared_transaction_preserves_geometry_undo_reopen_and_version_markers() {
 }
 #[test]
 fn reimport_preserves_stable_keys_and_refuses_manual_edits_or_missing_rows() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     editor.apply(command(proposal())).unwrap();
     let old = editor.project.program.sheets[0].clone();
     let mut p = proposal();
@@ -257,7 +257,7 @@ fn reimport_preserves_stable_keys_and_refuses_manual_edits_or_missing_rows() {
 #[test]
 fn source_guard_checks_exact_cells_rejection_stale_manifest_and_lock() {
     let f = Fixture::new();
-    let editor = Editor::new(common::synthetic_building_98());
+    let editor = Editor::new(common::legacy_villa_98());
     let mut repo = Repository::create_for_editor(&f.0.join("repo"), &editor).unwrap();
     let path = f.0.join("rooms.csv");
     fs::write(&path, csv()).unwrap();
@@ -296,7 +296,7 @@ fn source_guard_checks_exact_cells_rejection_stale_manifest_and_lock() {
 }
 #[test]
 fn both_ai_adapters_share_program_edit_and_preserve_legacy_wire_receipts() {
-    let editor = Editor::new(common::synthetic_building_98());
+    let editor = Editor::new(common::legacy_villa_98());
     let wire = serde_json::json!({"version":1,"edits":[{"operation":"program","edit":{"operation":"import","proposal":proposal()}}]});
     let a: NativeBatch = serde_json::from_value(wire.clone()).unwrap();
     let b: DiscoveredBatch = serde_json::from_value(wire).unwrap();
@@ -352,7 +352,7 @@ fn program_transport_preview_durable_receipt_recovery_and_undo_keep_geometry_unc
         automation_change::{ChangeService, Commit, Operation, Prepare, Recover},
     };
     let fixture = Fixture::new();
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let before = editor.project.clone();
     let target = ReadService::new("program".into()).target(&editor);
     let wire = serde_json::json!({"version":1,"edits":[{"operation":"program","edit":{"operation":"import","proposal":proposal()}}]});

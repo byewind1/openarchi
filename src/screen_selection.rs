@@ -63,6 +63,111 @@ fn surfaces(
         GeometrySource::Beam(g) => g.clipped(xy, z)?.mesh.triangles,
         GeometrySource::Column(g) => g.clipped(xy, z)?.mesh.triangles,
         GeometrySource::Stair(g) => g.clipped(xy, z)?.geometry.mesh.triangles,
+        GeometrySource::Ramp(g) => g.clipped(xy, z)?.mesh.triangles,
+        GeometrySource::VoidOpening(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "VOID_OPENING_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::WallEnd(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "WALL_END_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::CornerWindow(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "CORNER_WINDOW_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::Skylight(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "SKYLIGHT_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::Mesh(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "MESH_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::Shell(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "SHELL_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::CurtainWall(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "CURTAIN_WALL_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
+        GeometrySource::Lamp(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "LAMP_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .triangles
+        }
         GeometrySource::Railing(g) => {
             g.geometry
                 .clipped(xy, z)
@@ -140,6 +245,111 @@ fn model_edges(
         GeometrySource::Beam(g) => g.clipped(xy, z)?.mesh.edges,
         GeometrySource::Column(g) => g.clipped(xy, z)?.mesh.edges,
         GeometrySource::Stair(g) => g.clipped(xy, z)?.geometry.mesh.edges,
+        GeometrySource::Ramp(g) => g.clipped(xy, z)?.mesh.edges,
+        GeometrySource::VoidOpening(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "VOID_OPENING_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::WallEnd(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "WALL_END_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::CornerWindow(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "CORNER_WINDOW_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::Skylight(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "SKYLIGHT_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::Mesh(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "MESH_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::Shell(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "SHELL_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::CurtainWall(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "CURTAIN_WALL_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
+        GeometrySource::Lamp(g) => {
+            g.geometry
+                .clipped(xy, z)
+                .map_err(|message| {
+                    GeometryDiagnostic::error(
+                        g.identity.element_id,
+                        "LAMP_CLIP_FAILED",
+                        "selection",
+                        message,
+                    )
+                })?
+                .edges
+        }
         GeometrySource::Railing(g) => {
             g.geometry
                 .clipped(xy, z)
@@ -871,7 +1081,16 @@ impl crate::derivation_cache::GeometryBatch {
                 GeometrySource::Roof(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Beam(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Stair(g) => g.geometry.plan_triangles.to_vec(),
+                GeometrySource::Ramp(g) => g.geometry.plan_triangles.to_vec(),
                 GeometrySource::Morph(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::Lamp(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::VoidOpening(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::WallEnd(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::CornerWindow(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::Skylight(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::Mesh(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::Shell(g) => g.geometry.plan_triangles.clone(),
+                GeometrySource::CurtainWall(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Railing(g) => g.geometry.plan_triangles.clone(),
                 GeometrySource::Column(_) => {
                     use crate::column_geometry::ColumnPlanView;
@@ -923,6 +1142,7 @@ mod annotation_selection_tests {
                         end: Point::new(8., 0.),
                         axis_degrees: 0.,
                         offset_m: 2.,
+                        source: None,
                     },
                     ..Default::default()
                 },

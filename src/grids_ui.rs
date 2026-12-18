@@ -45,7 +45,16 @@ impl AtelierApp {
         {
             let mut segments: Vec<(Point, Point)> = Vec::new();
             match &element.shape {
-                Shape::Railing { .. } | Shape::Morph { .. } => {
+                Shape::Railing { .. }
+                | Shape::Morph { .. }
+                | Shape::Lamp { .. }
+                | Shape::CurtainWall { .. }
+                | Shape::VoidOpening { .. }
+                | Shape::WallEnd { .. }
+                | Shape::CornerWindow { .. }
+                | Shape::Skylight { .. }
+                | Shape::Mesh { .. }
+                | Shape::Shell { .. } => {
                     for ring in
                         geometry::element_plan_paths(&self.host.document.editor.project, element)
                     {
@@ -84,7 +93,8 @@ impl AtelierApp {
                 | Shape::Beam { .. }
                 | Shape::Column { .. }
                 | Shape::Slab { .. }
-                | Shape::Stair { .. } => {
+                | Shape::Stair { .. }
+                | Shape::Ramp { .. } => {
                     let outline = geometry::footprint(element);
                     for index in 0..outline.len() {
                         segments.push((outline[index], outline[(index + 1) % outline.len()]));

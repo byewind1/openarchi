@@ -278,7 +278,19 @@ pub fn prepare(
     task_id: &str,
     draft: Draft,
 ) -> Result<PreparedChange, String> {
-    prepare_with_parameters(editor, repo, id, task_id, draft, None)
+    prepare_with_parameters(editor, repo, id, task_id, draft, None, None)
+}
+/// A scoped update that also registers its frozen review in the same atomic
+/// transaction; the host captures both sides from the real project states.
+pub fn prepare_with_review(
+    editor: &Editor,
+    repo: Option<&Repository>,
+    id: &str,
+    task_id: &str,
+    draft: Draft,
+    review: Option<super::review::Registration>,
+) -> Result<PreparedChange, String> {
+    prepare_with_parameters(editor, repo, id, task_id, draft, None, review)
 }
 pub(super) fn prepare_with_parameters(
     editor: &Editor,
@@ -287,6 +299,7 @@ pub(super) fn prepare_with_parameters(
     task_id: &str,
     draft: Draft,
     parameters: Option<super::parametric::Parameters>,
+    review: Option<super::review::Registration>,
 ) -> Result<PreparedChange, String> {
     let p = &editor.project;
     if p.plan_options.active_worksheet.is_some() {
@@ -361,6 +374,24 @@ pub(super) fn prepare_with_parameters(
     commands.push(ModelCommand::DesignProcess {
         edit: Edit::RecordUpdate { record },
     });
+    if let Some(registration) = review {
+        let (review_record, review_before, review_after) = super::review::build_for_update(
+            p,
+            &p.design_process,
+            task,
+            &id,
+            option,
+            &elements,
+            &registration,
+        )?;
+        commands.push(ModelCommand::DesignProcess {
+            edit: Edit::RecordReview {
+                record: review_record,
+                before: Some(review_before),
+                after: review_after,
+            },
+        });
+    }
     editor
         .prepare_change(editor.revision, commands)
         .map_err(|e| e.message)
@@ -481,12 +512,15 @@ pub(crate) fn validate_transition(before: &Project, after: &Project) -> Result<(
         })
         .collect::<Vec<_>>();
     if added.is_empty() {
-        return Ok(());
+        // A batch may still register a review on its own (late registration
+        // path); its full transition checks live in review::validate_transition.
+        return crate::design_process::review::validate_transition(before, after);
     }
     if added.len() != 1 {
         return Err("One scoped task update per transaction is required".into());
     }
     let r = added[0];
+    crate::design_process::review::validate_transition(before, after)?;
     if let Some(parameters) = &r.parametric_parameters {
         super::parametric::validate_regeneration(before, after, r, parameters)?;
     }
@@ -503,6 +537,25 @@ pub(crate) fn validate_transition(before: &Project, after: &Project) -> Result<(
         journal.parametric_states = before.design_process.parametric_states.clone();
     }
     journal.updates.retain(|record| record.id != r.id);
+    // An in-batch review registration rides this transaction; its snapshot and
+    // correspondence checks ran above. Strip it so the remaining journal must
+    // equal the pre-batch state exactly.
+    if let Some(review) = after
+        .design_process
+        .reviews
+        .iter()
+        .find(|rev| rev.update_id.as_deref() == Some(&r.id))
+        .filter(|rev| {
+            !before
+                .design_process
+                .reviews
+                .iter()
+                .any(|old| old.id == rev.id)
+        })
+    {
+        journal.reviews.retain(|rev| rev.id != review.id);
+        journal.review_snapshots = before.design_process.review_snapshots.clone();
+    }
     let mut header = crate::command::ProjectHeader::capture(after);
     header.design_process = before.design_process.clone();
     if before.evidence != after.evidence && r.parametric_parameters.is_some() {

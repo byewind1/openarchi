@@ -705,10 +705,52 @@ impl Editor {
                 if removed.is_empty() {
                     return Ok(Vec::new());
                 }
+                // Explicit detach, never a silent rebind: associative linear
+                // dimensions referencing any removed host lose their source
+                // and freeze the last resolved endpoints, inside this same
+                // atomic command (one undo restores wall and dimension).
+                let mut detached: Vec<(Element, Element)> = Vec::new();
+                for element in self.project.elements.iter() {
+                    if requested.contains(&element.id) {
+                        continue;
+                    }
+                    if let Shape::Drafting { spec } = &element.shape
+                        && let crate::drafting::DraftingGeometry::Annotation { spec } =
+                            &spec.geometry
+                        && let Some(hosts) = crate::annotation::associative_hosts(spec)
+                        && hosts.iter().any(|id| requested.contains(id))
+                    {
+                        let original = element.clone();
+                        let mut updated = element.clone();
+                        if let Shape::Drafting { spec } = &mut updated.shape
+                            && let crate::drafting::DraftingGeometry::Annotation {
+                                spec: annotation,
+                            } = &mut spec.geometry
+                        {
+                            let points = crate::annotation::resolve_linear_source(
+                                &self.project,
+                                annotation,
+                            )?
+                            .ok_or("Associative dimension anchors did not resolve")?;
+                            crate::annotation::detach_linear(annotation, points);
+                        }
+                        detached.push((original, updated));
+                    }
+                }
                 let before_header = ProjectHeader::capture(&self.project);
                 self.project
                     .elements
                     .retain(|element| !requested.contains(&element.id));
+                for (_, updated) in &detached {
+                    if let Some(slot) = self
+                        .project
+                        .elements
+                        .iter_mut()
+                        .find(|element| element.id == updated.id)
+                    {
+                        *slot = updated.clone();
+                    }
+                }
                 for group in &mut self.project.edit_state.groups {
                     group.retain(|id| !requested.contains(id));
                 }
@@ -734,6 +776,13 @@ impl Editor {
                         after_index: None,
                         after: None,
                     })
+                    .chain(detached.iter().map(|(original, updated)| ElementEdit {
+                        id: updated.id,
+                        before_index: None,
+                        before: Some(original.clone()),
+                        after_index: None,
+                        after: Some(updated.clone()),
+                    }))
                     .collect();
                 inverse = ModelCommand::RestoreElements { elements: removed };
             }
@@ -902,6 +951,11 @@ impl Editor {
                     return Err("Script run already recorded".into());
                 }
                 for (key, id) in &record.outputs {
+                    // Preserved user-modified outputs deliberately keep the last
+                    // script fingerprint so later re-runs keep detecting them.
+                    if record.skipped_user_modified.contains(key) {
+                        continue;
+                    }
                     let element = self
                         .project
                         .elements
@@ -1033,6 +1087,45 @@ impl Editor {
                     delta.after_header = Some(Box::new(after));
                 }
             }
+            ModelCommand::Camera { edit } => {
+                let (document, _) = crate::viewpoints::apply(&self.project, &edit)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDrawings {
+                    document: self.project.drawings.clone(),
+                };
+                self.project.drawings = document;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::ViewpointExt { edit } => {
+                let (vp_doc, _) = crate::viewpoint_projections::apply(&self.project, &edit)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDrawings {
+                    document: self.project.drawings.clone(),
+                };
+                self.project.drawings.viewpoints = vp_doc;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::PlacedDrawing { edit } => {
+                let (vp_doc, _) = crate::drawing_instance::apply(&self.project, &edit)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDrawings {
+                    document: self.project.drawings.clone(),
+                };
+                self.project.drawings.viewpoints = vp_doc;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
             ModelCommand::SetGsmLibraries { sources } => {
                 crate::gsm::catalog::validate_registrations(&sources)?;
                 let before = ProjectHeader::capture(&self.project);
@@ -1067,6 +1160,20 @@ impl Editor {
                 };
                 self.project.surfaces = library;
                 self.project.validate_surface_references()?;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetSchedules { schedules } => {
+                crate::schedule::validate_definition_list(&self.project, &schedules)?;
+                crate::schedule::validate_schedule_references(&self.project, &schedules)?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetSchedules {
+                    schedules: self.project.schedules.clone(),
+                };
+                self.project.schedules = schedules;
                 let after = ProjectHeader::capture(&self.project);
                 if before != after {
                     delta.before_header = Some(Box::new(before));
@@ -1257,6 +1364,20 @@ impl Editor {
     }
     pub fn place_stair(&mut self, spec: crate::stairs::StairSpec) -> Result<u64, String> {
         let element = self.stair_creation_candidate(spec)?;
+        let id = element.id;
+        self.apply(ModelCommand::AddElement { element })?;
+        Ok(id)
+    }
+    pub fn ramp_creation_candidate(&self, spec: crate::ramp::RampSpec) -> Result<Element, String> {
+        spec.validate()?;
+        Ok(self.creation_candidate(
+            self.material,
+            ElementLayer(ARCHICAD_LAYER),
+            Shape::Ramp { spec },
+        ))
+    }
+    pub fn place_ramp(&mut self, spec: crate::ramp::RampSpec) -> Result<u64, String> {
+        let element = self.ramp_creation_candidate(spec)?;
         let id = element.id;
         self.apply(ModelCommand::AddElement { element })?;
         Ok(id)
@@ -2018,6 +2139,7 @@ impl Editor {
         match kind {
             OpeningKind::Door => self.door_defaults,
             OpeningKind::Window => self.window_defaults,
+            OpeningKind::Void => kind.defaults(),
         }
     }
 
@@ -2025,6 +2147,7 @@ impl Editor {
         match kind {
             OpeningKind::Door => self.door_defaults = defaults,
             OpeningKind::Window => self.window_defaults = defaults,
+            OpeningKind::Void => {}
         }
     }
 
@@ -2580,6 +2703,7 @@ impl Editor {
             match kind {
                 crate::model::OpeningKind::Door => self.door_defaults = defaults,
                 crate::model::OpeningKind::Window => self.window_defaults = defaults,
+                crate::model::OpeningKind::Void => {}
             }
         }
         self.pick_up_buffer.store(&source);
@@ -3171,7 +3295,68 @@ impl Editor {
                 && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
             let whole_gsm_inside = matches!(e.shape, Shape::GsmObject { .. })
                 && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
+            let whole_lamp_inside = matches!(e.shape, Shape::Lamp { .. })
+                && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
+            let whole_curtain_wall_inside =
+                matches!(
+                    e.shape,
+                    Shape::CurtainWall { .. }
+                        | Shape::VoidOpening { .. }
+                        | Shape::WallEnd { .. }
+                        | Shape::CornerWindow { .. }
+                        | Shape::Skylight { .. }
+                        | Shape::Mesh { .. }
+                        | Shape::Shell { .. }
+                ) && geometry::element_fully_inside_polygon(&before, e, &area.vertices);
             match &mut e.shape {
+                Shape::VoidOpening { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::WallEnd { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::CornerWindow { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::Skylight { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::Mesh { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::Shell { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::CurtainWall { spec } => {
+                    if whole_curtain_wall_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
+                Shape::Lamp { spec } => {
+                    if whole_lamp_inside {
+                        spec.translate_unchecked(delta);
+                        changed += 1;
+                    }
+                }
                 Shape::Morph { spec } => {
                     if spec
                         .vertices
@@ -3388,6 +3573,21 @@ impl Editor {
                         changed += 1;
                     }
                 }
+                Shape::Ramp { spec } => {
+                    let a = geometry::point_in_polygon(spec.start, &area.vertices);
+                    let b = geometry::point_in_polygon(spec.end, &area.vertices);
+                    if a {
+                        spec.start.x += delta.x;
+                        spec.start.y += delta.y;
+                    }
+                    if b {
+                        spec.end.x += delta.x;
+                        spec.end.y += delta.y;
+                    }
+                    if a || b {
+                        changed += 1;
+                    }
+                }
                 Shape::Polyline { points, .. } => {
                     let mut moved = false;
                     for point in points {
@@ -3529,7 +3729,10 @@ impl Editor {
                         .map(|v| Point::new(v[0], v[1]))
                         .collect::<Vec<_>>();
                 }
-                if matches!(e.shape, Shape::Railing { .. } | Shape::Drafting { .. }) {
+                if matches!(
+                    e.shape,
+                    Shape::Lamp { .. } | Shape::Railing { .. } | Shape::Drafting { .. }
+                ) {
                     let mut points: Vec<_> = geometry::element_plan_paths(&self.project, e)
                         .into_iter()
                         .flatten()

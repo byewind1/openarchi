@@ -10,6 +10,39 @@ impl Vm<'_> {
         plan: bool,
     ) -> Result<bool, String> {
         let t = *stack.last().ok_or("GDL_TRANSFORM_STACK")?;
+        if op == "PROJECT2" {
+            if !plan {
+                return Err("GDL_PROJECT2_CONTEXT".into());
+            }
+            let n = self.numeric_arguments(args, v)?;
+            if n.len() != 3 || n.iter().any(|x| !x.is_finite() || x.fract() != 0.) {
+                return Err("GDL_PROJECT2_ARGUMENTS".into());
+            }
+            let code = n[0] as i64;
+            let method = n[2] as i64;
+            if code != 3 {
+                return Err("GDL_PROJECT2_UNSUPPORTED_PROJECTION".into());
+            }
+            if !(0..=2).contains(&method) {
+                return Err("GDL_PROJECT2_ARGUMENTS".into());
+            }
+            // Top view: the 3D body was already derived under the same
+            // parameters in the preceding representation pass, so this only
+            // projects it and never re-enters 3D evaluation.
+            if self.output.triangles_m.is_empty() {
+                let warning = "GDL_PROJECT2_NO_3D_GEOMETRY".to_owned();
+                if !self.output.warnings.contains(&warning) {
+                    self.output.warnings.push(warning);
+                }
+                return Ok(true);
+            }
+            let lines = project_top_view(&self.output.triangles_m, method);
+            if self.output.plan_lines_m.len() + lines.len() > 100000 {
+                return Err("GDL_GEOMETRY_BUDGET".into());
+            }
+            self.output.plan_lines_m.extend(lines);
+            return Ok(true);
+        }
         if op == "ARC" || op == "CIRCLE" {
             if plan {
                 return Err("GDL_3D_COMMAND_IN_2D".into());
@@ -299,4 +332,64 @@ impl Vm<'_> {
         }
         Ok(())
     }
+}
+
+/// Project every 3D triangle onto the XY plane and return de-duplicated plan
+/// segments. `method = 0` keeps the raw wireframe; `method = 1` and `2` keep
+/// only silhouette/boundary edges (adjacent projected faces with different
+/// orientation, or open boundaries), which removes triangulation diagonals and
+/// yields a clean architectural plan. Hidden-line visibility beyond this
+/// silhouette test is a documented limitation.
+fn project_top_view(triangles: &[[[f64; 3]; 3]], method: i64) -> Vec<[[f64; 2]; 2]> {
+    use std::collections::BTreeMap;
+    fn key(p: [f64; 2]) -> [i64; 2] {
+        [
+            (p[0] * 1_000_000.).round() as i64,
+            (p[1] * 1_000_000.).round() as i64,
+        ]
+    }
+    let mut points: BTreeMap<[i64; 2], [f64; 2]> = BTreeMap::new();
+    let mut edges: BTreeMap<([i64; 2], [i64; 2]), (u32, i32, bool)> = BTreeMap::new();
+    for triangle in triangles {
+        if triangle.iter().flatten().any(|v| !v.is_finite()) {
+            continue;
+        }
+        let p = triangle.map(|q| [q[0], q[1]]);
+        let area =
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+        let sign = if area > 1e-12 {
+            1
+        } else if area < -1e-12 {
+            -1
+        } else {
+            0
+        };
+        for (a, b) in [(0usize, 1usize), (1, 2), (2, 0)] {
+            let ka = key(p[a]);
+            let kb = key(p[b]);
+            if ka == kb {
+                continue;
+            }
+            points.entry(ka).or_insert(p[a]);
+            points.entry(kb).or_insert(p[b]);
+            let edge = if ka < kb { (ka, kb) } else { (kb, ka) };
+            let entry = edges.entry(edge).or_insert((0, sign, false));
+            entry.0 += 1;
+            if entry.0 > 1 && entry.1 != sign {
+                entry.2 = true;
+            }
+        }
+    }
+    let keep_all = method == 0;
+    let mut out = Vec::new();
+    for ((ka, kb), (count, _, mixed)) in edges {
+        if !keep_all && count == 2 && !mixed {
+            continue;
+        }
+        let (Some(a), Some(b)) = (points.get(&ka).copied(), points.get(&kb).copied()) else {
+            continue;
+        };
+        out.push([a, b]);
+    }
+    out
 }

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 pub mod intent;
 pub mod parametric;
+pub mod review;
 pub mod service;
 pub mod update;
 fn hash<T: Serialize>(value: &T) -> Result<String, String> {
@@ -564,6 +565,12 @@ pub struct Journal {
     pub mass_spaces: Vec<crate::mass_spaces::Link>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updates: Vec<update::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<review::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_feedbacks: Vec<review::Feedback>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub review_snapshots: std::collections::BTreeMap<String, review::Snapshot>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub suspended_contexts: std::collections::BTreeMap<String, intent::TaskContext>,
     pub tasks: Vec<Task>,
@@ -590,6 +597,9 @@ impl Journal {
         self.parametric_states.is_empty()
             && self.mass_spaces.is_empty()
             && self.updates.is_empty()
+            && self.reviews.is_empty()
+            && self.review_feedbacks.is_empty()
+            && self.review_snapshots.is_empty()
             && self.tasks.is_empty()
             && self.suspended_contexts.is_empty()
             && self.decisions.is_empty()
@@ -654,6 +664,7 @@ impl Journal {
                 return Err("Duplicate design journal identity".into());
             }
         }
+        review::validate_journal(self, &mut ids)?;
         if self.current_task.as_ref().is_some_and(|id| {
             !self
                 .tasks
@@ -690,6 +701,15 @@ impl Journal {
     }
     pub fn assert_append_only_from(&self, before: &Self) -> Result<(), String> {
         if before.updates.iter().any(|r| !self.updates.contains(r))
+            || before.reviews.iter().any(|r| !self.reviews.contains(r))
+            || before
+                .review_feedbacks
+                .iter()
+                .any(|f| !self.review_feedbacks.contains(f))
+            || before
+                .review_snapshots
+                .iter()
+                .any(|(k, s)| self.review_snapshots.get(k) != Some(s))
             || before.tasks.iter().any(|t| !self.tasks.contains(t))
             || before.decisions.iter().any(|d| !self.decisions.contains(d))
         {
@@ -715,6 +735,21 @@ impl Journal {
                 out.updates.push(record.clone());
             }
         }
+        for record in &target.reviews {
+            if !out.reviews.iter().any(|r| r.id == record.id) {
+                out.reviews.push(record.clone());
+            }
+        }
+        for feedback in &target.review_feedbacks {
+            if !out.review_feedbacks.iter().any(|f| f.id == feedback.id) {
+                out.review_feedbacks.push(feedback.clone());
+            }
+        }
+        for (key, snapshot) in &target.review_snapshots {
+            out.review_snapshots
+                .entry(key.clone())
+                .or_insert_with(|| snapshot.clone());
+        }
         // Live model associations follow geometry Undo/Redo; immutable task and
         // decision evidence above remains append-only.
         out.parametric_states = target.parametric_states.clone();
@@ -729,13 +764,22 @@ impl Journal {
             .current_choice
             .as_ref()
             .and_then(|id| self.decisions.iter().find(|d| &d.id == id));
-        serde_json::json!({"task_update_count":self.updates.len(),"task_count":self.tasks.len(),"choice_count":self.decisions.len(),"task_history":self.tasks.iter().map(|t|serde_json::json!({"id":t.id,"name":t.name,"entry":t.entry,"current":self.current_task.as_ref()==Some(&t.id),"suspended_context":self.suspended_contexts.get(&t.id),"candidates":t.candidates.iter().map(|c|serde_json::json!({"option":c.option,"name":c.name})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"current_task":self.task(),"current_choice":choice.map(|d|serde_json::json!({"id":d.id,"option":d.option,"reason":d.reason,"entry":d.entry,"operator_label":d.operator_label,"input_fingerprint":d.comparison.fingerprint})),"choice_freshness":"recompute comparison; stored choice is not a compliance verdict","history":"immutable task and readonly candidate-version records in the project"})
+        serde_json::json!({"task_update_count":self.updates.len(),"task_count":self.tasks.len(),"choice_count":self.decisions.len(),"reviews":review::summary(self),"task_history":self.tasks.iter().map(|t|serde_json::json!({"id":t.id,"name":t.name,"entry":t.entry,"current":self.current_task.as_ref()==Some(&t.id),"suspended_context":self.suspended_contexts.get(&t.id),"candidates":t.candidates.iter().map(|c|serde_json::json!({"option":c.option,"name":c.name})).collect::<Vec<_>>()})).collect::<Vec<_>>(),"current_task":self.task(),"current_choice":choice.map(|d|serde_json::json!({"id":d.id,"option":d.option,"reason":d.reason,"entry":d.entry,"operator_label":d.operator_label,"input_fingerprint":d.comparison.fingerprint})),"choice_freshness":"recompute comparison; stored choice is not a compliance verdict","history":"immutable task and readonly candidate-version records in the project"})
     }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
     RecordUpdate {
         record: update::Record,
+    },
+    RecordReview {
+        record: review::Record,
+        /// Pre-change snapshot; present only for in-batch registration.
+        before: Option<review::Snapshot>,
+        after: review::Snapshot,
+    },
+    RecordFeedback {
+        feedback: review::Feedback,
     },
     CreateIntent {
         task: Task,
@@ -772,6 +816,12 @@ pub(crate) fn apply(
     let mut locks = None;
     match edit {
         Edit::RecordUpdate { record } => update::apply(p, &mut out, record)?,
+        Edit::RecordReview {
+            record,
+            before,
+            after,
+        } => review::apply_record(p, &mut out, record, before.as_ref(), after)?,
+        Edit::RecordFeedback { feedback } => review::apply_feedback(&mut out, feedback)?,
         Edit::CreateIntent { task } => {
             intent::apply_create(p, &mut out, task)?;
         }

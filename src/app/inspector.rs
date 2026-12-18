@@ -214,6 +214,30 @@ impl AtelierApp {
                     "Help",
                 ] {
                     CollapsingHeader::new(Self::t(self.language, node)).show(ui, |ui| {
+                        if node == "Schedules" {
+                            // Saved interactive schedules are real project
+                            // state; the navigator reflects them instead of
+                            // placeholder names.
+                            let schedules: Vec<String> = self
+                                .host
+                                .document
+                                .editor
+                                .project
+                                .schedules
+                                .iter()
+                                .map(|d| d.name.clone())
+                                .collect();
+                            if schedules.is_empty() {
+                                ui.label(Self::t(self.language, "No schedules yet"));
+                            }
+                            for name in &schedules {
+                                if Self::navigator_item(ui, "Schedule", name) {
+                                    self.schedule_ui.selected = Some(name.clone());
+                                    self.schedule_ui.open = true;
+                                }
+                            }
+                            return;
+                        }
                         let entries: &[&str] = match node {
                             "Elevations" => &[
                                 "East Elevation (Auto-rebuild Model)",
@@ -222,12 +246,6 @@ impl AtelierApp {
                                 "West Elevation (Auto-rebuild Model)",
                             ],
                             "3D" => &["Generic Perspective", "Generic Axonometry"],
-                            "Schedules" => &[
-                                "Wall Schedule",
-                                "Door Schedule",
-                                "Window Schedule",
-                                "Object Inventory",
-                            ],
                             "Project Indexes" => &["Change List", "Drawing List", "Sheet Index"],
                             _ => &["No saved views"],
                         };
@@ -550,6 +568,7 @@ impl AtelierApp {
                 self.language,
                 &self.host.document.editor.project.surfaces,
                 mass_metrics,
+                Some(&self.host.document.editor.project),
             );
             if let Shape::Wall {
                 thickness, height, ..
@@ -808,6 +827,7 @@ impl AtelierApp {
         language: UiLanguage,
         library: &crate::surfaces::SurfaceLibrary,
         mass_metrics: Option<(f64, f64)>,
+        project: Option<&crate::model::Project>,
     ) {
         let original_joinery = element.opening_joinery;
         ui.label(language.translate("Element name"));
@@ -876,7 +896,7 @@ impl AtelierApp {
                         Self::gsm_instance_fields(ui, language, spec, None, library);
                     }
                     Shape::Drafting { spec } => {
-                        Self::drafting_fields(ui, language, spec, namespace, element.id);
+                        Self::drafting_fields(ui, language, spec, namespace, element.id, project);
                     }
                     Shape::ConceptMass { spec } => {
                         let old_height = spec.envelope_height();
@@ -1153,6 +1173,22 @@ impl AtelierApp {
                         Self::bounds_fields(ui, language, min, max, element.slab_contour.is_none());
                         Self::number(ui, language, "Thickness", thickness);
                     }
+                    Shape::VoidOpening { spec } => {
+                        Self::void_opening_fields(ui, language, spec, namespace, element.id)
+                    }
+                    Shape::WallEnd { spec } => {
+                        Self::wall_end_fields(ui, language, spec, namespace, element.id)
+                    }
+                    Shape::CornerWindow { spec } => Self::corner_window_fields(ui, language, spec),
+                    Shape::Skylight { spec } => Self::skylight_fields(ui, language, spec),
+                    Shape::Mesh { spec } => Self::mesh_fields(ui, language, spec),
+                    Shape::Shell { spec } => {
+                        Self::shell_fields(ui, language, spec, namespace, element.id)
+                    }
+                    Shape::CurtainWall { spec } => Self::curtain_wall_fields(ui, language, spec),
+                    Shape::Lamp { spec } => {
+                        Self::lamp_fields(ui, language, spec, namespace, element.id)
+                    }
                     Shape::Morph { spec } => {
                         Self::morph_fields(ui, language, spec, namespace, element.id)
                     }
@@ -1169,6 +1205,16 @@ impl AtelierApp {
                         ui.end_row();
                         Self::number(ui, language, "Slab thickness", &mut spec.slab_thickness);
                         Self::number(ui, language, "Handrail height", &mut spec.handrail_height);
+                    }
+                    Shape::Ramp { spec } => {
+                        Self::number(ui, language, "Start X", &mut spec.start.x);
+                        Self::number(ui, language, "Start Y", &mut spec.start.y);
+                        Self::number(ui, language, "End X", &mut spec.end.x);
+                        Self::number(ui, language, "End Y", &mut spec.end.y);
+                        Self::number(ui, language, "Width", &mut spec.width);
+                        Self::number(ui, language, "Total rise", &mut spec.total_rise);
+                        Self::number(ui, language, "Bottom offset", &mut spec.bottom_offset);
+                        Self::number(ui, language, "Slab thickness", &mut spec.slab_thickness);
                     }
                     Shape::Polyline { points, .. } => {
                         ui.label(language.translate("Nodes"));

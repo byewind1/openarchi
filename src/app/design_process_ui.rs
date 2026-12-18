@@ -1245,6 +1245,10 @@ impl AtelierApp {
      });
      ui.label(language.translate(if task.is_mass(){"Mass sums count overlapping pieces separately; not floor, space or material quantities."}else{"Overlap values are sums for these spaces; they are not a circulation or code verdict."}));
      if task.intent.as_ref().is_some_and(|v|v.parametric.is_some()){for v in &comparison.candidates{Self::parameter_version_summary(ui,language,v,true);}}
+     let latest_review = self.host.document.editor.project.design_process.reviews.last().map(|r| r.id.clone());
+     if let Some(latest) = latest_review {
+      if ui.button(language.translate("Review agent results")).clicked(){self.open_design_review(Some(latest));}
+     }
      ui.collapsing(language.translate("Inspect candidate footprints"),|ui|{Self::design_comparison_plans(ui,language,comparison);});
      ui.collapsing(language.translate("Compare candidate volumes in 3D"),|ui|{self.design_comparison_3d(ui,comparison);});
      ui.collapsing(language.translate("Checks bound to these candidates"),|ui|{

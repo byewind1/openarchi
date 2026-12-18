@@ -28,12 +28,18 @@ pub struct RegisteredCreate {
     pub name: String,
     pub story: u32,
     pub layer: u32,
-    pub material: NativeMaterial,
+    /// Built-in material name or a project surface name/ID.
+    pub material: String,
     pub geometry: RegisteredGeometry,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RegisteredEdit {
+    UpsertSurface {
+        name: String,
+        color: [u8; 3],
+        transparency: u8,
+    },
     Worksheet {
         edit: crate::worksheet::WorksheetEdit,
     },
@@ -116,8 +122,8 @@ impl DiscoveredBatch {
         if self.version != 1 {
             return Err("Unsupported discovered command schema version".into());
         }
-        if self.creates.len() + self.edits.len() > 256 {
-            return Err("Native batch exceeds 256 commands".into());
+        if self.creates.len() + self.edits.len() > 512 {
+            return Err("Native batch exceeds 512 commands".into());
         }
         let creates = self
             .creates
@@ -127,7 +133,7 @@ impl DiscoveredBatch {
                     name: c.name.clone(),
                     story: c.story,
                     layer: c.layer,
-                    material: c.material,
+                    material: c.material.clone(),
                     geometry: c.geometry.resolve()?,
                 })
             })
@@ -137,6 +143,15 @@ impl DiscoveredBatch {
             .iter()
             .map(|e| {
                 Ok(match e {
+                    RegisteredEdit::UpsertSurface {
+                        name,
+                        color,
+                        transparency,
+                    } => Edit::UpsertSurface {
+                        name: name.clone(),
+                        color: *color,
+                        transparency: *transparency,
+                    },
                     RegisteredEdit::Worksheet { edit } => Edit::Worksheet { edit: edit.clone() },
                     RegisteredEdit::ImportSurfaces { candidate_ids } => Edit::ImportSurfaces {
                         candidate_ids: candidate_ids.clone(),

@@ -447,6 +447,95 @@ pub fn changed_footprint(
     Ok(result)
 }
 
+/// Wire input for one footprint position, in project metres.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Xy {
+    pub x: f64,
+    pub y: f64,
+}
+impl From<Xy> for Point {
+    fn from(p: Xy) -> Self {
+        Self::new(p.x, p.y)
+    }
+}
+
+/// Typed concept-mass footprint edit for the shared CLI/MCP/native command
+/// surface. Each variant routes through the exact `changed_footprint` service
+/// the 2D plan and 3D pet palettes use, so one geometry path serves all three
+/// callers. `index` is the global ring index: outer-ring segments/nodes first,
+/// then each hole's, matching the plan hit adapters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MassFootprintEdit {
+    /// Insert a node into straight segment `index` at `point`.
+    InsertNode { index: usize, point: Xy },
+    /// Split arc segment `index` at `anchor`, which must lie on that arc.
+    InsertArcNode { index: usize, anchor: Xy },
+    /// Move node `index` to `point`; coinciding with a neighbour removes it.
+    MoveNode { index: usize, point: Xy },
+    /// Curve straight segment `index` to pass through `through`.
+    CurveEdge { index: usize, through: Xy },
+    /// Redefine segment `index` with a tangent arc: `point` is the tangent
+    /// handle, `anchor` (nearest segment endpoint) picks the tangent end.
+    TangentArc { index: usize, anchor: Xy, point: Xy },
+    /// Offset edge `index` perpendicular from the on-edge reference `anchor`
+    /// towards `point`.
+    OffsetEdge { index: usize, anchor: Xy, point: Xy },
+    /// Offset the whole ring perpendicular from on-edge `anchor` to `point`.
+    OffsetAll { index: usize, anchor: Xy, point: Xy },
+    /// Round corner node `index` with radius `radius_m`.
+    Fillet { index: usize, radius_m: f64 },
+    /// Chamfer corner node `index` with `radius_m`.
+    Chamfer { index: usize, radius_m: f64 },
+}
+impl MassFootprintEdit {
+    /// Apply through the shared footprint service; same validation, errors
+    /// and one-undo semantics as the palette edits. Deformed or polyhedral
+    /// masses reject contour edits exactly as the shared palette does.
+    pub fn apply(&self, source: &Element) -> Result<ConceptMassSpec, String> {
+        use crate::slab_geometry::SlabChange as C;
+        let (index, change, anchor, point) = match self {
+            Self::InsertNode { index, point } => (*index, C::InsertNode, *point, *point),
+            Self::InsertArcNode { index, anchor } => (*index, C::InsertArcNode, *anchor, *anchor),
+            Self::MoveNode { index, point } => (*index, C::MoveNode, *point, *point),
+            Self::CurveEdge { index, through } => (*index, C::Curve, *through, *through),
+            Self::TangentArc {
+                index,
+                anchor,
+                point,
+            } => (*index, C::Tangent, *anchor, *point),
+            Self::OffsetEdge {
+                index,
+                anchor,
+                point,
+            } => (*index, C::OffsetEdge, *anchor, *point),
+            Self::OffsetAll {
+                index,
+                anchor,
+                point,
+            } => (*index, C::OffsetAll, *anchor, *point),
+            Self::Fillet { index, radius_m } => (
+                *index,
+                C::Fillet(*radius_m),
+                Xy { x: 0., y: 0. },
+                Xy { x: 0., y: 0. },
+            ),
+            Self::Chamfer { index, radius_m } => (
+                *index,
+                C::Chamfer(*radius_m),
+                Xy { x: 0., y: 0. },
+                Xy { x: 0., y: 0. },
+            ),
+        };
+        let (anchor, point): (Point, Point) = (anchor.into(), point.into());
+        if !anchor.finite() || !point.finite() {
+            return Err("Invalid edit parameters".into());
+        }
+        changed_footprint(source, index, &change, anchor, point)
+    }
+}
+
 /// An authored envelope face; side indices refer to exact edges, never samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MassFace {

@@ -61,7 +61,7 @@ fn unknown_and_legacy_references_never_become_zero_north_or_flat_terrain() {
         s.control_check().unwrap(),
         ControlCheck::Insufficient { .. }
     ));
-    let p = common::synthetic_building_98();
+    let p = common::legacy_villa_98();
     assert!(p.site.is_unknown());
     let old = serde_json::to_value(&p).unwrap();
     assert!(old.get("site").is_none());
@@ -127,7 +127,7 @@ fn controls_report_consistency_mismatch_or_missing_inputs_without_solving() {
 }
 #[test]
 fn shared_host_header_delta_undo_and_portable_save_do_not_move_geometry() {
-    let original = common::synthetic_building_98();
+    let original = common::legacy_villa_98();
     let mut host = ApplicationHost::new(original.clone());
     let receipt = host
         .dispatch(
@@ -157,7 +157,7 @@ fn shared_host_header_delta_undo_and_portable_save_do_not_move_geometry() {
 }
 #[test]
 fn invalid_site_command_is_atomic_and_both_wire_adapters_match_host() {
-    let original = common::synthetic_building_98();
+    let original = common::legacy_villa_98();
     let mut editor = Editor::new(original.clone());
     let mut invalid = context();
     invalid.horizontal.as_mut().unwrap().origin_east_north_m[0] = f64::NAN;
@@ -188,7 +188,7 @@ fn invalid_site_command_is_atomic_and_both_wire_adapters_match_host() {
 }
 #[test]
 fn automation_preview_receipt_and_context_expose_site_change() {
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let read = ReadService::new("site-test".into());
     let target = read.target(&editor);
     let mut service = ChangeService::new("site-test".into(), true);
@@ -218,7 +218,7 @@ fn automation_preview_receipt_and_context_expose_site_change() {
 #[test]
 fn native_site_file_marker_and_legacy_hash_receipt_shapes_are_explicit() {
     use atelier_bim::{model::ModelAdapter, storage::JsonAdapter};
-    let mut project = common::synthetic_building_98();
+    let mut project = common::legacy_villa_98();
     let legacy = JsonAdapter.export(&project).unwrap();
     assert_eq!(legacy, serde_json::to_vec_pretty(&project).unwrap());
     assert_eq!(
@@ -244,7 +244,7 @@ fn native_site_file_marker_and_legacy_hash_receipt_shapes_are_explicit() {
             .import(&serde_json::to_vec(&incomplete).unwrap())
             .is_err()
     );
-    let mut editor = Editor::new(common::synthetic_building_98());
+    let mut editor = Editor::new(common::legacy_villa_98());
     let candidate = editor
         .prepare_change(
             0,

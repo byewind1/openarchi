@@ -115,9 +115,9 @@ fn call(ep: &mut Endpoint, h: &mut ApplicationHost, path: &Path, value: Value) -
     client.join().unwrap()
 }
 fn scenario(mode: &str) {
-    let root = PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-worker-crash-{}",
-        storage::new_document_identity()
+        &storage::new_document_identity()[..12]
     ));
     std::fs::create_dir(&root).unwrap();
     println!("WORKER_CRASH_ROOT={}", root.display());

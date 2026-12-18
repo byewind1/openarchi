@@ -52,6 +52,14 @@ pub enum SpatialPatch {
         )]
         #[schemars(with = "String")]
         name: Option<String>,
+        /// Optional contour replacement through the shared footprint service;
+        /// omitted keeps the current outline, arcs and holes untouched.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        footprint: Option<crate::concept_mass::MassFootprintEdit>,
     },
     Zone {
         #[serde(
@@ -98,11 +106,21 @@ impl SpatialPatch {
                     height,
                     bottom_offset,
                     name,
+                    footprint,
                 },
                 Shape::ConceptMass { spec },
             ) => {
-                if height.is_none() && bottom_offset.is_none() && name.is_none() {
+                if height.is_none()
+                    && bottom_offset.is_none()
+                    && name.is_none()
+                    && footprint.is_none()
+                {
                     return Err("Empty spatial patch".into());
+                }
+                // The footprint change runs first against the authored source,
+                // then explicit envelope parameters override the result.
+                if let Some(edit) = footprint {
+                    *spec = edit.apply(source)?;
                 }
                 if height.is_some() || bottom_offset.is_some() {
                     spec.set_envelope(
@@ -167,7 +185,7 @@ pub fn capabilities(element: &Element) -> serde_json::Value {
     use serde_json::json;
     match &element.shape {
         Shape::ConceptMass { spec } => {
-            json!({"operation":"patch_spatial","type":"concept_mass","fields":["height","bottom_offset","name"],"units":{"height":"m","bottom_offset":"m"},"height":spec.envelope_height(),"bottom_offset":spec.envelope_bottom(),"semantics":"actual authored envelope; other fields preserved; not statutory building height","geometry_replacement":false})
+            json!({"operation":"patch_spatial","type":"concept_mass","fields":["height","bottom_offset","name","footprint"],"units":{"height":"m","bottom_offset":"m","radius":"m","x":"m","y":"m"},"height":spec.envelope_height(),"bottom_offset":spec.envelope_bottom(),"footprint_kinds":["insert_node","insert_arc_node","move_node","curve_edge","tangent_arc","offset_edge","offset_all","fillet","chamfer"],"locally_edited":spec.is_locally_edited(),"semantics":"actual authored envelope; other fields preserved; footprint edits run the shared outline service (polyhedral masses keep envelope-only edits; deformed masses preserve per-node offsets); not statutory building height","geometry_replacement":"footprint only"})
         }
         Shape::Zone { spec } => {
             json!({"operation":"patch_spatial","type":"zone","fields":["height","bottom_offset","name","purpose"],"units":{"height":"m","bottom_offset":"m"},"height":spec.height,"bottom_offset":spec.bottom_offset,"semantics":"authored clear height; explicit boundary; other fields preserved","geometry_replacement":false})
