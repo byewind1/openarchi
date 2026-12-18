@@ -550,6 +550,7 @@ mod mass_space_product_path {
         }
     }
     #[test]
+    #[cfg(unix)]
     fn candidate_linked_space_quantity_normal_open_canvas_edit_stale_save_bilingual() {
         use crate::{
             command::ModelCommand,
@@ -968,6 +969,7 @@ mod mass_space_product_path {
         }
     }
     #[test]
+    #[cfg(unix)]
     fn canvas_mass_space_entry_without_inspector_preserves_context_and_updates_figure_bilingual() {
         use crate::{command::ModelCommand, diagrams::Status};
         fn area(points: &[Point]) -> f64 {

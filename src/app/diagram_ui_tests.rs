@@ -107,6 +107,7 @@ mod linked_figure_product_path {
         button(ctx, app, "Apply changes");
     }
     #[test]
+    #[cfg(unix)]
     fn normal_task_button_preview_edit_stale_refresh_undo_export_save_reopen() {
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
             let input = std::env::var_os("OPENARCHI_FIGURE_INPUT").map(PathBuf::from);
@@ -412,6 +413,7 @@ mod linked_figure_product_path {
         );
     }
     #[test]
+    #[cfg(unix)]
     fn function_diagram_real_task_canvas_unknown_purpose_change_switch_and_restore() {
         use crate::diagrams::Presentation;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {

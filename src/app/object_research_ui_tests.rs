@@ -1546,6 +1546,7 @@ mod object_research_product_path {
         }
     }
     #[test]
+    #[cfg(target_os = "macos")]
     #[ignore = "requires current protected project and unused output"]
     fn current_same_envelope_parameter_state_normal_bilingual() {
         use crate::design_process::parametric as pm;
@@ -2164,6 +2165,7 @@ mod object_research_product_path {
         assert_eq!(std::fs::read(&input).unwrap(), input_bytes);
     }
     #[test]
+    #[cfg(unix)]
     #[ignore = "requires actual Agent saved result and unused output"]
     fn current_saved_agent_reply_continue_normal_bilingual() {
         use crate::design_process::parametric as pm;

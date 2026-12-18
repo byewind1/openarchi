@@ -1,3 +1,4 @@
+#[cfg(unix)]
 mod mass_footprint_product_path {
     use super::super::wall_node_ui::WallPetCommand as C;
     use super::*;

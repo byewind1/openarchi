@@ -23410,6 +23410,7 @@ fn v4_space_analysis_tracks_active_option_including_unrevised_context_bilingual(
 }
 
 #[test]
+#[cfg(unix)]
 fn v4_l1_actual_explore_controls_preview_cancel_edit_choose_and_reopen_bilingual() {
     use crate::workbench::WorkbenchCommand;
     fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) -> egui::FullOutput {
@@ -23825,6 +23826,7 @@ fn v4_default_stdio_native_permission_control_requires_explicit_regrant_bilingua
 }
 
 #[test]
+#[cfg(unix)]
 fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bilingual() {
     fn frame(
         ctx: &Context,
