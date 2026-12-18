@@ -30,14 +30,22 @@ impl AtelierApp {
         spec: &mut AnnotationSpec,
         namespace: &str,
         id: u64,
+        project: Option<&crate::model::Project>,
     ) {
         let label = |en, zh| caption(language, en, zh);
         ui.label(label("Annotation mode", "标注模式"));
-        ui.label(label("Static · explicit values", "静态 · 显式数值"))
-            .on_hover_text(label(
-                "Values use the authored parameters and do not follow model elements.",
-                "数值来自所填参数，不随模型构件自动更新。",
-            ));
+        ui.label(match spec.mode {
+            crate::annotation::AnnotationMode::Associative => {
+                label("Associative · follows the linked wall", "关联 · 跟随所连墙")
+            }
+            crate::annotation::AnnotationMode::Static => {
+                label("Static · explicit values", "静态 · 显式数值")
+            }
+        })
+        .on_hover_text(label(
+            "Associative linear dimensions resolve wall endpoints live; static values use the authored parameters only.",
+            "关联线性尺寸实时解析墙端点；静态数值只使用所填参数。",
+        ));
         ui.end_row();
         ui.label(label("Annotation type", "标注类型"));
         ui.label(match &spec.geometry {
@@ -75,12 +83,15 @@ impl AtelierApp {
                 .labelled_by(title.id);
             ui.end_row();
         }
+        let mut bind_to: Option<(u64, crate::model::Element)> = None;
+        let mut detach = false;
         match &mut spec.geometry {
             AnnotationGeometry::Linear {
                 start,
                 end,
                 axis_degrees,
                 offset_m,
+                source,
             } => {
                 point(ui, label("Start", "起点"), start);
                 point(ui, label("End", "终点"), end);
@@ -91,6 +102,54 @@ impl AtelierApp {
                     "°",
                 );
                 number(ui, label("Dimension offset", "尺寸线偏移"), offset_m, " m");
+                // Explicit bind/detach to one wall's reference endpoints; no
+                // guessed host, no mouse rebinding in this slice. Actions are
+                // applied after the geometry borrow ends.
+                if let Some(project) = project {
+                    ui.label(label("Wall ID", "墙编号"));
+                    let id_key = Id::new(("annotation_bind_wall", namespace, id));
+                    let mut typed = ui.ctx().data_mut(|d| {
+                        d.get_temp::<u64>(id_key)
+                            .unwrap_or(source.map(|s| s[0].element).unwrap_or(0))
+                    });
+                    ui.add(DragValue::new(&mut typed).range(0..=u64::MAX));
+                    ui.ctx().data_mut(|d| d.insert_temp(id_key, typed));
+                    ui.end_row();
+                    let host = project
+                        .elements
+                        .iter()
+                        .find(|e| e.id == typed && matches!(e.shape, Shape::Wall { .. }));
+                    let bind_button = ui
+                        .add_enabled(
+                            host.is_some() && typed > 0,
+                            egui::Button::new(label("Bind to wall", "关联到墙")),
+                        )
+                        .on_disabled_hover_text(label(
+                            "Enter an existing wall ID to bind",
+                            "请输入已存在的墙编号再关联",
+                        ));
+                    let bind_rect = bind_button.rect;
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(Id::new(("annotation_bind", namespace, id)), bind_rect);
+                    });
+                    if bind_button.clicked()
+                        && let Some(host) = host
+                    {
+                        bind_to = Some((typed, host.clone()));
+                    }
+                    if source.is_some() {
+                        let detach_button = ui.button(label("Detach", "解除关联"));
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                Id::new(("annotation_detach", namespace, id)),
+                                detach_button.rect,
+                            );
+                        });
+                        if detach_button.clicked() {
+                            detach = true;
+                        }
+                    }
+                }
             }
             AnnotationGeometry::Level {
                 position,
@@ -182,6 +241,27 @@ impl AtelierApp {
                 }
             });
             ui.end_row();
+        }
+        if let Some(project) = project {
+            if let Some((wall_id, host)) = bind_to
+                && let Some(points) =
+                    crate::geometry::wall_reference_line(&host).map(|(a, b)| [a, b])
+            {
+                crate::annotation::bind_linear(spec, wall_id, points);
+            }
+            if detach {
+                let points = crate::annotation::resolve_linear_source(project, spec)
+                    .ok()
+                    .flatten();
+                if let Some(points) = points {
+                    crate::annotation::detach_linear(spec, points);
+                } else {
+                    spec.mode = crate::annotation::AnnotationMode::Static;
+                    if let AnnotationGeometry::Linear { source, .. } = &mut spec.geometry {
+                        *source = None;
+                    }
+                }
+            }
         }
     }
 }

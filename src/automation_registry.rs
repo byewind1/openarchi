@@ -24,6 +24,32 @@ impl From<XY> for Point {
         Self::new(p.x, p.y)
     }
 }
+/// Wire input for one optional arc segment; radius is positive metres.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArcInput {
+    pub radius: f64,
+    pub clockwise: bool,
+    pub large_arc: bool,
+}
+impl ArcInput {
+    fn segment(&self) -> Result<Option<crate::model::ArcSegment>, String> {
+        if !self.radius.is_finite() || self.radius <= 0. {
+            return Err("Invalid arc radius".into());
+        }
+        Ok(Some(crate::model::ArcSegment {
+            radius: self.radius,
+            clockwise: self.clockwise,
+            large_arc: self.large_arc,
+        }))
+    }
+}
+fn ramp_slab_thickness() -> f64 {
+    0.18
+}
+fn ramp_side_wall_thickness() -> f64 {
+    0.10
+}
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Reference {
@@ -55,6 +81,30 @@ pub struct Inclination {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Geometry {
+    VoidOpening {
+        spec: crate::void_opening::VoidOpeningSpec,
+    },
+    WallEnd {
+        spec: crate::wall_end::WallEndSpec,
+    },
+    CornerWindow {
+        spec: crate::corner_window::CornerWindowSpec,
+    },
+    Skylight {
+        spec: crate::skylight::SkylightSpec,
+    },
+    Mesh {
+        spec: crate::mesh_element::MeshSpec,
+    },
+    Shell {
+        spec: crate::shell_element::ShellSpec,
+    },
+    CurtainWall {
+        spec: crate::curtain_wall::CurtainWallSpec,
+    },
+    Lamp {
+        spec: crate::lamp::LampSpec,
+    },
     Morph {
         spec: crate::morph::MorphSpec,
     },
@@ -151,6 +201,11 @@ pub enum Geometry {
     },
     ConceptMass {
         outline: Vec<XY>,
+        /// Per-outline-segment arc metadata, parallel to `outline`: `arcs[i]`
+        /// curves the segment `outline[i] -> outline[i+1]` (wrapping). Empty
+        /// means all straight. Hole boundaries remain straight polygons.
+        #[serde(default)]
+        arcs: Vec<Option<ArcInput>>,
         #[serde(default)]
         holes: Vec<Vec<XY>>,
         height: f64,
@@ -178,9 +233,15 @@ pub enum Geometry {
         end: XY,
         thickness: f64,
         height: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arc: Option<ArcInput>,
+        #[serde(default, skip_serializing_if = "crate::beam::is_zero")]
+        bottom_offset: f64,
     },
     Slab {
         outline: Vec<XY>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        arcs: Vec<Option<ArcInput>>,
         #[serde(default)]
         holes: Vec<Vec<XY>>,
         thickness: f64,
@@ -207,6 +268,8 @@ pub enum Geometry {
         top_offset: f64,
         #[serde(default)]
         slant_angle_degrees: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arc: Option<ArcInput>,
     },
     Roof {
         outline: Vec<XY>,
@@ -228,6 +291,22 @@ pub enum Geometry {
         risers: u16,
         slab_thickness: f64,
         handrail_height: f64,
+        #[serde(default, skip_serializing_if = "crate::stairs::StairKind::is_straight")]
+        kind: crate::stairs::StairKind,
+    },
+    Ramp {
+        start: XY,
+        end: XY,
+        width: f64,
+        #[serde(default)]
+        bottom_offset: f64,
+        total_rise: f64,
+        #[serde(default = "ramp_slab_thickness")]
+        slab_thickness: f64,
+        #[serde(default)]
+        side_wall_height: f64,
+        #[serde(default = "ramp_side_wall_thickness")]
+        side_wall_thickness: f64,
     },
     Opening {
         host: Reference,
@@ -248,6 +327,7 @@ pub enum Geometry {
 pub enum Opening {
     Door,
     Window,
+    Void,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -255,6 +335,16 @@ pub enum NativeMaterial {
     Concrete,
     Plaster,
     Timber,
+    Greenery,
+    Paving,
+    Glass,
+    Road,
+    Soil,
+    Metal,
+    Fabric,
+    BlackIron,
+    Aluminium,
+    WhitePlaster,
 }
 impl From<NativeMaterial> for Material {
     fn from(m: NativeMaterial) -> Self {
@@ -262,6 +352,16 @@ impl From<NativeMaterial> for Material {
             NativeMaterial::Concrete => Self::Concrete,
             NativeMaterial::Plaster => Self::Plaster,
             NativeMaterial::Timber => Self::Timber,
+            NativeMaterial::Greenery => Self::Greenery,
+            NativeMaterial::Paving => Self::Paving,
+            NativeMaterial::Glass => Self::Glass,
+            NativeMaterial::Road => Self::Road,
+            NativeMaterial::Soil => Self::Soil,
+            NativeMaterial::Metal => Self::Metal,
+            NativeMaterial::Fabric => Self::Fabric,
+            NativeMaterial::BlackIron => Self::BlackIron,
+            NativeMaterial::Aluminium => Self::Aluminium,
+            NativeMaterial::WhitePlaster => Self::WhitePlaster,
         }
     }
 }
@@ -271,12 +371,19 @@ pub struct Create {
     pub name: String,
     pub story: u32,
     pub layer: u32,
-    pub material: NativeMaterial,
+    /// Built-in snake_case material, legacy name, project surface name, or
+    /// decimal SurfaceId. The project surface library resolves it at lowering.
+    pub material: String,
     pub geometry: Geometry,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    UpsertSurface {
+        name: String,
+        color: [u8; 3],
+        transparency: u8,
+    },
     Worksheet {
         edit: crate::worksheet::WorksheetEdit,
     },
@@ -342,6 +449,9 @@ pub enum Edit {
     Set3dStyle {
         style: crate::view_settings::Model3dStyle,
     },
+    SetSchedules {
+        schedules: Vec<crate::schedule::ScheduleDefinition>,
+    },
     Cutaway {
         edit: crate::cutaway::CutawayEdit,
     },
@@ -395,6 +505,14 @@ impl Geometry {
             Self::Beam { .. } => "beam",
             Self::Railing { .. } => "railing",
             Self::Morph { .. } => "morph",
+            Self::Lamp { .. } => "lamp",
+            Self::CurtainWall { .. } => "curtain_wall",
+            Self::VoidOpening { .. } => "void_opening",
+            Self::WallEnd { .. } => "wall_end",
+            Self::CornerWindow { .. } => "corner_window",
+            Self::Skylight { .. } => "skylight",
+            Self::Mesh { .. } => "mesh",
+            Self::Shell { .. } => "shell",
             Self::Dimension { .. } => "dimension",
             Self::LevelDimension { .. } => "level_dimension",
             Self::RadialDimension { .. } => "radial_dimension",
@@ -404,6 +522,7 @@ impl Geometry {
             Self::GridElement { .. } => "grid_element",
             Self::Roof { .. } => "roof",
             Self::Stair { .. } => "stair",
+            Self::Ramp { .. } => "ramp",
             Self::Opening { .. } => "opening",
             Self::Polyline { .. } => "polyline",
         }
@@ -415,12 +534,13 @@ impl Geometry {
         catalogue: Option<&crate::gsm::catalog::Catalogue>,
     ) -> Result<ElementTemplate, String> {
         if let Some(old) = existing {
-            let unsupported = old.wall_contour.is_some()
-                || old.slab_contour.as_ref().is_some_and(|c| {
-                    c.arcs.iter().any(Option::is_some)
-                        || c.holes.iter().any(|h| h.arcs.iter().any(Option::is_some))
-                })
-                || matches!(&old.shape, Shape::Beam { arc: Some(_), .. })
+            let unsupported = matches!(
+                old.wall_contour,
+                Some(crate::model::WallContour::Trapezoid { .. })
+            ) || old
+                .slab_contour
+                .as_ref()
+                .is_some_and(|c| c.holes.iter().any(|h| h.arcs.iter().any(Option::is_some)))
                 || matches!(&old.shape,Shape::Polyline{arcs,..} if arcs.iter().any(Option::is_some));
             if matches!(&old.shape,Shape::ConceptMass{spec} if spec.is_locally_edited()) {
                 return Err("This contour operation cannot preserve the local edge edits".into());
@@ -430,8 +550,123 @@ impl Geometry {
             }
         }
         let mut contour = None;
+        let mut wall_contour = None;
         let mut host = None;
         let shape = match self {
+            Self::VoidOpening { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err(
+                        "Void Opening requires architectural model scope, not a worksheet".into(),
+                    );
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::VoidOpening { .. })) {
+                    return Err(
+                        "Void Opening update requires an existing Void Opening; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::VoidOpening { spec: spec.clone() }
+            }
+            Self::WallEnd { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err(
+                        "Wall End requires architectural model scope, not a worksheet".into(),
+                    );
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::WallEnd { .. })) {
+                    return Err(
+                        "Wall End update requires an existing Wall End; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::WallEnd { spec: spec.clone() }
+            }
+            Self::CornerWindow { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err(
+                        "Corner-Window requires architectural model scope, not a worksheet".into(),
+                    );
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::CornerWindow { .. })) {
+                    return Err(
+                        "Corner-Window update requires an existing Corner-Window; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::CornerWindow { spec: spec.clone() }
+            }
+            Self::Skylight { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err(
+                        "Skylight requires architectural model scope, not a worksheet".into(),
+                    );
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::Skylight { .. })) {
+                    return Err(
+                        "Skylight update requires an existing Skylight; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::Skylight { spec: spec.clone() }
+            }
+            Self::Mesh { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err("Mesh requires architectural model scope, not a worksheet".into());
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::Mesh { .. })) {
+                    return Err(
+                        "Mesh update requires an existing Mesh; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::Mesh { spec: spec.clone() }
+            }
+            Self::Shell { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err("Shell requires architectural model scope, not a worksheet".into());
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::Shell { .. })) {
+                    return Err(
+                        "Shell update requires an existing Shell; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::Shell { spec: spec.clone() }
+            }
+            Self::CurtainWall { spec } => {
+                spec.validate_input()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err(
+                        "Curtain Wall requires architectural model scope, not a worksheet".into(),
+                    );
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::CurtainWall { .. })) {
+                    return Err(
+                        "Curtain Wall update requires an existing Curtain Wall; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::CurtainWall { spec: spec.clone() }
+            }
+            Self::Lamp { spec } => {
+                spec.validate()?;
+                if existing.is_none() && editor.project.plan_options.active_worksheet.is_some() {
+                    return Err("Lamp requires architectural model scope, not a worksheet".into());
+                }
+                if existing.is_some_and(|old| !matches!(old.shape, Shape::Lamp { .. })) {
+                    return Err(
+                        "Lamp update requires an existing Lamp; native type conversion is unsupported"
+                            .into(),
+                    );
+                }
+                Shape::Lamp { spec: spec.clone() }
+            }
             Self::Morph { spec } => {
                 // Full shell/self-intersection derivation belongs to the
                 // shared prepare cache, not this pure wire lowering step.
@@ -475,21 +710,34 @@ impl Geometry {
             }
             Self::ConceptMass {
                 outline,
+                arcs,
                 holes,
                 height,
                 bottom_offset,
-            } => Shape::ConceptMass {
-                spec: crate::concept_mass::ConceptMassSpec {
+            } => {
+                if !arcs.is_empty() && arcs.len() != outline.len() {
+                    return Err("Concept mass arcs must be empty or parallel to outline".into());
+                }
+                let mut segments = Vec::with_capacity(arcs.len());
+                for arc in arcs {
+                    segments.push(match arc {
+                        Some(arc) => arc.segment()?,
+                        None => None,
+                    });
+                }
+                let spec = crate::concept_mass::ConceptMassSpec {
                     deformation: vec![],
                     polyhedron: None,
-                    arcs: vec![],
+                    arcs: segments,
                     hole_arcs: vec![],
                     outline: points(outline),
                     holes: holes.iter().map(|p| points(p)).collect(),
                     height: *height,
                     bottom_offset: *bottom_offset,
-                },
-            },
+                };
+                spec.validate()?;
+                Shape::ConceptMass { spec }
+            }
             Self::Zone {
                 space_name: _,
                 purpose,
@@ -525,20 +773,44 @@ impl Geometry {
                 end,
                 thickness,
                 height,
-            } => Shape::Wall {
-                start: (*start).into(),
-                end: (*end).into(),
-                thickness: *thickness,
-                height: *height,
-            },
+                arc,
+                bottom_offset,
+            } => {
+                if !bottom_offset.is_finite() || !(-100. ..=100.).contains(bottom_offset) {
+                    return Err("Wall bottom offset must be finite and within -100..=100 m".into());
+                }
+                if let Some(arc) = arc {
+                    wall_contour = arc
+                        .segment()?
+                        .map(|arc| crate::model::WallContour::Arc { arc });
+                }
+                Shape::Wall {
+                    start: (*start).into(),
+                    end: (*end).into(),
+                    thickness: *thickness,
+                    height: *height,
+                }
+            }
             Self::Slab {
                 outline,
+                arcs,
                 holes,
                 thickness,
                 elevation,
             } => {
+                if !arcs.is_empty() && arcs.len() != outline.len() {
+                    return Err("Slab arcs must be empty or parallel to outline".into());
+                }
+                let mut segments = Vec::with_capacity(arcs.len());
+                for arc in arcs {
+                    segments.push(match arc {
+                        Some(arc) => arc.segment()?,
+                        None => None,
+                    });
+                }
                 let c = SlabContour {
                     points: points(outline),
+                    arcs: segments,
                     holes: holes
                         .iter()
                         .map(|h| SlabContour {
@@ -606,6 +878,7 @@ impl Geometry {
                 height,
                 top_offset,
                 slant_angle_degrees,
+                arc,
             } => Shape::Beam {
                 start: (*start).into(),
                 end: (*end).into(),
@@ -613,7 +886,10 @@ impl Geometry {
                 height: *height,
                 top_offset: *top_offset,
                 slant_angle: *slant_angle_degrees,
-                arc: None,
+                arc: match arc {
+                    Some(arc) => arc.segment()?,
+                    None => None,
+                },
             },
             Self::Roof {
                 outline,
@@ -652,6 +928,7 @@ impl Geometry {
                 risers,
                 slab_thickness,
                 handrail_height,
+                kind,
             } => Shape::Stair {
                 spec: crate::stairs::StairSpec {
                     start: (*start).into(),
@@ -661,6 +938,28 @@ impl Geometry {
                     risers: *risers,
                     slab_thickness: *slab_thickness,
                     handrail_height: *handrail_height,
+                    kind: *kind,
+                },
+            },
+            Self::Ramp {
+                start,
+                end,
+                width,
+                bottom_offset,
+                total_rise,
+                slab_thickness,
+                side_wall_height,
+                side_wall_thickness,
+            } => Shape::Ramp {
+                spec: crate::ramp::RampSpec {
+                    start: (*start).into(),
+                    end: (*end).into(),
+                    width: *width,
+                    bottom_offset: *bottom_offset,
+                    total_rise: *total_rise,
+                    slab_thickness: *slab_thickness,
+                    side_wall_height: *side_wall_height,
+                    side_wall_thickness: *side_wall_thickness,
                 },
             },
             Self::Opening {
@@ -678,6 +977,7 @@ impl Geometry {
                     kind: match opening {
                         Opening::Door => OpeningKind::Door,
                         Opening::Window => OpeningKind::Window,
+                        Opening::Void => OpeningKind::Void,
                     },
                     width: *width,
                     height: *height,
@@ -696,6 +996,15 @@ impl Geometry {
                 return Err("Update cannot change the native element type".into());
             }
         }
+        // Associative dimensions must resolve both anchors against the live
+        // project at creation/update time, not only at derivation.
+        if let Shape::Drafting { spec } = &shape
+            && let crate::drafting::DraftingGeometry::Annotation { spec: annotation } =
+                &spec.geometry
+            && crate::annotation::is_associative(annotation)
+        {
+            crate::annotation::resolve_linear_source(&editor.project, annotation)?;
+        }
         let mut element = existing.cloned().unwrap_or_else(|| {
             editor.creation_candidate(editor.material, editor.wall_layer, shape.clone())
         });
@@ -708,15 +1017,44 @@ impl Geometry {
             element.name = space_name.clone();
         }
         if let Self::Opening {
+            opening,
             joinery: Some(settings),
             ..
         } = self
+            && !matches!(opening, Opening::Void)
         {
             settings.validate()?;
             element.opening_joinery = Some(*settings);
         }
+        if matches!(
+            self,
+            Self::Opening {
+                opening: Opening::Void,
+                ..
+            }
+        ) {
+            // A net wall void has no frame, leaf or glazing pane of any kind.
+            element.opening_joinery = None;
+        }
         element.slab_contour = contour;
-        element.wall_contour = None;
+        element.wall_contour = wall_contour;
+        if let Self::Wall { bottom_offset, .. } = self {
+            if *bottom_offset != 0. {
+                let mut settings = element.wall_settings.unwrap_or_default();
+                settings.geometry.bottom_offset = *bottom_offset;
+                settings.geometry.top_offset = *bottom_offset;
+                settings.validate()?;
+                element.wall_settings = Some(settings);
+            } else if let Some(mut settings) = element.wall_settings {
+                settings.geometry.bottom_offset = 0.;
+                settings.geometry.top_offset = 0.;
+                settings.validate()?;
+                element.wall_settings = Some(settings);
+            }
+            if element.wall_contour.is_some() {
+                crate::wall_geometry::validate(&element)?;
+            }
+        }
         Ok(ElementTemplate { element, host })
     }
 }
@@ -732,8 +1070,8 @@ impl NativeBatch {
         if self.version != 1 {
             return Err("Unsupported native command schema version".into());
         }
-        if self.creates.len() + self.edits.len() > 256 {
-            return Err("Native batch exceeds 256 commands".into());
+        if self.creates.len() + self.edits.len() > 512 {
+            return Err("Native batch exceeds 512 commands".into());
         }
         if let [
             Edit::CopyGsm {
@@ -827,6 +1165,20 @@ impl NativeBatch {
         if self.edits.iter().any(|e| matches!(e, Edit::CopyGsm { .. })) {
             return Err("GSM_COPY_REQUIRES_SEPARATE_BATCH".into());
         }
+        // Surface names are authoring handles; allocate/update them in a
+        // working library first so creates in the same batch can reference a
+        // freshly declared custom surface by name.
+        let mut surface_library = editor.project.surfaces.clone();
+        for edit in &self.edits {
+            if let Edit::UpsertSurface {
+                name,
+                color,
+                transparency,
+            } = edit
+            {
+                surface_library.upsert_named(name, *color, *transparency)?;
+            }
+        }
         let mut creates = Vec::new();
         for c in &self.creates {
             let mut template = c.geometry.template(editor, None, catalogue)?;
@@ -835,7 +1187,9 @@ impl NativeBatch {
             }
             template.element.story = c.story;
             template.element.layer = crate::layers::ElementLayer(c.layer);
-            template.element.material = c.material.into();
+            template.element.material = surface_library
+                .material_by_name(&c.material)
+                .ok_or_else(|| format!("Unknown material {:?}", c.material))?;
             creates.push(NamedElement {
                 name: c.name.clone(),
                 template,
@@ -845,6 +1199,15 @@ impl NativeBatch {
         let mut surface_elements = std::collections::BTreeMap::<u64, crate::model::Element>::new();
         for edit in &self.edits {
             edits.push(match edit {
+                Edit::UpsertSurface {
+                    name,
+                    color,
+                    transparency,
+                } => ReferencedCommand::UpsertSurface {
+                    name: name.clone(),
+                    color: *color,
+                    transparency: *transparency,
+                },
                 Edit::Worksheet { edit } => ReferencedCommand::Worksheet { edit: edit.clone() },
                 Edit::UseSurface {
                     target,
@@ -884,12 +1247,17 @@ impl NativeBatch {
                     right,
                     ends,
                 } => {
-                    let mut element = editor
-                        .project
-                        .elements
-                        .iter()
-                        .find(|e| e.id == *target)
+                    let mut element = surface_elements
+                        .get(target)
                         .cloned()
+                        .or_else(|| {
+                            editor
+                                .project
+                                .elements
+                                .iter()
+                                .find(|e| e.id == *target)
+                                .cloned()
+                        })
                         .ok_or("WALL_SURFACE_TARGET_NOT_FOUND")?;
                     if !matches!(element.shape, Shape::Wall { .. }) {
                         return Err("WALL_SURFACE_TARGET_NOT_WALL".into());
@@ -911,6 +1279,7 @@ impl NativeBatch {
                     model.left_surface = crate::surfaces::SurfaceRef::Id(*left);
                     model.right_surface = crate::surfaces::SurfaceRef::Id(*right);
                     model.end_surface = crate::surfaces::SurfaceRef::Id(*ends);
+                    surface_elements.insert(*target, element.clone());
                     element.id = 0; // Existing target identity is assigned by the shared batch service.
                     ReferencedCommand::Update {
                         target: ElementReference::Existing(*target),
@@ -951,6 +1320,9 @@ impl NativeBatch {
                     context: context.clone(),
                 },
                 Edit::Set3dStyle { style } => ReferencedCommand::Set3dStyle { style: *style },
+                Edit::SetSchedules { schedules } => ReferencedCommand::SetSchedules {
+                    schedules: schedules.clone(),
+                },
                 Edit::Cutaway { edit } => ReferencedCommand::Cutaway { edit: edit.clone() },
                 Edit::SetStoryElevation { story, elevation } => {
                     ReferencedCommand::SetStoryElevation {
@@ -967,21 +1339,31 @@ impl NativeBatch {
                 },
                 Edit::Update { target, geometry } => {
                     let original = match target {
-                        Reference::Existing(id) => editor
-                            .project
-                            .elements
-                            .iter()
-                            .find(|e| e.id == *id)
-                            .cloned(),
+                        Reference::Existing(id) => {
+                            surface_elements.get(id).cloned().or_else(|| {
+                                editor
+                                    .project
+                                    .elements
+                                    .iter()
+                                    .find(|e| e.id == *id)
+                                    .cloned()
+                            })
+                        }
                         Reference::Temporary(name) => creates
                             .iter()
                             .find(|e| e.name == *name)
                             .map(|e| e.template.element.clone()),
                     }
                     .ok_or("Update target not found")?;
+                    let template = geometry.template(editor, Some(&original), catalogue)?;
+                    if let Reference::Existing(id) = target {
+                        let mut updated = template.element.clone();
+                        updated.id = *id;
+                        surface_elements.insert(*id, updated);
+                    }
                     ReferencedCommand::Update {
                         target: target.into(),
-                        template: geometry.template(editor, Some(&original), catalogue)?,
+                        template,
                     }
                 }
             });
@@ -993,7 +1375,7 @@ impl NativeBatch {
         })
     }
 }
-pub const COMMANDS: [&str; 26] = [
+pub const COMMANDS: [&str; 34] = [
     "wall",
     "slab",
     "column",
@@ -1020,6 +1402,14 @@ pub const COMMANDS: [&str; 26] = [
     "grid_element",
     "railing",
     "morph",
+    "lamp",
+    "curtain_wall",
+    "void_opening",
+    "wall_end",
+    "corner_window",
+    "skylight",
+    "mesh",
+    "shell",
 ];
 /// Geometry creates include authored spaces alongside eight construction/drawing types; project edits are discoverable
 /// separately and cannot masquerade as registered creation geometry.
@@ -1035,6 +1425,7 @@ pub fn command_names() -> Vec<&'static str> {
             "import_surfaces",
             "wall_surfaces",
             "use_surface",
+            "upsert_surface",
             "query_gsm_library",
             "evaluate_gsm_object",
             "gsm_libraries",
@@ -1043,6 +1434,7 @@ pub fn command_names() -> Vec<&'static str> {
             "constraint",
             "story_elevation",
             "3d_style",
+            "set_schedules",
             "cutaway",
             "mass_space",
             "site_context",
@@ -1053,6 +1445,26 @@ pub fn command_names() -> Vec<&'static str> {
             "query_publication",
             "publish_pdf",
             "get_publication_result",
+            "render_view_snapshot",
+            "export_ifc",
+            "audit_model_geometry",
+            "highlight_elements",
+            "camera",
+            "prepare_camera_change",
+            "query_cameras",
+            "section",
+            "elevation",
+            "interior_elevation",
+            "detail",
+            "document_3d",
+            "prepare_viewpoint_change",
+            "query_viewpoints",
+            "drawing",
+            "prepare_drawing_change",
+            "query_drawings",
+            "figure",
+            "prepare_figure_change",
+            "query_figures",
             "program",
             "evidence",
             "terrain",
@@ -1110,6 +1522,24 @@ fn referenced_defs(variant: &Value, definitions: &Value) -> Value {
     Value::Object(result)
 }
 pub fn describe(name: &str) -> Option<Value> {
+    if name == "upsert_surface" {
+        let root = schema();
+        let mut input = root["$defs"]["Edit"]["oneOf"]
+            .as_array()?
+            .iter()
+            .find(|v| v["properties"]["operation"]["const"] == name)?
+            .clone();
+        input["$defs"] = referenced_defs(&input, &root["$defs"]);
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"input_schema":input,"parameters_schema":input,
+            "output_schema":preview_schema(),
+            "usage":"Put operation=upsert_surface in change.edits of prepare_native_change (or prepare_script v2). Creates may reference the same name via their material field in that batch.",
+            "semantics":"Idempotent name-addressed SurfaceLibrary write: trim/look up case-insensitively or allocate one new SurfaceId, store RGB [r,g,b] and transparency 0..95. Name must be 1–256 bytes. Existing texture/imported payload is preserved. One atomic SetSurfaces command, Undo/Redo and preview surface_change, with no partial write. An identical repeat makes no model change.",
+            "limits":{"name_bytes":[1,256],"color":[0,255,255],"transparency":[0,95]},
+            "effects":{"prepare":"no mutation or ID consumption","commit":"shared atomic transaction and journal","cancel":"discard uncommitted preview","undo":"unchanged top transaction only"},
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
+        }));
+    }
     if name == "worksheet" {
         let root = schema();
         let mut input = root["$defs"]["Edit"]["oneOf"]
@@ -1129,7 +1559,35 @@ pub fn describe(name: &str) -> Option<Value> {
             "unsupported":"Model-linked generation, image-page removal, cascading deletion and implicit view activation are outside this command."
         }));
     }
+    if name == "export_ifc" {
+        let schema =
+            serde_json::to_value(schemars::schema_for!(crate::ifc_export::ExportRequest)).ok()?;
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":true,
+            "method":"export_ifc","input_schema":schema,"parameters_schema":schema,
+            "units":{"model_length":"m"},
+            "usage":"Call directly with target, expected_revision and an absolute output_path (an existing directory plus optional plain file_name, or an absolute .ifc file). No prepare/commit and no write authorization.",
+            "semantics":"Pure read-only native IFC4 (STEP-21) export through the shared DerivationCache and export engine. Writes one immutable .ifc file with an atomic install, returns the structured IfcExportReceipt plus a validate_ifc4_text summary, and never changes revision, dirty state, selection, undo stack or any project field. Relative paths, parent-directory traversal (..), symlinked destinations and non-.ifc extensions are rejected. GSM objects whose object/definition name contains stair/spiral/楼梯 map to IFCSTAIR (other GSM objects stay IFCBUILDINGELEMENTPROXY); script-defined DEFINE MATERIAL surfaces are emitted as real IFCCOLOURRGB/IFCSURFACESTYLERENDERING/IFCSURFACESTYLE. include_geometry defaults to true; file_name/timestamp keep deterministic FILE_NAME metadata.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","INVALID_EXPORT_PATH","IFC_EXPORT_BUSY","IFC_EXPORT_FAILED","IFC_EXPORT_TIMEOUT"],
+            "effects":{"call":"read-only; one output file atomically installed","revision":"unchanged","dirty":"unchanged","selection":"unchanged","undo":"unchanged"}
+        }));
+    }
     if let Some(description) = crate::publication_api::description(name) {
+        return Some(description);
+    }
+    if let Some(description) = crate::view_snapshot::description(name) {
+        return Some(description);
+    }
+    if let Some(description) = crate::model_audit::description(name) {
+        return Some(description);
+    }
+    if let Some(description) = crate::model_audit::highlight_description(name) {
+        return Some(description);
+    }
+    if let Some(description) = crate::viewpoint_api::description(name) {
+        return Some(description);
+    }
+    if let Some(description) = crate::figure_api::description(name) {
         return Some(description);
     }
     if name == "copy_gsm" {
@@ -1226,7 +1684,7 @@ pub fn describe(name: &str) -> Option<Value> {
             .clone();
         input["$defs"] = referenced_defs(&input, &root["$defs"]);
         return Some(
-            json!({"name":name,"version":1,"native_type":false,"input_schema":input,"parameters_schema":input,"output_schema":preview_schema(),"units":{"height":"m","bottom_offset":"m"},"usage":"Use this edit in change.edits with target and typed patch; query_model spatial_edit returns current actual envelope and supported fields.","semantics":"Only explicit non-null parameters change; omitted parameters, contours, holes, arcs, surfaces and metadata are preserved. Concept mass height/bottom_offset use the same authored-envelope adapter as native 3D editing, including local deformation/polyhedra. Zone height is clear height. Not statutory building height or compliance. Edits resolve in batch order, including temporary creates. Empty/type-mismatched/invalid patches reject the whole batch. Existing locks, scope, revision/context and manual-edit write authorization remain enforced. Preview and immutable commit/cancel/safe undo use existing operation identity; reading fresh data never renews permission."}),
+            json!({"name":name,"version":1,"native_type":false,"input_schema":input,"parameters_schema":input,"output_schema":preview_schema(),"units":{"height":"m","bottom_offset":"m","radius":"m","x":"m","y":"m"},"usage":"Use this edit in change.edits with target and typed patch; query_model spatial_edit returns current actual envelope and supported fields.","semantics":"Only explicit non-null parameters change; omitted parameters, contours, holes, arcs, surfaces and metadata are preserved. Concept mass height/bottom_offset use the same authored-envelope adapter as native 3D editing, including local deformation/polyhedra. Optional concept-mass footprint replaces the outline through the exact shared service used by the 2D/3D editing palettes (insert_node/insert_arc_node/move_node/curve_edge/tangent_arc/offset_edge/offset_all/fillet/chamfer; index is the global ring index, outer ring first then holes; footprint runs before explicit envelope overrides; polyhedral masses reject contour edits and keep envelope-only support; deformed masses keep per-node offsets — insert_node/insert_arc_node interpolate them, offset_edge remaps them, fillet/chamfer/offset_all reject like the shared palette). Zone height is clear height. Not statutory building height or compliance. Edits resolve in batch order, including temporary creates. Empty/type-mismatched/invalid patches reject the whole batch. Existing locks, scope, revision/context and manual-edit write authorization remain enforced. Preview and immutable commit/cancel/safe undo use existing operation identity; reading fresh data never renews permission."}),
         );
     }
     if name == "evidence" {
@@ -1365,6 +1823,18 @@ pub fn describe(name: &str) -> Option<Value> {
             json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Set view presentation through change.edits; no geometry change. Shared preview, commit, cancel and Undo."}),
         );
     }
+    if name == "set_schedules" {
+        let root = schema();
+        let mut edit = root["$defs"]["Edit"]["oneOf"]
+            .as_array()?
+            .iter()
+            .find(|v| v["properties"]["operation"]["const"] == "set_schedules")?
+            .clone();
+        edit["$defs"] = referenced_defs(&edit, &root["$defs"]);
+        return Some(
+            json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Put this edit in change.edits of prepare_native_change to replace the saved schedule definitions; prepare then commit/cancel with existing operation identity.","semantics":"Complete replacement of the project-bound schedule definition list (create/update/delete by list position), one shared atomic undo. Definitions store only filters (unique non-empty name; kinds from the canonical element-kind list; existing story ids); rows and quantities are always recomputed live queries over the authoritative model, never stored copies, and never a second model. Read tables with query_schedule by definition name; edit element names through patch_spatial. Saved schedules can be placed on A3 layouts through prepare_publication_change with source kind schedule (schedule_name plus optional 1-based page_index) and exported with publish_pdf; deleting or renaming a schedule still referenced by a layout is rejected atomically and names the referencing layout. No expression fields or component/surface classes; those remain explicit future work. Invalid names, unknown kinds/stories or duplicate names reject the whole batch."}),
+        );
+    }
     if name == "story_elevation" {
         let root = schema();
         let edit = root["$defs"]["Edit"]["oneOf"]
@@ -1412,6 +1882,126 @@ pub fn describe(name: &str) -> Option<Value> {
             "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_REQUIRED","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL","INVALID_MORPH","INVALID_MORPH_SCOPE","INVALID_MORPH_RAY","MORPH_CLIP_FAILED","MORPH_PLAN_REQUIRES_TRIANGLES"]
         }));
     }
+    if name == "void_opening" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","volume":"m3","angle":"degrees"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"Generic architectural/structural Void Opening prism/cylinder (distinct from Door/Window). Reports real void_volume_m3 and material_volume_m3=null. Optional host_element_id is validated to exist in project; boolean subtraction from host solid is not implemented.",
+            "limits":{"dimensions_m":[crate::void_opening::MIN_DIM_M,crate::void_opening::MAX_DIM_M],"segments":[8,64]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","if host_element_id set, host element must exist","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Host solid boolean subtraction, inclined custom extrusions and multi-host cutting are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_VOID_OPENING","VOID_OPENING_HOST_MISSING"]
+        }));
+    }
+    if name == "wall_end" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","volume":"m3","angle":"degrees"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"Architectural Wall End cap/pilaster (rectangular, chamfered or rounded profile). When host_wall is specified, aligns automatically to that Wall's start or end endpoint and tangent direction; reports real closed material_volume_m3.",
+            "limits":{"extension_m":[0.02,10.0],"width_m":[0.02,10.0],"height_m":[0.05,100.0]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","if host_wall set, host must be an existing Wall","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Curved-wall end wrap returns/skin-wrapping and GDL custom wall-end macros are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_WALL_END","WALL_END_HOST_MISSING"]
+        }));
+    }
+    if name == "corner_window" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","angle":"degrees"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"L-shaped Corner-Window with two angular wings (wing1_angle_degrees, wing2_angle_degrees), perimeter frames, glass panes and optional corner_post. Nominal area is (wing1_length_m + wing2_length_m) * height_m; overlapping frame joints report material_volume_m3=null.",
+            "limits":{"wing_length_m":[0.2,30.0],"height_m":[0.2,20.0]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Automatic dual-wall boolean corner cutout and operable sash animation are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_CORNER_WINDOW"]
+        }));
+    }
+    if name == "skylight" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","angle":"degrees"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"Sloped roof Skylight assembly (frame + glass). When host_roof is specified, resolves elevation, azimuth and pitch directly from the host Roof plane. Reports nominal area width_m * length_m and material_volume_m3=null.",
+            "limits":{"width_m":[0.2,20.0],"length_m":[0.2,20.0],"pitch_degrees":[0.0,75.0]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","if host_roof set, host must be an existing Roof","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Automatic Roof slab boolean hole cutout and operable skylight vents are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_SKYLIGHT","SKYLIGHT_HOST_MISSING"]
+        }));
+    }
+    if name == "mesh" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","volume":"m3"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"Solid 2.5D architectural/terrain Mesh body defined by a simple boundary polygon with per-vertex Z elevations [x,y,z], optional interior_points and solid skirt_depth_m down to a flat base plane. Reports real closed solid material_volume_m3 and plan_area_m2.",
+            "limits":{"boundary_vertices":[3,crate::mesh_element::MAX_BOUNDARY_VERTICES],"interior_points":[0,crate::mesh_element::MAX_RIDGE_POINTS],"skirt_depth_m":[0.05,200.0]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","simple non-self-intersecting boundary","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Constrained Delaunay ridge-line editing, mesh holes and smooth contour interpolation are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_MESH"]
+        }));
+    }
+    if name == "shell" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","volume":"m3","angle":"degrees"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"Watertight thickened structural Shell element supporting Extruded (profile [x,z] extruded along local +Y) and Revolved (profile [radius,z] swept around local Z) methods. Reports real closed solid material_volume_m3 and surface_area_m2.",
+            "limits":{"profile_points":[2,crate::shell_element::MAX_PROFILE_POINTS],"thickness_m":[0.01,10.0],"revolved_segments":[4,64]},
+            "preconditions":["explicit target/revision and write authorization","architectural model scope; worksheet refuses","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation","commit":"one typed transaction and Undo","cancel":"discard preview","undo":"top transaction only"},
+            "unsupported":"Ruled two-profile shells, shell contour holes and SEO trimming are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_SHELL"]
+        }));
+    }
+    if name == "curtain_wall" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","area":"m2","count":"integer"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"One vertical straight-or-circular-arc Curtain Wall element derived from one authoritative CurtainWallSpec (boundary_frame, mullion, transom and clear glass panels). start/end are bottom outer boundary endpoints in project XY metres; when arc is present it is the exact circular arc segment between those endpoints and the baseline length is arc length. bottom_offset is relative to owning story; frame depths are centred on the reference plane. frame_surface and panel_surface optionally override the frame/glazing display and shaded surfaces (default: element.material). Derived frames and glass panels never become separate Project elements. Update replaces the full spec while preserving element identity and metadata; cross-type updates refuse. query_model nominal measure is gross elevation area (length × height); overlapping frame joints report unknown net material volume (material_volume_m3=null).",
+            "limits":{"divisions":[1,crate::curtain_wall::MAX_DIVISIONS],"max_components":crate::curtain_wall::MAX_COMPONENTS,"max_triangles":crate::curtain_wall::MAX_DERIVED_TRIANGLES,"frame_section_m":[0.001,10.0],"panel_thickness_m":[0.001,1.0],"min_clear_panel_m":crate::curtain_wall::MIN_CLEAR_SIZE_M,"height_m":[0.01,1000.0]},
+            "preconditions":["explicit current target/revision and existing write permission","fresh expected_context_revision","architectural model scope; creation in worksheets refuses","existing writable story/layer","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation or IDs consumed","commit":"one typed shared transaction and Undo","cancel":"discard uncommitted preview","undo":"unchanged top transaction only"},
+            "unsupported":"Inclined or multi-segment baselines, curves other than one circular arc, door/window panels, custom patterns, hollow profile sections, boolean net material volume and optical refraction are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_REQUIRED","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL","INVALID_CURTAIN_WALL","CURTAIN_WALL_CLIP_FAILED"]
+        }));
+    }
+    if name == "lamp" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"length":"m","angle":"degrees","light_rgb":"sRGB8","luminous_flux_lm":"lm"},
+            "coordinate_space":"project",
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"One native pendant Lamp element with one authoritative LampSpec (round_pendant or linear_pendant). position{x,y,z} is fixture body bottom-centre in metres, z relative to owning story. rotation_degrees rotates about vertical axis. light_rgb, luminous_flux_lm and is_on store lighting intent only; no illuminance, shadow or light transport is solved (lighting_calculated=false). Components are derived solids, never separate Project elements. Update replaces the full spec while preserving element identity and metadata; cross-type updates refuse. query_model fields=shape returns exact authored parameters; quantities reports unknown net material volume (material_volume_m3=null).",
+            "limits":{"max_components":crate::lamp::MAX_COMPONENTS,"max_triangles":crate::lamp::MAX_DERIVED_TRIANGLES,"dimensions_m":[0.01,20.0],"luminous_flux_lm":[0.0,crate::lamp::MAX_LUMINOUS_FLUX_LM]},
+            "preconditions":["explicit current target/revision and existing write permission","fresh expected_context_revision","architectural model scope; creation in worksheets refuses","existing writable story/layer","prepare before immutable commit"],
+            "effects":{"prepare":"no mutation or IDs consumed","commit":"one typed shared transaction and Undo","cancel":"discard uncommitted preview","undo":"unchanged top transaction only"},
+            "unsupported":"Photometric lighting/illuminance calculation, real-time shadows, GSM library substitution, wall-mounted/recessed variants and net material shell volume are not implemented.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_REQUIRED","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
+        }));
+    }
     if name == "railing" {
         return Some(json!({
             "name":name,"version":1,"native_type":true,"units":{"length":"m"},
@@ -1426,6 +2016,16 @@ pub fn describe(name: &str) -> Option<Value> {
             "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
         }));
     }
+    if name == "ramp" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"coordinates":"m","width":"m","bottom_offset":"m","total_rise":"m","slab_thickness":"m","side_wall_height":"m","side_wall_thickness":"m"},
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "semantics":"One native straight Ramp solid. start/end are the slab top-centreline endpoints; bottom_offset is relative to the owning story. At start the underside is exactly story_elevation+bottom_offset; at end the top is exactly story_elevation+bottom_offset+total_rise. total_rise=0 is a horizontal platform at one slab thickness above base; positive total_rise must be at least slab_thickness. width is the full slab width. Optional solid side guard walls follow the slope, with side_wall_height=0 meaning none. The mesh is one closed manifold with optional integral side walls; plan exposes the outline and rising slope arrow. Schedule kind is Ramp (never Roof). Update replaces the full spec, preserves identity and uses the shared undo transaction.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
+        }));
+    }
     if name == "grid_element" {
         return Some(json!({
             "name":name,"version":1,"native_type":true,
@@ -1433,7 +2033,7 @@ pub fn describe(name: &str) -> Option<Value> {
             "coordinate_space":"project",
             "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
             "parameters_schema":parameters_schema,"output_schema":preview_schema(),
-            "semantics":"One native planar Drafting GridElement in the current story/worksheet. start/end are marker centres even when markers are disabled. Enabled markers inset the visible axis by radius_m at each respective endpoint. Each enabled end displays the same authored label centred at its endpoint, horizontal in project XY. Text height and radius are model metres; text may extend outside its circle and is never silently resized. Only line_pattern=solid is supported, with no fill. Duplicate labels are allowed and do not renumber or modify other axes. This element does not modify global construction/snap grid_settings. Complete spec replacement preserves identity, ownership and metadata; omitted style preserves existing style and cross-subtype updates refuse. Paths and text are derived, not separate persisted elements. Baseline length is the distance between authored centres; visible axis length excludes enabled marker radii, never includes marker circumference.",
+            "semantics":"One native planar Drafting GridElement in the current story/worksheet. start/end are marker centres even when markers are disabled. Enabled markers inset the visible axis by radius_m at each respective endpoint. Each enabled end displays the same authored label centred at its endpoint, horizontal in project XY. Text height and radius are model metres; text may extend outside its circle and is never silently resized. line_pattern=solid or dash_dot (dash_dot prints a fine architectural point-dash axis); no fill. Duplicate labels are allowed and do not renumber or modify other axes. Publication plans print the dashed axis inside the marker circles; elevation/section projections draw a vertical axis where a horizontal grid line intersects the projection baseline, with circle labels at top and bottom when the point lies inside the crop. This element does not modify global construction/snap grid_settings. Complete spec replacement preserves identity, ownership and metadata; omitted style preserves existing style and cross-subtype updates refuse. Paths and text are derived, not separate persisted elements. Baseline length is the distance between authored centres; visible axis length excludes enabled marker radii, never includes marker circumference.",
             "limits":{"label_characters":crate::grid_element::MAX_LABEL_CHARS,"label_utf8_bytes":crate::grid_element::MAX_LABEL_BYTES,"radius_and_text_height_m":[0.0001,100.0],"coordinate_abs_exclusive_m":100000,"derived_points":crate::grid_element::MAX_DERIVED_POINTS,"circle_tolerance_m":crate::grid_element::PLAN_TOLERANCE_M},
             "preconditions":["explicit current target/revision and original write permission","fresh required expected_context_revision for current worksheet placement","existing writable story/layer","length exceeds enabled marker radii plus 0.000001m and complete derivation remains in model bounds","prepare then immutable commit"],
             "effects":{"prepare":"no mutation or ID consumption","commit":"shared typed transaction and one Undo","cancel":"discard preview","undo":"unchanged top transaction only"},
@@ -1467,7 +2067,7 @@ pub fn describe(name: &str) -> Option<Value> {
             "preconditions":["explicit current target/revision and original write permission","fresh expected_context_revision for current worksheet placement","existing writable story/layer","prepare then immutable commit"],
             "effects":{"prepare":"no mutation or ID consumption","commit":"shared typed transaction and one Undo","cancel":"discard preview","undo":"unchanged top transaction only"},
             "limits":{"length_decimals":[0,6],"angle_decimals":[0,6],"label_utf8_bytes":crate::annotation::MAX_TEXT_BYTES,"derived_points":crate::annotation::MAX_DERIVED_POINTS},
-            "unsupported":"Static coordinates only. No BIM association, source rebinding, rich text, chain dimension or custom dimension-value override; this does not complete associative-dimension support. XY transforms preserve explicitly authored vertical elevation/datum values.",
+            "unsupported":"Static coordinates by default; the optional associative linear source resolves two wall-endpoint anchors live from one host wall (move/stretch updates the value with no annotation edit; deleting the host explicitly detaches the dimension to its last resolved static values in the same atomic command). No guessed host, no silent rebinding, no node anchors on polygonal outlines, no rich text, chain dimension or custom dimension-value override. XY transforms preserve explicitly authored vertical elevation/datum values.",
             "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_REQUIRED","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
         }));
     }
@@ -1487,6 +2087,6 @@ pub fn describe(name: &str) -> Option<Value> {
         }));
     }
     Some(
-        json!({"name":name,"version":1,"units":{"length":"m","area":"m2","angle":"degrees"},"coordinate_space":"project","input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},"parameters_schema":parameters_schema,"output_schema":preview_schema(),"output_applies_to":"prepare_native_change success structured result, not an element created by describe_command","preconditions":["explicit instance/document target","expected revision","fresh expected_context_revision for selection/current-story dependent input","existing writable story/layer","prepare then immutable commit"],"concept_mass_semantics":if name=="concept_mass" {json!({"boundary":"authored straight polygon minus through holes; not a bounding box proxy", "height":"vertical envelope rise in metres; bottom_offset relative to home story", "footprint":"geometric footprint minus through holes, not floor or space area", "volume":"geometric envelope volume, not construction material or habitable space", "relationships":"no automatic Zone association; no floor count or facade/opening inference", "scope":"explicit concept intent, not surveyed/approved facts"})}else{Value::Null},"zone_semantics":if name=="zone" {json!({"space_name":"Unicode geometry.space_name; creates.name is only the ASCII transaction reference", "number":"Z plus stable element ID", "boundary":"explicit outline with holes; not associated with walls", "height":"clear height, default 3m; bottom_offset relative to home story", "label":"optional label_position; null finds an interior point automatically", "surface":"optional opaque solid RGB/name or inherit construction material. Omitted on update preserves the existing surface. Explicit inherit resets it. Separate from purpose/category and construction material; no texture or transparency support.", "area":"geometric boundary area minus holes", "volume":"area times clear height; not material volume", "analysis":"use analyze_spaces for overlap, near boundaries and explicit-domain coverage; no door/code compliance claim"})} else {Value::Null},"semantics":"native type; existing shared geometry, validation, atomic BatchChange, one undo; creates resolve together then edits in order. Update is a complete geometry replacement preserving identity/story/layer/material/other metadata; every geometry field is required unless schema supplies a default. Read shape plus slab_contour for complete slab outline, holes, arcs, edge settings and elevation; wall_contour exposes optional authored wall contours. Do not infer editable contours from display bounds. Remove of a host wall cascades to its hosted openings; preview changes and dependencies list the affected elements; any locked dependent rejects the batch. Move of a wall carries hosted geometry through its host reference; moving an opening alone follows the existing host-axis rules.","effects":{"prepare":"immutable preview; no IDs consumed, no history change","commit":"atomic shared typed transaction; one Undo; dependent opening hosts resolved together","cancel":"removes uncommitted preview; no rollback after commit","undo":"only unchanged top transaction; later edits cause UNDO_CONFLICT"},"errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","WRITE_AUTHORIZATION_SUSPENDED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL","PREVIEW_CAPACITY","BATCH_LIMIT"],"unsupported":"variants absent from schema are not silently approximated; advanced curved creates, multi-plane roofs, multi-flight stairs are outside this v1. Existing unsupported curved parameters cannot be replaced through this schema."}),
+        json!({"name":name,"version":1,"units":{"length":"m","area":"m2","angle":"degrees","radius":"m"},"coordinate_space":"project","input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},"parameters_schema":parameters_schema,"output_schema":preview_schema(),"output_applies_to":"prepare_native_change success structured result, not an element created by describe_command","preconditions":["explicit instance/document target","expected revision","fresh expected_context_revision for selection/current-story dependent input","existing writable story/layer","prepare then immutable commit"],"concept_mass_semantics":if name=="concept_mass" {json!({"boundary":"authored polygon with optional per-segment outline arcs (parallel arcs array) minus through holes; not a bounding box proxy", "height":"vertical envelope rise in metres; bottom_offset relative to home story", "footprint":"geometric footprint minus through holes, not floor or space area", "volume":"geometric envelope volume, not construction material or habitable space", "relationships":"no automatic Zone association; no floor count or facade/opening inference", "scope":"explicit concept intent, not surveyed/approved facts"})}else{Value::Null},"zone_semantics":if name=="zone" {json!({"space_name":"Unicode geometry.space_name; creates.name is only the ASCII transaction reference", "number":"Z plus stable element ID", "boundary":"explicit outline with holes; not associated with walls", "height":"clear height, default 3m; bottom_offset relative to home story", "label":"optional label_position; null finds an interior point automatically", "surface":"optional opaque solid RGB/name or inherit construction material. Omitted on update preserves the existing surface. Explicit inherit resets it. Separate from purpose/category and construction material; no texture or transparency support.", "area":"geometric boundary area minus holes", "volume":"area times clear height; not material volume", "analysis":"use analyze_spaces for overlap, near boundaries and explicit-domain coverage; no door/code compliance claim"})} else {Value::Null},"semantics":"native type; existing shared geometry, validation, atomic BatchChange, one undo; creates resolve together then edits in order. Update is a complete geometry replacement preserving identity/story/layer/material/other metadata; every geometry field is required unless schema supplies a default. Read shape plus slab_contour for complete slab outline, holes, arcs, edge settings and elevation; wall_contour exposes optional authored wall contours. Do not infer editable contours from display bounds. Remove of a host wall cascades to its hosted openings; preview changes and dependencies list the affected elements; any locked dependent rejects the batch. Move of a wall carries hosted geometry through its host reference; moving an opening alone follows the existing host-axis rules.","effects":{"prepare":"immutable preview; no IDs consumed, no history change","commit":"atomic shared typed transaction; one Undo; dependent opening hosts resolved together","cancel":"removes uncommitted preview; no rollback after commit","undo":"only unchanged top transaction; later edits cause UNDO_CONFLICT"},"errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","WRITE_AUTHORIZATION_SUSPENDED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL","PREVIEW_CAPACITY","BATCH_LIMIT"],"unsupported":"variants absent from schema are not silently approximated; concept-mass outline arcs are supported through the parallel arcs array; other curved creates, hole arcs, multi-plane roofs, multi-flight stairs are outside this v1. Existing unsupported curved parameters cannot be replaced through this schema; concept-mass contour edits route through patch_spatial footprint."}),
     )
 }

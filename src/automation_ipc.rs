@@ -74,14 +74,40 @@ mod unix {
         PrepareTaskUpdate(crate::automation::intent::PrepareUpdate),
         #[serde(rename = "query_task_updates")]
         QueryTaskUpdates(TaskUpdatesQuery),
+        #[serde(rename = "query_design_reviews")]
+        QueryDesignReviews(DesignReviewsQuery),
         #[serde(rename = "query_object_task_operations")]
         ObjectTaskOperations(ObjectTaskOperationsQuery),
         #[serde(rename = "query_model_figures")]
         QueryModelFigures(TaskUpdatesQuery),
         #[serde(rename = "query_publication")]
         QueryPublication(crate::publication_api::Query),
+        #[serde(rename = "render_view_snapshot")]
+        RenderViewSnapshot(crate::view_snapshot::Request),
+        #[serde(rename = "export_ifc")]
+        ExportIfc(crate::ifc_export::ExportRequest),
+        #[serde(rename = "audit_model_geometry")]
+        AuditModelGeometry(crate::model_audit::Request),
+        #[serde(rename = "highlight_elements")]
+        HighlightElements(crate::model_audit::HighlightRequest),
         #[serde(rename = "prepare_publication_change")]
         PreparePublication(crate::publication_api::Prepare),
+        #[serde(rename = "query_cameras")]
+        QueryCameras(crate::viewpoint_api::Query),
+        #[serde(rename = "prepare_camera_change")]
+        PrepareCamera(crate::viewpoint_api::Prepare),
+        #[serde(rename = "query_viewpoints")]
+        QueryViewpoints(crate::viewpoint_api::QueryViewpoints),
+        #[serde(rename = "prepare_viewpoint_change")]
+        PrepareViewpointExt(crate::viewpoint_api::PrepareViewpointExt),
+        #[serde(rename = "query_drawings")]
+        QueryDrawings(crate::viewpoint_api::QueryDrawings),
+        #[serde(rename = "prepare_drawing_change")]
+        PrepareDrawing(crate::viewpoint_api::PrepareDrawing),
+        #[serde(rename = "query_figures")]
+        QueryFigures(crate::figure_api::Query),
+        #[serde(rename = "prepare_figure_change")]
+        PrepareFigure(crate::figure_api::Prepare),
         #[serde(rename = "publish_pdf")]
         PublishPdf(crate::publication_api::Publish),
         #[serde(rename = "get_publication_result")]
@@ -118,6 +144,10 @@ mod unix {
         Search(CommandQuery),
         #[serde(rename = "get_native_schema")]
         NativeSchema,
+        /// Compatibility for the local MCP adapter's explicit
+        /// `--presentation full`; never advertised as a command.
+        #[serde(rename = "get_native_schema_full")]
+        NativeSchemaFull(GsmEmpty),
         #[serde(rename = "list_instances")]
         Instances,
         #[serde(rename = "prepare_native_change")]
@@ -140,6 +170,8 @@ mod unix {
         Context(Target),
         #[serde(rename = "query_model")]
         Query(Query),
+        #[serde(rename = "query_schedule")]
+        QuerySchedule(crate::automation::ScheduleQuery),
         #[serde(rename = "invoke_workbench_command")]
         InvokeWorkbench(WorkbenchInvoke),
         #[serde(rename = "get_workbench_operation")]
@@ -169,6 +201,18 @@ mod unix {
         expected_revision: u64,
         offset: usize,
         limit: usize,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DesignReviewsQuery {
+        target: Target,
+        expected_revision: u64,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default)]
+        limit: usize,
+        #[serde(default)]
+        review_id: Option<String>,
     }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -231,6 +275,12 @@ mod unix {
         stop: Arc<AtomicBool>,
         source_read_busy: Arc<AtomicBool>,
         publication_busy: Arc<AtomicBool>,
+        snapshot_busy: Arc<AtomicBool>,
+        ifc_export_busy: Arc<AtomicBool>,
+        audit_busy: Arc<AtomicBool>,
+        /// Elements produced by an audit with highlight_findings=true; applied
+        /// on the next host poll through Editor::set_selection.
+        pending_highlight: Arc<Mutex<Option<Vec<u64>>>>,
         gsm_read_busy: Arc<AtomicBool>,
         gsm_evaluation_busy: Arc<AtomicBool>,
         path: PathBuf,
@@ -238,17 +288,195 @@ mod unix {
         worker: Option<thread::JoinHandle<()>>,
         wake: Arc<Mutex<Option<Wake>>>,
     }
-    // Preserve complete aggregate schema within the existing 128 KiB bound.
-    // Redundant titles and command-schema descriptions are omitted here;
-    // describe_command retains full command documentation. Validation is unchanged.
+    /// Public aggregate discovery is a compact directory, not the 130 KiB
+    /// union of every geometry schema. Each geometry/edit keeps its complete
+    /// validation schema behind `describe_command`.
+    fn native_batch_catalog_schema() -> Value {
+        json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "description": "Compact catalog of prepare_native_change. For the exact schema of geometry.kind or an edit.operation, call describe_command with that command name, then repeat describe_command with the instance_id/project_id/document_session_id and command.",
+            "required": ["version", "creates", "edits"],
+            "properties": {
+                "version": {"type": "integer", "const": 1},
+                "creates": {
+                    "type": "array",
+                    "description": "Named geometry templates. geometry.kind selects a describe_command name.",
+                    "items": {
+                        "type": "object",
+                        "required": ["name", "story", "layer", "material", "geometry"],
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1, "maxLength": 64},
+                            "story": {"type": "integer", "minimum": 0},
+                            "layer": {"type": "integer", "minimum": 0},
+                            "material": {"type": "string", "description": "Built-in snake_case material name or a project surface name defined with operation=upsert_surface."},
+                            "geometry": {"type": "object", "description": "Call describe_command(command=<geometry.kind>) for the complete variant schema."}
+                        }
+                    }
+                },
+                "edits": {
+                    "type": "array",
+                    "description": "Typed edit operations; use describe_command(command=<edit.operation>) for each complete schema.",
+                    "items": {"type": "object"}
+                }
+            }
+        })
+    }
+    fn deferred_schema(scope: &str) -> Value {
+        json!({
+            "type": "object",
+            "description": format!("Compact native schema catalog omits this full schema ({scope}). Use describe_command with an explicit command name for complete validation schemas."),
+            "x-openarchi-schema-catalog": "describe_command"
+        })
+    }
     fn raw_native_schema_response(environment_available: bool) -> Value {
-        json!({"result":{"publication_version":1,"workbench_invoke_schema":schemars::schema_for!(WorkbenchInvoke),"worksheet_navigation_schema":schemars::schema_for!(crate::application_host::worksheet_navigation::NavigateWorksheet),"object_tool_version":1,"object_tool_schema":schemars::schema_for!(Target),"gsm_evaluation_version":1,"gsm_evaluation_schema":schemars::schema_for!(crate::gsm::query::Request),"gsm_library_version":1,"surface_catalog_schema":schemars::schema_for!(crate::gsm::surface_catalog::Inspect),"gsm_inspect_schema":schemars::schema_for!(crate::gsm::catalog::Inspect),"gsm_query_schema":schemars::schema_for!(crate::gsm::catalog::Query),"script_version":1,"script_prepare_schema":schemars::schema_for!(crate::scripting::Prepare),"script_inspect_schema":schemars::schema_for!(crate::scripting::Inspect),"schema":crate::automation_registry::schema(),"discovered_schema":crate::automation_registry::discovered_schema(),"commands":crate::automation_registry::command_names(),"prepare_output_schema":crate::automation_registry::preview_schema(),"spatial_intent_schema":crate::automation::intent::schema(),"mass_intent_schema":crate::automation::intent::mass_schema(),"parametric_proposal_schema":crate::automation::intent::parametric_schema(),"declared_check_preview_checks_schema":schemars::schema_for!(Vec<crate::constraints::Preview>),"task_update_schema":crate::automation::intent::update_schema(),"plugin_job_read_version":1,"mass_space_read_version":1,"environment_proposal_version":if environment_available{1}else{0},"environment_proposal_schema":schemars::schema_for!(EnvironmentPropose),"version":1}})
+        // Build the compact catalog entry-by-entry; one giant json! literal
+        // exceeds the macro recursion limit after adding the discovery guide.
+        let mut result = serde_json::Map::new();
+        let mut put = |key: &str, value: Value| {
+            result.insert(key.to_owned(), value);
+        };
+        put("publication_version", json!(1));
+        put("camera_version", json!(1));
+        put("viewpoint_ext_version", json!(1));
+        put("drawing_version", json!(1));
+        put("figure_version", json!(1));
+        put(
+            "workbench_invoke_schema",
+            json!(schemars::schema_for!(WorkbenchInvoke)),
+        );
+        put(
+            "worksheet_navigation_schema",
+            json!(schemars::schema_for!(
+                crate::application_host::worksheet_navigation::NavigateWorksheet
+            )),
+        );
+        put("object_tool_version", json!(1));
+        put("object_tool_schema", json!(schemars::schema_for!(Target)));
+        put("gsm_evaluation_version", json!(1));
+        put(
+            "gsm_evaluation_schema",
+            json!(schemars::schema_for!(crate::gsm::query::Request)),
+        );
+        put("gsm_library_version", json!(1));
+        put(
+            "surface_catalog_schema",
+            json!(schemars::schema_for!(crate::gsm::surface_catalog::Inspect)),
+        );
+        put(
+            "gsm_inspect_schema",
+            json!(schemars::schema_for!(crate::gsm::catalog::Inspect)),
+        );
+        put(
+            "gsm_query_schema",
+            json!(schemars::schema_for!(crate::gsm::catalog::Query)),
+        );
+        put("script_version", json!(1));
+        put("script_max_source_version", json!(2));
+        put("script_max_outputs", json!(256));
+        put(
+            "script_prepare_schema",
+            json!(schemars::schema_for!(crate::scripting::Prepare)),
+        );
+        put(
+            "script_inspect_schema",
+            json!(schemars::schema_for!(crate::scripting::Inspect)),
+        );
+        put("schema", native_batch_catalog_schema());
+        put(
+            "discovered_schema",
+            deferred_schema("prepare_discovered_change"),
+        );
+        put(
+            "commands",
+            json!(crate::automation_registry::command_names()),
+        );
+        put("prepare_output_schema", deferred_schema("preview output"));
+        put("spatial_intent_schema", crate::automation::intent::schema());
+        put(
+            "mass_intent_schema",
+            crate::automation::intent::mass_schema(),
+        );
+        put(
+            "parametric_proposal_schema",
+            crate::automation::intent::parametric_schema(),
+        );
+        put(
+            "declared_check_preview_checks_schema",
+            json!(schemars::schema_for!(Vec<crate::constraints::Preview>)),
+        );
+        put(
+            "task_update_schema",
+            crate::automation::intent::update_schema(),
+        );
+        put("plugin_job_read_version", json!(1));
+        put("mass_space_read_version", json!(1));
+        put(
+            "environment_proposal_version",
+            json!(if environment_available { 1 } else { 0 }),
+        );
+        put(
+            "environment_proposal_schema",
+            json!(schemars::schema_for!(EnvironmentPropose)),
+        );
+        put("version", json!(1));
+        put("target_schema", json!(schemars::schema_for!(Target)));
+        put(
+            "workflow",
+            json!([
+                "get_target",
+                "get_context",
+                "search_commands",
+                "describe_command",
+                "prepare_native_change",
+                "commit_change",
+                "get_operation",
+                "undo_operation",
+                "cancel_operation"
+            ]),
+        );
+        put("schema_mode", json!("catalog"));
+        put(
+            "schema_discovery",
+            json!({"command":"describe_command","target_fields":["instance_id","project_id","document_session_id"],"detail":"command"}),
+        );
+        json!({"result": Value::Object(result)})
+    }
+    // Compatibility only: --presentation full in the local MCP adapter can
+    // still retrieve the old 130 KiB aggregate without changing the compact
+    // default or any validation schema.
+    fn raw_full_native_schema_response(environment_available: bool) -> Value {
+        json!({"result":{"publication_version":1,"camera_version":1,"viewpoint_ext_version":1,"drawing_version":1,"figure_version":1,"workbench_invoke_schema":schemars::schema_for!(WorkbenchInvoke),"worksheet_navigation_schema":schemars::schema_for!(crate::application_host::worksheet_navigation::NavigateWorksheet),"object_tool_version":1,"object_tool_schema":schemars::schema_for!(Target),"gsm_evaluation_version":1,"gsm_evaluation_schema":schemars::schema_for!(crate::gsm::query::Request),"gsm_library_version":1,"surface_catalog_schema":schemars::schema_for!(crate::gsm::surface_catalog::Inspect),"gsm_inspect_schema":schemars::schema_for!(crate::gsm::catalog::Inspect),"gsm_query_schema":schemars::schema_for!(crate::gsm::catalog::Query),"script_version":1,"script_max_source_version":2,"script_max_outputs":256,"script_prepare_schema":schemars::schema_for!(crate::scripting::Prepare),"script_inspect_schema":schemars::schema_for!(crate::scripting::Inspect),"schema":crate::automation_registry::schema(),"discovered_schema":crate::automation_registry::discovered_schema(),"commands":crate::automation_registry::command_names(),"prepare_output_schema":crate::automation_registry::preview_schema(),"spatial_intent_schema":crate::automation::intent::schema(),"mass_intent_schema":crate::automation::intent::mass_schema(),"parametric_proposal_schema":crate::automation::intent::parametric_schema(),"declared_check_preview_checks_schema":schemars::schema_for!(Vec<crate::constraints::Preview>),"task_update_schema":crate::automation::intent::update_schema(),"plugin_job_read_version":1,"mass_space_read_version":1,"environment_proposal_version":if environment_available{1}else{0},"environment_proposal_schema":schemars::schema_for!(EnvironmentPropose),"version":1}})
     }
     fn native_schema_response(environment_available: bool) -> Value {
         let mut response = raw_native_schema_response(environment_available);
         for (name, value) in response["result"].as_object_mut().unwrap() {
+            // Keep the compact discovery guide readable; compact the small
+            // specialized schemas exactly as before without changing their
+            // validation constraints or their use by MCP.
+            if name.ends_with("_schema")
+                && !matches!(
+                    name.as_str(),
+                    "schema" | "discovered_schema" | "prepare_output_schema"
+                )
+            {
+                strip_schema_annotations(value, true, true);
+                share_repeated_schema_nodes(value);
+            }
+        }
+        response
+    }
+    fn full_native_schema_response(environment_available: bool) -> Value {
+        let mut response = raw_full_native_schema_response(environment_available);
+        for (name, value) in response["result"].as_object_mut().unwrap() {
             if name == "schema" || name.ends_with("_schema") {
                 strip_schema_annotations(value, true, true);
+                if matches!(
+                    name.as_str(),
+                    "schema" | "discovered_schema" | "prepare_output_schema"
+                ) {
+                    inline_single_use_defs(value);
+                }
                 share_repeated_schema_nodes(value);
             }
         }
@@ -267,6 +495,7 @@ mod unix {
         // the existing transport limit; describe_command keeps exact defaults.
         // Do not descend into literal default/example data as schema nodes.
         if defaults {
+            object.remove("$schema");
             object.remove("default");
             // An unrestricted additionalProperties schema is identical to omission.
             if object.get("additionalProperties") == Some(&Value::Bool(true)) {
@@ -295,7 +524,11 @@ mod unix {
                 .get("format")
                 .and_then(Value::as_str)
                 .is_some_and(|s| {
-                    ["int32", "int64", "uint32", "uint64", "float", "double"].contains(&s)
+                    [
+                        "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16",
+                        "uint32", "uint64", "float", "double",
+                    ]
+                    .contains(&s)
                 })
             {
                 object.remove("format");
@@ -425,8 +658,23 @@ mod unix {
                 } else {
                     Vec::new()
                 };
+            let common_max_properties = branches[0]
+                .get("maxProperties")
+                .filter(|value| {
+                    value.as_u64().is_some()
+                        && branches
+                            .iter()
+                            .all(|b| b.get("maxProperties") == Some(*value))
+                        && object
+                            .get("maxProperties")
+                            .is_none_or(|parent| parent == *value)
+                })
+                .cloned();
             if let Some(value) = &common_type {
                 object.insert("type".into(), value.clone());
+            }
+            if let Some(value) = &common_max_properties {
+                object.insert("maxProperties".into(), value.clone());
             }
             if !common_required.is_empty() {
                 let required = object
@@ -446,6 +694,9 @@ mod unix {
                 if common_type.is_some() {
                     branch.remove("type");
                 }
+                if common_max_properties.is_some() {
+                    branch.remove("maxProperties");
+                }
                 if !common_required.is_empty() {
                     let required = branch.get_mut("required").unwrap().as_array_mut().unwrap();
                     required.retain(|field| !common_required.contains(field));
@@ -457,63 +708,55 @@ mod unix {
         }
     }
 
-    // Factor identical schema nodes within each self-contained schema. Existing
-    // named definitions and validation constraints remain present. Never walk
-    // literal examples/defaults, nor move nodes introducing a reference scope.
-    fn share_repeated_schema_nodes(root: &mut Value) {
-        fn visit(value: &mut Value, action: &mut impl FnMut(&mut Value)) {
-            if !value.is_object() {
-                return;
-            }
-            action(value);
-            for key in [
-                "$defs",
-                "definitions",
-                "properties",
-                "patternProperties",
-                "dependentSchemas",
-            ] {
-                if let Some(map) = value.get_mut(key).and_then(Value::as_object_mut) {
-                    for child in map.values_mut() {
-                        visit(child, action);
-                    }
-                }
-            }
-            for key in [
-                "items",
-                "additionalProperties",
-                "not",
-                "contains",
-                "if",
-                "then",
-                "else",
-                "propertyNames",
-                "unevaluatedProperties",
-                "unevaluatedItems",
-                "contentSchema",
-            ] {
-                if let Some(child) = value.get_mut(key) {
-                    visit(child, action);
-                }
-            }
-            for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
-                if let Some(items) = value.get_mut(key).and_then(Value::as_array_mut) {
-                    for child in items {
-                        visit(child, action);
-                    }
-                }
-            }
-        }
-        if !root.is_object() {
+    fn visit_schema_nodes(value: &mut Value, action: &mut impl FnMut(&mut Value)) {
+        if !value.is_object() {
             return;
         }
-        // Inspect actual schema positions only. A property named `$id`, or
-        // a literal example/default containing `$ref`, creates no schema scope.
-        // Walking arbitrary JSON values incorrectly disabled all factoring.
-        let mut has_scoped_references = false;
-        visit(root, &mut |value| {
+        action(value);
+        for key in [
+            "$defs",
+            "definitions",
+            "properties",
+            "patternProperties",
+            "dependentSchemas",
+        ] {
+            if let Some(map) = value.get_mut(key).and_then(Value::as_object_mut) {
+                for child in map.values_mut() {
+                    visit_schema_nodes(child, action);
+                }
+            }
+        }
+        for key in [
+            "items",
+            "additionalProperties",
+            "not",
+            "contains",
+            "if",
+            "then",
+            "else",
+            "propertyNames",
+            "unevaluatedProperties",
+            "unevaluatedItems",
+            "contentSchema",
+        ] {
+            if let Some(child) = value.get_mut(key) {
+                visit_schema_nodes(child, action);
+            }
+        }
+        for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
+            if let Some(items) = value.get_mut(key).and_then(Value::as_array_mut) {
+                for child in items {
+                    visit_schema_nodes(child, action);
+                }
+            }
+        }
+    }
+
+    fn has_scoped_schema_references(root: &mut Value) -> bool {
+        let mut has_scoped = false;
+        visit_schema_nodes(root, &mut |value| {
             let map = value.as_object().unwrap();
-            has_scoped_references |= [
+            has_scoped |= [
                 "$id",
                 "$anchor",
                 "$dynamicRef",
@@ -530,12 +773,117 @@ mod unix {
                         .is_none_or(|name| name.is_empty() || name.contains('/'))
                 });
         });
-        // Nested resource identities or deep JSON pointers still require a
-        // scope-aware transformation and remain deliberately untouched.
-        if has_scoped_references {
+        has_scoped
+    }
+
+    // Inline non-recursive `$defs` referenced zero or one time in aggregate
+    // command/preview schemas before repeated-node factoring. Validation is
+    // unchanged; recursive or scoped schemas remain untouched.
+    fn inline_single_use_defs(root: &mut Value) {
+        if !root.is_object() || has_scoped_schema_references(root) {
             return;
         }
-        for sequence in 0..64 {
+        for _ in 0..256 {
+            let Some(def_keys) = root
+                .get("$defs")
+                .and_then(Value::as_object)
+                .map(|m| m.keys().cloned().collect::<Vec<_>>())
+            else {
+                break;
+            };
+            let mut ref_counts = std::collections::BTreeMap::<String, usize>::new();
+            let mut pure_ref_counts = std::collections::BTreeMap::<String, usize>::new();
+            visit_schema_nodes(root, &mut |value| {
+                let map = value.as_object().unwrap();
+                if let Some(name) = map
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.strip_prefix("#/$defs/"))
+                {
+                    *ref_counts.entry(name.to_owned()).or_default() += 1;
+                    if map.len() == 1 {
+                        *pure_ref_counts.entry(name.to_owned()).or_default() += 1;
+                    }
+                }
+            });
+            let mut changed = false;
+            for key in def_keys {
+                let total = ref_counts.get(&key).copied().unwrap_or(0);
+                if total == 0 {
+                    if let Some(defs) = root.get_mut("$defs").and_then(Value::as_object_mut) {
+                        defs.remove(&key);
+                        changed = true;
+                    }
+                    continue;
+                }
+                if total == 1 && pure_ref_counts.get(&key).copied().unwrap_or(0) == 1 {
+                    let Some(def_value) = root
+                        .get_mut("$defs")
+                        .and_then(Value::as_object_mut)
+                        .and_then(|defs| defs.remove(&key))
+                    else {
+                        continue;
+                    };
+                    // Refuse self-recursive inlining.
+                    let mut self_ref = false;
+                    let mut probe = def_value.clone();
+                    let target_ref = format!("#/$defs/{key}");
+                    visit_schema_nodes(&mut probe, &mut |node| {
+                        if node.get("$ref").and_then(Value::as_str) == Some(target_ref.as_str()) {
+                            self_ref = true;
+                        }
+                    });
+                    if self_ref {
+                        root.get_mut("$defs")
+                            .and_then(Value::as_object_mut)
+                            .unwrap()
+                            .insert(key, def_value);
+                        continue;
+                    }
+                    let mut replaced = false;
+                    visit_schema_nodes(root, &mut |node| {
+                        if !replaced
+                            && node.as_object().is_some_and(|m| {
+                                m.len() == 1
+                                    && m.get("$ref").and_then(Value::as_str)
+                                        == Some(target_ref.as_str())
+                            })
+                        {
+                            *node = def_value.clone();
+                            replaced = true;
+                        }
+                    });
+                    if replaced {
+                        changed = true;
+                    } else {
+                        root.get_mut("$defs")
+                            .and_then(Value::as_object_mut)
+                            .unwrap()
+                            .insert(key, def_value);
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        if root
+            .get("$defs")
+            .and_then(Value::as_object)
+            .is_some_and(serde_json::Map::is_empty)
+        {
+            root.as_object_mut().unwrap().remove("$defs");
+        }
+    }
+
+    // Factor identical schema nodes within each self-contained schema. Existing
+    // named definitions and validation constraints remain present. Never walk
+    // literal examples/defaults, nor move nodes introducing a reference scope.
+    fn share_repeated_schema_nodes(root: &mut Value) {
+        if !root.is_object() || has_scoped_schema_references(root) {
+            return;
+        }
+        for sequence in 0..96 {
             // Compact internal names keep standard self-contained JSON-pointer
             // refs. Original named definitions are never renamed or removed.
             let name = if sequence < 52 {
@@ -556,7 +904,7 @@ mod unix {
             // beyond the per-entry estimate; otherwise tiny schemas can grow.
             let definitions_overhead = if root.get("$defs").is_none() { 10 } else { 0 };
             let mut counts = std::collections::BTreeMap::<String, usize>::new();
-            visit(root, &mut |value| {
+            visit_schema_nodes(root, &mut |value| {
                 let map = value.as_object().unwrap();
                 if ![
                     "$defs",
@@ -589,7 +937,7 @@ mod unix {
                 break;
             };
             let definition: Value = serde_json::from_str(&text).unwrap();
-            visit(root, &mut |value| {
+            visit_schema_nodes(root, &mut |value| {
                 if *value == definition {
                     *value = reference.clone();
                 }
@@ -805,8 +1153,8 @@ mod unix {
                     std::fs::write(path, serde_json::to_vec(&compact).unwrap()).unwrap();
                 }
                 assert!(
-                    bytes <= 128 * 1024,
-                    "Aggregate schema exceeds real IPC bound: {bytes}"
+                    bytes <= 40_000,
+                    "Aggregate schema catalog exceeds 40,000-byte budget: {bytes}"
                 );
                 assert_eq!(raw["result"]["commands"], compact["result"]["commands"]);
                 assert_eq!(
@@ -821,42 +1169,42 @@ mod unix {
                         .keys()
                         .collect::<Vec<_>>()
                 );
-                for name in ["schema", "discovered_schema", "prepare_output_schema"] {
-                    for key in raw["result"][name]["$defs"].as_object().unwrap().keys() {
-                        assert!(compact["result"][name]["$defs"].get(key).is_some());
-                    }
-                }
-                for (name, original) in raw["result"].as_object().unwrap() {
-                    if name != "schema" && !name.ends_with("_schema") {
-                        continue;
-                    }
-                    let mut expected = original.clone();
-                    strip_schema_annotations(&mut expected, true, true);
-                    let mut actual = compact["result"][name].clone();
-                    let added: serde_json::Map<String, Value> = actual
-                        .get("$defs")
-                        .and_then(Value::as_object)
-                        .into_iter()
-                        .flatten()
-                        .filter(|(key, _)| {
-                            expected
-                                .get("$defs")
-                                .and_then(|defs| defs.get(*key))
-                                .is_none()
-                        })
-                        .map(|(key, value)| (key.clone(), value.clone()))
-                        .collect();
-                    if let Some(defs) = actual.get_mut("$defs").and_then(Value::as_object_mut) {
-                        for key in added.keys() {
-                            defs.remove(key);
-                        }
-                        if defs.is_empty() && expected.get("$defs").is_none() {
-                            actual.as_object_mut().unwrap().remove("$defs");
-                        }
-                    }
-                    expand_added_refs(&mut actual, &added, 0);
-                    assert_eq!(actual, expected, "factoring changed schema {name}");
-                }
+                assert_eq!(compact["result"]["schema_mode"], "catalog");
+                assert!(
+                    compact["result"]["schema"]["description"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("describe_command"))
+                );
+                assert!(compact["result"]["schema"].get("$defs").is_none());
+                assert!(compact["result"]["schema"]["properties"]["creates"].is_object());
+                assert_eq!(
+                    compact["result"]["target_schema"],
+                    compact["result"]["object_tool_schema"]
+                );
+                assert!(
+                    compact["result"]["workflow"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|name| name == "describe_command")
+                );
+                assert!(
+                    compact["result"]["environment_proposal_schema"]["$defs"]["Configuration"]
+                        .is_object()
+                );
+                assert!(compact["result"]["spatial_intent_schema"]["$defs"].is_object());
+                assert!(compact["result"]["task_update_schema"]["$defs"].is_object());
+                let full = full_native_schema_response(available);
+                assert!(full["result"]["schema"]["$defs"]["Geometry"].is_object());
+                assert!(full["result"]["discovered_schema"]["$defs"].is_object());
+                assert!(serde_json::to_vec(&full).unwrap().len() > 100_000);
+                let wall = crate::automation_registry::describe("wall").unwrap();
+                assert!(
+                    wall["input_schema"]["$defs"]["WallSpec"].is_object()
+                        || wall["input_schema"]["allOf"].is_array()
+                );
+                let curtain = crate::automation_registry::describe("curtain_wall").unwrap();
+                assert!(curtain["input_schema"]["$defs"]["CurtainWallSpec"].is_object());
             }
             let mut extras = json!({"additionalProperties":true,"properties":{"closed":{"additionalProperties":false}}});
             strip_schema_annotations(&mut extras, true, true);
@@ -1081,6 +1429,10 @@ mod unix {
                                         Request::PublishPdf(p) => Some(p.clone()),
                                         _ => None,
                                     };
+                                    let snapshot =
+                                        matches!(&request, Request::RenderViewSnapshot(_));
+                                    let ifc_export = matches!(&request, Request::ExportIfc(_));
+                                    let audit = matches!(&request, Request::AuditModelGeometry(_));
                                     let job_read = matches!(
                                         &request,
                                         Request::PluginJobs(_) | Request::PluginJob(_)
@@ -1104,7 +1456,13 @@ mod unix {
                                                 callback();
                                             }
                                             let deadline = std::time::Instant::now()
-                                                + Duration::from_secs(if gsm_evaluation {
+                                                + Duration::from_secs(if snapshot {
+                                                    120
+                                                } else if ifc_export {
+                                                    120
+                                                } else if audit {
+                                                    120
+                                                } else if gsm_evaluation {
                                                     30
                                                 } else if surface_import {
                                                     600
@@ -1135,6 +1493,15 @@ mod unix {
                                                             }
                                                             if gsm_read {
                                                                 break json!({"error":{"code":"GSM_READ_TIMEOUT","recovery":"Read-only file inspection; no model change. Native library loading may finish on its worker."}});
+                                                            }
+                                                            if snapshot {
+                                                                break json!({"error":{"code":"SNAPSHOT_TIMEOUT","retry_safe":true,"recovery":"Read-only image render may still finish; inspect output_path before retrying. No model change."}});
+                                                            }
+                                                            if ifc_export {
+                                                                break json!({"error":{"code":"IFC_EXPORT_TIMEOUT","retry_safe":true,"recovery":"Read-only IFC export may still finish; inspect output_path before retrying. No model change."}});
+                                                            }
+                                                            if audit {
+                                                                break json!({"error":{"code":"AUDIT_TIMEOUT","retry_safe":true,"recovery":"Read-only geometry audit timed out; no model change. Retry the same revision."}});
                                                             }
                                                             if job_read {
                                                                 break json!({"error":{"code":"JOB_READ_TIMEOUT","recovery":"Readonly query only; inspect the same original project/request identity. No dispatch or model effect."}});
@@ -1188,6 +1555,10 @@ mod unix {
                 stop,
                 source_read_busy: Arc::new(AtomicBool::new(false)),
                 publication_busy: Arc::new(AtomicBool::new(false)),
+                snapshot_busy: Arc::new(AtomicBool::new(false)),
+                ifc_export_busy: Arc::new(AtomicBool::new(false)),
+                audit_busy: Arc::new(AtomicBool::new(false)),
+                pending_highlight: Arc::new(Mutex::new(None)),
                 gsm_read_busy: Arc::new(AtomicBool::new(false)),
                 gsm_evaluation_busy: Arc::new(AtomicBool::new(false)),
                 path,
@@ -1244,6 +1615,16 @@ mod unix {
         ) {
             self.changes.borrow_mut().observe_document(editor);
             for _ in 0..8 {
+                // Apply a completed audit highlight on the host thread through
+                // the same volatile selection used by the desktop UI.
+                if let Some(ids) = self
+                    .pending_highlight
+                    .lock()
+                    .ok()
+                    .and_then(|mut slot| slot.take())
+                {
+                    editor.set_selection(ids);
+                }
                 let Ok(pending) = self.receiver.try_recv() else {
                     break;
                 };
@@ -1598,6 +1979,282 @@ mod unix {
                         let _ = pending.reply.try_send(result);
                         continue;
                     }
+                    Request::ExportIfc(p) => {
+                        if self.service.target(editor) != p.target {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        if editor.revision != p.expected_revision {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"REVISION_CONFLICT"}}));
+                            continue;
+                        }
+                        // Pure read-only: validate the destination before any
+                        // worker starts. No write authorization is required.
+                        if let Err(error) = crate::ifc_export::resolve_export_path(&p) {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"INVALID_EXPORT_PATH","message":error.to_string()}}));
+                            continue;
+                        }
+                        if self.ifc_export_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending.reply.try_send(json!({"error":{"code":"IFC_EXPORT_BUSY","recovery":"Another read-only IFC export is running; inspect its output before retrying."}}));
+                            continue;
+                        }
+                        let project = editor.project.clone();
+                        let busy = self.ifc_export_busy.clone();
+                        let reply = pending.reply.clone();
+                        let revision = editor.revision;
+                        if thread::Builder::new()
+                            .name("openarchi-ifc-export".into())
+                            .spawn(move || {
+                                let outcome = std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| {
+                                        crate::ifc_export::export_project_to_ifc4_destination(
+                                            &project, &p,
+                                        )
+                                    }),
+                                );
+                                let response = match outcome {
+                                    Ok(Ok(mut value)) => {
+                                        value.revision = revision;
+                                        json!({"result": value})
+                                    }
+                                    Ok(Err(error)) => json!({"error":{"code":"IFC_EXPORT_FAILED","message":error.to_string()}}),
+                                    Err(_) => json!({"error":{"code":"IFC_EXPORT_WORKER_FAILED"}}),
+                                };
+                                busy.store(false, Ordering::Release);
+                                let _ = reply.try_send(response);
+                            })
+                            .is_err()
+                        {
+                            self.ifc_export_busy.store(false, Ordering::Release);
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"IFC_EXPORT_WORKER_UNAVAILABLE"}}));
+                        }
+                        continue;
+                    }
+                    Request::RenderViewSnapshot(p) => {
+                        if self.service.target(editor) != p.target {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        if editor.revision != p.expected_revision {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"REVISION_CONFLICT"}}));
+                            continue;
+                        }
+                        if self.snapshot_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending.reply.try_send(json!({"error":{"code":"SNAPSHOT_BUSY","message":"Another view snapshot is rendering; inspect its output before retrying."}}));
+                            continue;
+                        }
+                        let project = editor.project.clone();
+                        let busy = self.snapshot_busy.clone();
+                        let reply = pending.reply.clone();
+                        if thread::Builder::new()
+                            .name("openarchi-view-snapshot".into())
+                            .spawn(move || {
+                                let outcome =
+                                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        crate::view_snapshot::render(&project, &p)
+                                    }));
+                                let response = match outcome {
+                                    Ok(Ok(value)) => json!({"result": value}),
+                                    Ok(Err(error)) => error.response(),
+                                    Err(_) => json!({"error":{"code":"SNAPSHOT_WORKER_FAILED"}}),
+                                };
+                                busy.store(false, Ordering::Release);
+                                let _ = reply.try_send(response);
+                            })
+                            .is_err()
+                        {
+                            self.snapshot_busy.store(false, Ordering::Release);
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"SNAPSHOT_WORKER_UNAVAILABLE"}}));
+                        }
+                        continue;
+                    }
+                    Request::AuditModelGeometry(p) => {
+                        if self.service.target(editor) != p.target {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        if editor.revision != p.expected_revision {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"REVISION_CONFLICT"}}));
+                            continue;
+                        }
+                        if self.audit_busy.swap(true, Ordering::AcqRel) {
+                            let _ = pending.reply.try_send(json!({"error":{"code":"AUDIT_BUSY","message":"Another geometry audit is running; retry the same revision."}}));
+                            continue;
+                        }
+                        let project = editor.project.clone();
+                        let busy = self.audit_busy.clone();
+                        let reply = pending.reply.clone();
+                        let highlight_findings = p.highlight_findings;
+                        let highlight = self.pending_highlight.clone();
+                        if thread::Builder::new()
+                            .name("openarchi-model-audit".into())
+                            .spawn(move || {
+                                let outcome =
+                                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        crate::model_audit::audit(&project, &p)
+                                    }));
+                                let response = match outcome {
+                                    Ok(Ok(value)) => {
+                                        if highlight_findings {
+                                            let ids =
+                                                crate::model_audit::finding_element_ids(&value);
+                                            if !ids.is_empty() {
+                                                if let Ok(mut slot) = highlight.lock() {
+                                                    *slot = Some(ids);
+                                                }
+                                            }
+                                        }
+                                        json!({"result": value})
+                                    }
+                                    Ok(Err(error)) => error.response(),
+                                    Err(_) => json!({"error":{"code":"AUDIT_WORKER_FAILED"}}),
+                                };
+                                busy.store(false, Ordering::Release);
+                                let _ = reply.try_send(response);
+                            })
+                            .is_err()
+                        {
+                            self.audit_busy.store(false, Ordering::Release);
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"AUDIT_WORKER_UNAVAILABLE"}}));
+                        }
+                        continue;
+                    }
+                    Request::HighlightElements(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if p.element_ids.is_empty()
+                            || p.element_ids.len() > 256
+                            || p.element_ids
+                                .iter()
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .len()
+                                != p.element_ids.len()
+                        {
+                            json!({"error":{"code":"INVALID_HIGHLIGHT_REQUEST","message":"element_ids requires 1..=256 unique ids"}})
+                        } else {
+                            let unknown: Vec<u64> = p
+                                .element_ids
+                                .iter()
+                                .copied()
+                                .filter(|id| !editor.project.elements.iter().any(|e| e.id == *id))
+                                .collect();
+                            if !unknown.is_empty() {
+                                json!({"error":{"code":"INVALID_HIGHLIGHT_REQUEST","message":format!("Unknown element ids: {unknown:?}")}})
+                            } else {
+                                editor.set_selection(p.element_ids.clone());
+                                let selected = editor.selection_ids();
+                                json!({"result":{"status":"highlighted","element_ids":selected,
+                                    "count":selected.len(),"revision":editor.revision,
+                                    "context_revision":self.service.context_revision(editor)}})
+                            }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::PrepareCamera(p) => {
+                        let response = self.changes.borrow_mut().prepare_camera(editor, p);
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::PrepareViewpointExt(p) => {
+                        let response = self.changes.borrow_mut().prepare_viewpoint_ext(editor, p);
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::QueryViewpoints(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::viewpoint_projections::query_all(
+                                &editor.project,
+                                p.include_projections,
+                            ) {
+                                Ok(value) => json!({"result": value}),
+                                Err(message) => {
+                                    json!({"error":{"code":"INVALID_VIEWPOINT_QUERY","message":message}})
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::PrepareDrawing(p) => {
+                        let response = self.changes.borrow_mut().prepare_drawing(editor, p);
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::QueryDrawings(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            json!({"result": crate::drawing_instance::query_all(&editor.project)})
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::QueryCameras(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::viewpoints::query(&editor.project, p.aspect) {
+                                Ok(value) => json!({"result": value}),
+                                Err(message) => {
+                                    json!({"error":{"code":"INVALID_CAMERA_QUERY","message":message}})
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::PrepareFigure(p) => {
+                        let response = self.changes.borrow_mut().prepare_figure(editor, p);
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::QueryFigures(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::figure::readback(&editor.project) {
+                                Ok(value) => json!({"result": value}),
+                                Err(message) => {
+                                    json!({"error":{"code":"INVALID_FIGURE_QUERY","message":message}})
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
                     Request::PublishPdf(p) => {
                         if self.service.target(editor) != p.target {
                             let _ = pending
@@ -1625,9 +2282,14 @@ mod unix {
                                 .try_send(json!({"error":{"code":"PUBLISHER_BUSY"}}));
                             continue;
                         }
-                        let plan = match crate::publication::output::prepare(
+                        let options = crate::publication::PublicationOptions {
+                            auto_grid_dimensions: p.auto_grid_dimensions.unwrap_or(false),
+                            title_block: p.title_block.clone(),
+                        };
+                        let plan = match crate::publication::output::prepare_with_options(
                             &editor.project,
                             p.set_id,
+                            &options,
                         )
                         .and_then(|plan| plan.bind_request(&p))
                         {
@@ -1696,6 +2358,35 @@ mod unix {
                         let _ = pending.reply.try_send(result);
                         continue;
                     }
+                    Request::QueryDesignReviews(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if let Some(review_id) = &p.review_id {
+                            match crate::design_process::review::detail(&editor.project, review_id)
+                            {
+                                Ok(value) => json!({"result":value}),
+                                Err(message) => {
+                                    json!({"error":{"code":"INVALID_REVIEW_QUERY","message":message}})
+                                }
+                            }
+                        } else {
+                            let limit = if p.limit == 0 { 20 } else { p.limit };
+                            match crate::design_process::review::query(
+                                &editor.project,
+                                p.offset,
+                                limit,
+                            ) {
+                                Ok(value) => json!({"result":value}),
+                                Err(message) => {
+                                    json!({"error":{"code":"INVALID_REVIEW_QUERY","message":message}})
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
                     Request::QueryTaskUpdates(p) => {
                         let result = if self.service.target(editor) != p.target {
                             json!({"error":{"code":"TARGET_MISMATCH"}})
@@ -1731,7 +2422,8 @@ mod unix {
                         {
                             json!({"error":{"code":"SOURCE_CONTEXT_CONFLICT"}})
                         } else {
-                            let authorization = self.changes.borrow().write_authorization(editor);
+                            let authorization =
+                                self.changes.borrow().write_attempt_authorization(editor);
                             match authorization {
                                 Err(error) => error,
                                 Ok(()) => match p.draft.lower(editor).and_then(|draft| {
@@ -1788,7 +2480,8 @@ mod unix {
                         {
                             json!({"error":{"code":"SOURCE_CONTEXT_CONFLICT"}})
                         } else {
-                            let authorization = self.changes.borrow().write_authorization(editor);
+                            let authorization =
+                                self.changes.borrow().write_attempt_authorization(editor);
                             match authorization {
                                 Err(error) => error,
                                 Ok(()) => match p.proposal.prepare(editor, &p.task_id) {
@@ -1830,7 +2523,8 @@ mod unix {
                         {
                             json!({"error":{"code":"SOURCE_CONTEXT_CONFLICT"}})
                         } else {
-                            let authorization = self.changes.borrow().write_authorization(editor);
+                            let authorization =
+                                self.changes.borrow().write_attempt_authorization(editor);
                             match authorization {
                                 Err(error) => error,
                                 Ok(()) => match crate::design_process::intent::prepare_mass(
@@ -1870,7 +2564,8 @@ mod unix {
                         {
                             json!({"error":{"code":"SOURCE_CONTEXT_CONFLICT"}})
                         } else {
-                            let authorization = self.changes.borrow().write_authorization(editor);
+                            let authorization =
+                                self.changes.borrow().write_attempt_authorization(editor);
                             match authorization {
                                 Err(error) => error,
                                 Ok(()) => match crate::design_process::intent::prepare(
@@ -2023,6 +2718,12 @@ mod unix {
                         let _ = pending
                             .reply
                             .try_send(native_schema_response(environment.is_some()));
+                        continue;
+                    }
+                    Request::NativeSchemaFull(_) => {
+                        let _ = pending
+                            .reply
+                            .try_send(full_native_schema_response(environment.is_some()));
                         continue;
                     }
                     Request::Search(p) => {
@@ -2259,6 +2960,7 @@ mod unix {
                         })
                     }
                     Request::Query(query) => self.service.query(editor, &query),
+                    Request::QuerySchedule(query) => self.service.query_schedule(editor, &query),
                     Request::ProjectRules(request) => self.service.project_rules(editor, &request),
                     Request::SourceEvidence(request) => {
                         self.service.source_evidence(editor, &request)
@@ -2318,11 +3020,25 @@ mod unix {
                 Ok(0) => return Err("INVALID_FRAME"),
                 Ok(count) => {
                     bytes.extend_from_slice(&buffer[..count]);
-                    if bytes.len() > 65536 {
+                    if bytes.len() > 262144 {
                         return Err("INVALID_FRAME");
                     }
                     if let Some(end) = bytes.iter().position(|b| *b == b'\n') {
                         if end + 1 != bytes.len() {
+                            return Err("INVALID_FRAME");
+                        }
+                        if bytes.len() > 65536
+                            && serde_json::from_slice::<Value>(&bytes)
+                                .ok()
+                                .and_then(|frame| {
+                                    frame
+                                        .get("method")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_owned)
+                                })
+                                .as_deref()
+                                != Some("prepare_script")
+                        {
                             return Err("INVALID_FRAME");
                         }
                         return Ok(bytes);
@@ -2424,7 +3140,7 @@ mod unix {
                 worker.join().unwrap();
                 response
             }
-            let root = PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-ms-ipc-{}",
                 &crate::storage::new_document_identity()[..16]
             ));
@@ -2563,7 +3279,7 @@ mod unix {
         }
         #[test]
         fn automation_queued_request_wakes_owner_before_any_editor_poll() {
-            let root = PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-wake-{}",
                 &crate::storage::new_document_identity()[..16]
             ));
@@ -2598,7 +3314,7 @@ mod unix {
         }
         #[test]
         fn mcp_gate_two_instances_sessions_and_readonly_writes_are_independent() {
-            let root = PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-gate-{}",
                 &crate::storage::new_document_identity()[..16]
             ));

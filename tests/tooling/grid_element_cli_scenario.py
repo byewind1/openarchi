@@ -226,7 +226,7 @@ bad = create(specs)
 bad['creates'][0]['geometry']['spec']['auto_number'] = True
 prepare(bad, ok=False, error_code='INVALID_REQUEST')
 bad = create(specs)
-bad['creates'][0]['geometry']['spec']['line_pattern'] = 'dash_dot'
+bad['creates'][0]['geometry']['spec']['line_pattern'] = 'dotted'
 prepare(bad, ok=False, error_code='INVALID_REQUEST')
 bad = create(specs)
 bad['creates'][0]['geometry']['spec']['start']['z'] = 2

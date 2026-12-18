@@ -446,6 +446,14 @@ impl Element {
             crate::model::Shape::Beam { .. }
             | crate::model::Shape::Column { .. }
             | crate::model::Shape::Railing { .. }
+            | crate::model::Shape::Lamp { .. }
+            | crate::model::Shape::CurtainWall { .. }
+            | crate::model::Shape::VoidOpening { .. }
+            | crate::model::Shape::WallEnd { .. }
+            | crate::model::Shape::CornerWindow { .. }
+            | crate::model::Shape::Skylight { .. }
+            | crate::model::Shape::Mesh { .. }
+            | crate::model::Shape::Shell { .. }
             | crate::model::Shape::Morph { .. } => PlanPart::Wall,
             crate::model::Shape::Wall { .. } => PlanPart::Wall,
             crate::model::Shape::GsmObject { .. }
@@ -453,7 +461,7 @@ impl Element {
             | crate::model::Shape::Zone { .. }
             | crate::model::Shape::Roof { .. }
             | crate::model::Shape::Slab { .. } => PlanPart::Slab,
-            crate::model::Shape::Stair { .. } => PlanPart::Stair,
+            crate::model::Shape::Stair { .. } | crate::model::Shape::Ramp { .. } => PlanPart::Stair,
             crate::model::Shape::Polyline { .. } | crate::model::Shape::Drafting { .. } => {
                 PlanPart::Polyline
             }

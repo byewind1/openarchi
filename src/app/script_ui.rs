@@ -21,8 +21,20 @@ impl AtelierApp {
                     return;
                 };
                 let record=prepared.project().script_records.last().expect("script preview record");
-                ui.label(self.language.translate("Script output is a proposal. Confirm to create editable masses in one transaction."));
-                ui.label(format!("{}: {}",self.language.translate("New masses"),record.outputs.len()));
+                let base=record.source.base_run_id.as_ref().and_then(|id|prepared.project().script_records.iter().find(|r|&r.source.run_id==id));
+                let mut added=0usize;
+                let mut updated=0usize;
+                for key in record.outputs.keys() {
+                    if record.skipped_user_modified.contains(key){continue;}
+                    if base.is_some_and(|b|b.outputs.contains_key(key)){updated+=1;}else{added+=1;}
+                }
+                ui.label(self.language.translate("Script output is a proposal. Confirm to create editable elements in one transaction."));
+                ui.label(format!("{}: {}",self.language.translate("Script version"),record.source.version));
+                ui.label(format!("{}: {}",self.language.translate("Added elements"),added));
+                ui.label(format!("{}: {}",self.language.translate("Updated elements"),updated));
+                ui.label(format!("{}: {}",self.language.translate("Preserved user-modified"),record.skipped_user_modified.len()));
+                ui.label(format!("{}: {}",self.language.translate("Removed elements"),record.removed_keys.len()));
+                if let Some(base)=record.source.base_run_id.as_ref(){ui.label(format!("{}: {}",self.language.translate("Re-run base run"),base));}
                 ui.monospace(&record.source.run_id);
                 ui.collapsing(self.language.translate("Script parameters and source"),|ui|{
                     ui.monospace(serde_json::to_string_pretty(&record.source.parameters).unwrap_or_default());

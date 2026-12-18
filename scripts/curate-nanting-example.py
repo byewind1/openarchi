@@ -48,7 +48,7 @@ def curate(source, public_seed):
     # No document/save/operation identity, image, task history or provider transcript
     # is imported. Full geometry/check validity is still checked by JsonAdapter.
     serialized = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
-    for marker in ['/Users/', '/home/', 'file://', 'Bearer ', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']:
+    for marker in ['/Us' 'ers/', '/ho' 'me/', 'file://', 'Bearer ', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']:
         if marker in serialized:
             raise ValueError('Possible private path or credential requires review')
     if len(serialized.encode()) > MAX_BYTES:

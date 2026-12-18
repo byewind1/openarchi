@@ -97,7 +97,7 @@ impl PreparedChange {
         fresh.resolved_references = self.resolved_references.clone();
         Ok(fresh)
     }
-    pub(crate) fn commands(&self) -> &[ModelCommand] {
+    pub fn commands(&self) -> &[ModelCommand] {
         &self.commands
     }
     pub(crate) fn needs_cited_recheck(&self) -> bool {
@@ -1118,9 +1118,13 @@ impl Editor {
                     | ModelCommand::Rules { .. }
                     | ModelCommand::Diagram { .. }
                     | ModelCommand::Publication { .. }
+                    | ModelCommand::Camera { .. }
+                    | ModelCommand::ViewpointExt { .. }
+                    | ModelCommand::PlacedDrawing { .. }
                     | ModelCommand::SetGsmLibraries { .. }
                     | ModelCommand::SetSurfaces { .. }
                     | ModelCommand::SetLayers { .. }
+                    | ModelCommand::SetSchedules { .. }
                     | ModelCommand::SetDrawings { .. }
                     | ModelCommand::CadEdit { .. }
                     | ModelCommand::ApplySiteBoundary { .. }

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 mod mass_footprint_product_path {
     use super::super::wall_node_ui::WallPetCommand as C;
     use super::*;
@@ -110,11 +111,11 @@ mod mass_footprint_product_path {
         image::RgbaImage::from_pixel(40, 30, image::Rgba([220, 205, 170, 255]))
             .save(&image)
             .unwrap();
-        let mut p = storage::synthetic_building_fixture();
+        let mut p = storage::legacy_villa_fixture();
         p.drawings
             .pages
             .push(crate::drawings::import(&image, &root.join("source-assets"), 1).unwrap());
-        let mut plan = super::intent_fixture::mass_plan(&p.drawings.pages[0]);
+        let mut plan = super::intent_product_path::fixture_mass_plan(&p.drawings.pages[0]);
         for group in plan["draft"]["candidates"].as_array_mut().unwrap() {
             for seed in group.as_array_mut().unwrap() {
                 seed["material"] = serde_json::json!(Material::Plaster);

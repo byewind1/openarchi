@@ -2,6 +2,18 @@
 
 一个开源、原生桌面的建筑设计工作台，探索让建筑师与 AI 在同一份可编辑模型上共同工作。
 
+![OpenArchi 0.3.0 透视着色与硬阴影](docs/images/savoye-perspective-v030.png)
+
+*原生透视着色与硬阴影：同一份模型同时驱动二维平面、三维透视与矢量出图。*
+
+![OpenArchi 0.3.0 A3 平面尺寸与建筑图签](docs/images/savoye-plan-dims-titleblock-v030.png)
+
+*A3 建筑平面出图：轴网尺寸、空间面积与建筑图签随矢量 PDF/SVG 一并输出。*
+
+![OpenArchi 0.3.0 OpenBrep HSF、U/L 折返梯与透视阴影拼板](docs/images/p2-shadows-stairs-sheet-v030.png)
+
+*OpenBrep HSF 免转码外挂、U/L 折返楼梯、坡道与 2×2 透视硬阴影拼板。*
+
 ![OpenArchi 二维平面与三维透视分屏工作台](docs/images/workbench-plan-3d-split.png)
 
 *二维平面与三维透视同屏联动：左侧工具箱、顶部信息框与右侧导航器/属性协同工作。*
@@ -12,44 +24,48 @@
 
 ## 下载与启动
 
-[OpenArchi 0.2.1 · Agent-first toolbox 下载页](https://github.com/byewind1/openarchi/releases/tag/v0.2.1)
+[OpenArchi 0.3.0 · 精确出图与 Agent 协作下载页](https://github.com/byewind1/openarchi/releases/tag/v0.3.0)
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows x64 | [免安装 ZIP](https://github.com/byewind1/openarchi/releases/download/v0.2.1/OpenArchi-0.2.1-Windows-x64.zip) |
-| macOS · M 系列 | [Apple Silicon ZIP](https://github.com/byewind1/openarchi/releases/download/v0.2.1/OpenArchi-0.2.1-macOS-arm64.zip) |
-| macOS · Intel | [Intel ZIP](https://github.com/byewind1/openarchi/releases/download/v0.2.1/OpenArchi-0.2.1-macOS-intel.zip) |
+| Windows x64 | [免安装 ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-Windows-x64.zip) |
+| macOS · M 系列 | [Apple Silicon ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-macOS-arm64.zip) |
+| macOS · Intel | [Intel ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-macOS-intel.zip) |
 
 Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)）。macOS：解压后将 `OpenArchi.app` 拖到“应用程序”，需要 macOS 12 或更新版本。请选择与处理器对应的安装包。
 
-macOS 包使用本地 ad-hoc 签名，未做 Apple 公证；Windows 包未使用发行者证书签名。系统可能提示无法验证开发者，请先核对下载来源与 [SHA-256 校验文件](https://github.com/byewind1/openarchi/releases/download/v0.2.1/SHA256SUMS.txt)，再依据系统提示决定是否允许运行。组织设备可能有额外限制。
+macOS 包使用本地 ad-hoc 签名，未做 Apple 公证；Windows 包未使用发行者证书签名。系统可能提示无法验证开发者，请先核对下载来源与 [SHA-256 校验文件](https://github.com/byewind1/openarchi/releases/download/v0.3.0/SHA256SUMS.txt)，再依据系统提示决定是否允许运行。组织设备可能有额外限制。
 
-## 现在可以做什么（0.2.1）
+## 现在可以做什么（0.3.0）
 
-### 1. 底图工作表与 CAD 整理
+### 1. 精确 HLR 矢量出图与 A3 交付
 
-- **DWG/DXF 导入与预览**：支持快速导入与显式放置，确认比例和原点后进入工作表，在二维与三维中引用同一份底图。
-- **范围裁剪与分解编组**：支持对 CAD 底图设置裁剪框，也支持将底图分解为可编辑二维图元（默认编组，可解组、删除与范围裁剪）。
-- **独立工作表与图纸管理**：新建、管理独立工作表并配合描图参照查看。
-
-### 2. 概念体量与建筑建模工具
-
-- **概念体量深化编辑**：支持轮廓编辑、弧线边与节点编辑、三维推拉面、高度参数直接调整及分面材质指定。
-- **核心建筑构件与分屏联动**：支持墙、楼板、柱、梁、屋顶、楼梯、门、窗与空间区域（Zone），二维平面与三维透视派生自同一份模型状态。
-- **三维剖切（3D Cutaway）**：在三维视图中设置剖切面实时查看内部空间与构件关系。
-- **扩展工具箱**：新增文字、直线、圆弧、圆、填充、热点、静态标注（线性尺寸、标高、半径、角度、标签）、水平直段栏杆、三次 Bézier 样条、当前层二维轴线与闭合三角网格自由形体。
-
-### 3. 材质、本地对象与统一编辑体验
-
-- **项目材质库与统一选择器**：支持墙体、楼板边缘、体量与对象的材质切换，以及本地材质库管理。
-- **GSM 对象工具与参数面板**：支持加载用户本地图库对象，查看与调节对象参数及分部位材质（外部图库与转换器需用户自备，未随包附带）。
-- **日常高效操作**：统一绘制交互与精确数值输入/回退、测量工具、属性吸取、选中对象统一属性入口（macOS 为 `Cmd+T`）、编组/解组、显示顺序调整、对象与图片缩放及右键上下文菜单。
+- **精确隐藏线消除（HLR）**：平面、立面、剖面与 3D 文档支持精确矢量 HLR，自动提取圆柱、圆弧墙等曲面轮廓边。
+- **多来源 A3 布局与矢量清单**：A3 图纸可组合平面、立面、剖面、3D 文档与实时重算的构件清单表格，支持多来源布局与版面裁剪。
+- **轴网尺寸与建筑图签**：`publish_pdf` 可选轴网尺寸标注与 A3 建筑图签；折返楼梯平面输出真实 L/U 轮廓。
 - **矢量成果输出**：支持矢量 SVG / PDF 与图像输出（内置 OFL 字体嵌入，不依赖系统字体），并完整覆盖撤销、重做、保存重开与异常恢复。
+
+### 2. 建模深化与 OpenBrep HSF 外挂
+
+- **OpenBrep HSF 免转码直读**：`proposal.gsm.place` 直接读取本地 HSF 对象目录（`paramlist.xml` + GDL 脚本），原生支持 `TUBE_`、`DEFINE MATERIAL` 与 `PROJECT2` 顶视投影，不依赖外部转换器或运行中的 Archicad；写入项目后自包含、可脱离源目录重开与出图。
+- **原生 L/U 折返楼梯**：新增 `StairKind::Straight | UTurn | LTurn`，U/L 折返梯生成闭合实体网格、真实平面轮廓与斜向扶手；直线梯保持既有平面输出不变。
+- **原生 Ramp 与轴网**：新增原生坡道构件与轴网点划线样式，补齐 Ramp 在裁剪视图、框选与拾取中的全路径裁剪。
+- **概念体量与建筑构件**：支持墙、楼板、柱、梁、屋顶、楼梯、门、窗、幕墙、栏杆、空间区域（Zone）与自由形体；新增双材质真圆弧幕墙、宿主墙无框 `Void` 洞口与自定义表面。
+- **三维剖切与日常编辑**：三维剖切（3D Cutaway）、统一绘制精确输入与回退、测量工具、属性吸取、编组/解组、显示顺序、对象与图片缩放、右键上下文菜单、GSM 对象参数与分部位材质。
+
+### 3. 只读体检、视觉回读与设计审阅
+
+- **只读视觉回读**：`render_view_snapshot` 支持线稿/着色、透视硬阴影、2×2 拼板、裁剪放大，以及 plan / axon_3d / elevation / section 等视图，输出 PNG 供人工或 Agent 审阅，不写模型。
+- **只读几何体检**：`audit_model_geometry` 基于真实派生几何做确定性体检并给出 error/warning 清单；`highlight_findings` 可在不写模型的前提下高亮问题构件。
+- **R2 建筑审阅**：`query_design_reviews` 冻结审阅记录，列出新增/删除/修改/未变构件与真实字段差异，支持脚本运行绑定与受控修改。
+- **脚本建模 v2.3**：脚本提案可先预览再由人工确认，支持受控重算、稳定键复用与完整撤销/重做历史；v59–v61 文档兼容读取，新特性按需升级到 v62/v63。
 
 ### 4. 人与 AI 共同工作的共享命令（CLI / MCP / 脚本提案）
 
-- **同一套应用服务**：人工界面、CLI（`scripts/openarchi-cli.py`）与 MCP（`scripts/openarchi-mcp.py`）共用有类型、可校验、可回读、可撤销的模型命令，通过 `search_commands` / `describe_command` 读取当前能力。
-- **脚本提案预览与原生确认**：通过 `scripts/openarchi-script.py` 提交概念体量脚本提案后，可在二维与三维中先预览效果，再由人工在应用内显式确认或取消，并保留可撤销历史与来源追踪。
+- **同一套应用服务**：人工界面、CLI（`scripts/openarchi-cli.py`）、MCP（`scripts/openarchi-mcp.py`）与脚本提案（`scripts/openarchi-script.py`）共用有类型、可校验、可回读、可撤销的模型命令。
+- **按需 MCP 发现**：`get_native_schema` 只返回紧凑目录，重型命令通过 `describe_command` 按需获取完整 schema；`render_view_snapshot`、`audit_model_geometry`、`highlight_elements`、`export_ifc` 等只读命令无需写授权。
+- **原生只读 IFC4 导出**：`export_ifc` 输出确定性的 IFC4 STEP-21 文件并附结构自校验结果，导出失败不落盘；作为单向只读导出，不提供 IFC 回读。
+- **Journal v2 与协作保护**：操作日志采用内容寻址去重存储并兼容旧 v1；新增写授权状态横幅与 Unicode 路径保存。
 
 ## 导入 DWG 底图
 
@@ -63,11 +79,11 @@ macOS 包使用本地 ad-hoc 签名，未做 Apple 公证；Windows 包未使用
 ## 当前边界
 
 - 项目仍是早期软件，交互和格式支持持续完善，尚不能替代成熟 BIM 软件用于生产交付。**重要项目请保留独立备份**。
-- 0.2.1 新增工具箱重点覆盖参数化创建、属性修改与 CLI/MCP 回读，不承诺全部新工具的完整鼠标手势编辑；标注为显式坐标静态标注，不自动随构件关联更新；自由形体仅支持单个连通闭合三角网格，暂不支持布尔编辑或凹形裁框；相机、灯具、幕墙与图片导入草稿不在本版交付范围。
-- 原生项目格式随所用功能独立版本化，与软件的 `0.2.1` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
+- 0.3.0 的 IFC4 导出为只读单向导出，不提供 IFC 回读或双向同步；HLR 与 A3 出图覆盖当前支持的构件类型，复杂曲面/代理图元仍可能简化。
+- 原生项目格式随所用功能独立版本化，与软件的 `0.3.0` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
 - 本版不承诺各平台 Agent 接入能力完全相同。当前外部 CLI/MCP 适配器依赖 Unix IPC 和独立 Python 环境；Windows 桌面建模与该接入能力边界分别验证。
 
-[0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[0.3.0 更新说明](docs/更新说明-0.3.0.md) · [0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 反馈与愿景
 

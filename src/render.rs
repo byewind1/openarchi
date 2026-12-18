@@ -216,6 +216,17 @@ fn append_element_checked(
         Shape::Column { .. } => S::Column(crate::column_geometry::derive(project, element)?),
         Shape::Beam { .. } => S::Beam(crate::beam_geometry::derive(project, element)?),
         Shape::Stair { .. } => S::Stair(crate::stair_geometry::derive(project, element)?),
+        Shape::Ramp { .. } => S::Ramp(crate::ramp_geometry::derive(project, element)?),
+        Shape::VoidOpening { .. } => S::VoidOpening(crate::void_opening::derive(project, element)?),
+        Shape::WallEnd { .. } => S::WallEnd(crate::wall_end::derive(project, element)?),
+        Shape::CornerWindow { .. } => {
+            S::CornerWindow(crate::corner_window::derive(project, element)?)
+        }
+        Shape::Skylight { .. } => S::Skylight(crate::skylight::derive(project, element)?),
+        Shape::Mesh { .. } => S::Mesh(crate::mesh_element::derive(project, element)?),
+        Shape::Shell { .. } => S::Shell(crate::shell_element::derive(project, element)?),
+        Shape::CurtainWall { .. } => S::CurtainWall(crate::curtain_wall::derive(project, element)?),
+        Shape::Lamp { .. } => S::Lamp(crate::lamp::derive(project, element)?),
         Shape::Railing { .. } => S::Railing(crate::railing::derive(project, element)?),
         Shape::Polyline { .. } => S::Polyline(crate::polyline_geometry::derive(project, element)?),
     };
@@ -331,12 +342,29 @@ fn append_source_checked(
             }
             if xy.is_none() && z.is_none() {
                 for (tri, material) in g.mesh.triangles.iter().zip(&g.triangle_materials) {
+                    // Evaluation-local DEFINE MATERIAL colours keep their
+                    // synthetic SurfaceId on the derived snapshot; resolve
+                    // them before falling back to a project surface.
+                    let custom = material.and_then(|m| {
+                        g.custom_materials
+                            .iter()
+                            .find(|material| material.surface == m)
+                    });
                     let surface = material.and_then(|m| library.surface(m)).or_else(|| {
                         fallback
                             .and_then(|m| library.surface(m))
                             .filter(|s| s.imported.is_some())
                     });
-                    let color = surface.map_or(base, |s| s.rgb_f32());
+                    let color = custom
+                        .map(|c| {
+                            [
+                                c.color[0].clamp(0., 1.) as f32,
+                                c.color[1].clamp(0., 1.) as f32,
+                                c.color[2].clamp(0., 1.) as f32,
+                            ]
+                        })
+                        .or_else(|| surface.map(|s| s.rgb_f32()))
+                        .unwrap_or(base);
                     let start = vertices.len();
                     append_lit_surfaces(&[*tri], &[], color, MeshStyle::Section, vertices, lines);
                     if let Some(surface) = surface {
@@ -494,6 +522,148 @@ fn append_source_checked(
             };
             append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
         }
+        S::VoidOpening(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "VOID_OPENING_CLIP_FAILED", "clipping", message)
+                })?;
+                &clipped
+            };
+            append_lit_mesh(
+                mesh,
+                [0.85_f32, 0.48, 0.22],
+                MeshStyle::Section,
+                vertices,
+                lines,
+            );
+        }
+        S::WallEnd(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "WALL_END_CLIP_FAILED", "clipping", message)
+                })?;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
+        S::CornerWindow(g) => {
+            let glass = [0.62_f32, 0.78, 0.88];
+            for component in &g.geometry.components {
+                let clipped;
+                let mesh = if clip.is_none() {
+                    &component.mesh
+                } else {
+                    clipped = component.clipped(xy, z).map_err(|message| {
+                        GeometryDiagnostic::error(
+                            id,
+                            "CORNER_WINDOW_CLIP_FAILED",
+                            "clipping",
+                            message,
+                        )
+                    })?;
+                    &clipped
+                };
+                let color = match component.material_role {
+                    crate::corner_window::MaterialRole::Frame => base,
+                    crate::corner_window::MaterialRole::Glass => glass,
+                };
+                append_lit_mesh(mesh, color, MeshStyle::Section, vertices, lines);
+            }
+        }
+        S::Skylight(g) => {
+            let glass = [0.62_f32, 0.78, 0.88];
+            for component in &g.geometry.components {
+                let clipped;
+                let mesh = if clip.is_none() {
+                    &component.mesh
+                } else {
+                    clipped = component.clipped(xy, z).map_err(|message| {
+                        GeometryDiagnostic::error(id, "SKYLIGHT_CLIP_FAILED", "clipping", message)
+                    })?;
+                    &clipped
+                };
+                let color = match component.material_role {
+                    crate::skylight::MaterialRole::Frame => base,
+                    crate::skylight::MaterialRole::Glass => glass,
+                };
+                append_lit_mesh(mesh, color, MeshStyle::Section, vertices, lines);
+            }
+        }
+        S::Mesh(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "MESH_CLIP_FAILED", "clipping", message)
+                })?;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
+        S::Shell(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "SHELL_CLIP_FAILED", "clipping", message)
+                })?;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
+        S::CurtainWall(g) => {
+            let frame_color = g
+                .geometry
+                .frame_surface
+                .and_then(|id| library.surface(id))
+                .map_or(base, |surface| surface.rgb_f32());
+            let panel_color = g
+                .geometry
+                .panel_surface
+                .and_then(|id| library.surface(id))
+                .map_or(base, |surface| surface.rgb_f32());
+            for component in &g.geometry.components {
+                let clipped;
+                let mesh = if clip.is_none() {
+                    &component.mesh
+                } else {
+                    clipped = component.clipped(xy, z).map_err(|message| {
+                        GeometryDiagnostic::error(
+                            id,
+                            "CURTAIN_WALL_CLIP_FAILED",
+                            "clipping",
+                            message,
+                        )
+                    })?;
+                    &clipped
+                };
+                let color = match component.material_role {
+                    crate::curtain_wall::MaterialRole::Frame => frame_color,
+                    crate::curtain_wall::MaterialRole::Glass => panel_color,
+                };
+                append_lit_mesh(mesh, color, MeshStyle::Section, vertices, lines);
+            }
+        }
+        S::Lamp(g) => {
+            let clipped;
+            let mesh = if clip.is_none() {
+                &g.geometry.mesh
+            } else {
+                clipped = g.geometry.clipped(xy, z).map_err(|message| {
+                    GeometryDiagnostic::error(id, "LAMP_CLIP_FAILED", "clipping", message)
+                })?;
+                &clipped
+            };
+            append_lit_mesh(mesh, base, MeshStyle::Section, vertices, lines);
+        }
         S::Railing(g) => {
             let clipped;
             let mesh = if clip.is_none() {
@@ -529,6 +699,28 @@ fn append_source_checked(
             append_lit_surfaces(triangles, edges, base, MeshStyle::Stair, vertices, lines);
             for &[a, b] in handrails {
                 lines.extend([vertex(a, [0.16, 0.22, 0.22]), vertex(b, [0.16, 0.22, 0.22])]);
+            }
+        }
+        S::Ramp(g) => {
+            if clip.is_none() {
+                append_lit_surfaces(
+                    &g.geometry.source.triangles,
+                    &g.geometry.source.edges,
+                    base,
+                    MeshStyle::Stair,
+                    vertices,
+                    lines,
+                );
+            } else {
+                let clipped = g.clipped(xy, z)?;
+                append_lit_surfaces(
+                    &clipped.mesh.triangles,
+                    &clipped.mesh.edges,
+                    base,
+                    MeshStyle::Stair,
+                    vertices,
+                    lines,
+                );
             }
         }
     }
@@ -1027,6 +1219,13 @@ pub fn prepare_scene_with_cutaway(
             !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Opening { .. });
         let cut_railing =
             !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Railing { .. });
+        let cut_lamp = !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Lamp { .. });
+        let cut_curtain_wall =
+            !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::CurtainWall { .. });
+        let cut_corner_window =
+            !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::CornerWindow { .. });
+        let cut_skylight =
+            !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Skylight { .. });
         let result = if let Some(read) = cached.as_deref_mut() {
             read.source(e.id).and_then(|handle| {
                 if cut_opening
@@ -1048,6 +1247,65 @@ pub fn prepare_scene_with_cutaway(
                         handle.source.as_ref()
                 {
                     return append_cut_railing(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        base,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                if cut_curtain_wall
+                    && let crate::derivation_cache::GeometrySource::CurtainWall(g) =
+                        handle.source.as_ref()
+                {
+                    return append_cut_curtain_wall(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        base,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                if cut_corner_window
+                    && let crate::derivation_cache::GeometrySource::CornerWindow(g) =
+                        handle.source.as_ref()
+                {
+                    return append_cut_corner_window(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        base,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                if cut_skylight
+                    && let crate::derivation_cache::GeometrySource::Skylight(g) =
+                        handle.source.as_ref()
+                {
+                    return append_cut_skylight(
+                        p,
+                        cutaway,
+                        e.id,
+                        &g.geometry,
+                        clip,
+                        base,
+                        &mut vertices,
+                        &mut lines,
+                    );
+                }
+                if cut_lamp
+                    && let crate::derivation_cache::GeometrySource::Lamp(g) = handle.source.as_ref()
+                {
+                    return append_cut_lamp(
                         p,
                         cutaway,
                         e.id,
@@ -1093,6 +1351,58 @@ pub fn prepare_scene_with_cutaway(
                     &mut lines,
                 )
             })
+        } else if cut_curtain_wall {
+            crate::curtain_wall::derive(p, e).and_then(|g| {
+                append_cut_curtain_wall(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    base,
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
+        } else if cut_corner_window {
+            crate::corner_window::derive(p, e).and_then(|g| {
+                append_cut_corner_window(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    base,
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
+        } else if cut_skylight {
+            crate::skylight::derive(p, e).and_then(|g| {
+                append_cut_skylight(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    base,
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
+        } else if cut_lamp {
+            crate::lamp::derive(p, e).and_then(|g| {
+                append_cut_lamp(
+                    p,
+                    cutaway,
+                    e.id,
+                    &g.geometry,
+                    clip,
+                    base,
+                    &mut vertices,
+                    &mut lines,
+                )
+            })
         } else {
             append_element_checked(
                 p,
@@ -1108,7 +1418,7 @@ pub fn prepare_scene_with_cutaway(
             if matches!(e.shape, Shape::Wall { .. }) {
                 apply_wall_surface_attributes(p, e, &mut vertices[starts.0..]);
             }
-            if cut_opening || cut_railing {
+            if cut_opening || cut_railing || cut_lamp {
                 Ok(())
             } else {
                 apply_cutaway_vertices(
@@ -1356,6 +1666,126 @@ fn append_cut_opening(
 }
 /// Railing members can intersect. Apply cuts to each member so cap generation
 /// never treats the combined overlapping mesh as a single closed solid.
+fn append_cut_corner_window(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    cw: &crate::corner_window::CornerWindowSnapshot,
+    clip: Option<&MarqueeArea>,
+    color: [f32; 3],
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|area| area.vertices.as_slice());
+    let z = clip.and_then(|area| area.z_range);
+    let glass = [0.62_f32, 0.78, 0.88];
+    for component in &cw.components {
+        let mesh = component.clipped(xy, z).map_err(|message| {
+            GeometryDiagnostic::error(id, "CORNER_WINDOW_CLIP_FAILED", "cutaway", message)
+        })?;
+        let starts = (vertices.len(), lines.len());
+        let part_color = match component.material_role {
+            crate::corner_window::MaterialRole::Frame => color,
+            crate::corner_window::MaterialRole::Glass => glass,
+        };
+        append_lit_mesh(&mesh, part_color, MeshStyle::Section, vertices, lines);
+        apply_cutaway_vertices(
+            project, cutaway, id, part_color, starts, true, vertices, lines,
+        )?;
+    }
+    Ok(())
+}
+
+fn append_cut_skylight(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    sk: &crate::skylight::SkylightSnapshot,
+    clip: Option<&MarqueeArea>,
+    color: [f32; 3],
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|area| area.vertices.as_slice());
+    let z = clip.and_then(|area| area.z_range);
+    let glass = [0.62_f32, 0.78, 0.88];
+    for component in &sk.components {
+        let mesh = component.clipped(xy, z).map_err(|message| {
+            GeometryDiagnostic::error(id, "SKYLIGHT_CLIP_FAILED", "cutaway", message)
+        })?;
+        let starts = (vertices.len(), lines.len());
+        let part_color = match component.material_role {
+            crate::skylight::MaterialRole::Frame => color,
+            crate::skylight::MaterialRole::Glass => glass,
+        };
+        append_lit_mesh(&mesh, part_color, MeshStyle::Section, vertices, lines);
+        apply_cutaway_vertices(
+            project, cutaway, id, part_color, starts, true, vertices, lines,
+        )?;
+    }
+    Ok(())
+}
+
+fn append_cut_curtain_wall(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    curtain_wall: &crate::curtain_wall::CurtainWallSnapshot,
+    clip: Option<&MarqueeArea>,
+    color: [f32; 3],
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|area| area.vertices.as_slice());
+    let z = clip.and_then(|area| area.z_range);
+    let frame_color = curtain_wall
+        .frame_surface
+        .and_then(|id| project.surfaces.surface(id))
+        .map_or(color, |surface| surface.rgb_f32());
+    let panel_color = curtain_wall
+        .panel_surface
+        .and_then(|id| project.surfaces.surface(id))
+        .map_or(color, |surface| surface.rgb_f32());
+    for component in &curtain_wall.components {
+        let mesh = component.clipped(xy, z).map_err(|message| {
+            GeometryDiagnostic::error(id, "CURTAIN_WALL_CLIP_FAILED", "cutaway", message)
+        })?;
+        let starts = (vertices.len(), lines.len());
+        let part_color = match component.material_role {
+            crate::curtain_wall::MaterialRole::Frame => frame_color,
+            crate::curtain_wall::MaterialRole::Glass => panel_color,
+        };
+        append_lit_mesh(&mesh, part_color, MeshStyle::Section, vertices, lines);
+        apply_cutaway_vertices(
+            project, cutaway, id, part_color, starts, true, vertices, lines,
+        )?;
+    }
+    Ok(())
+}
+
+fn append_cut_lamp(
+    project: &Project,
+    cutaway: &crate::cutaway::CutawayDocument,
+    id: u64,
+    lamp: &crate::lamp::LampSnapshot,
+    clip: Option<&MarqueeArea>,
+    color: [f32; 3],
+    vertices: &mut Vec<Vertex>,
+    lines: &mut Vec<Vertex>,
+) -> Result<(), GeometryDiagnostic> {
+    let xy = clip.map(|area| area.vertices.as_slice());
+    let z = clip.and_then(|area| area.z_range);
+    for component in &lamp.components {
+        let mesh = component.clipped(xy, z).map_err(|message| {
+            GeometryDiagnostic::error(id, "LAMP_CLIP_FAILED", "cutaway", message)
+        })?;
+        let starts = (vertices.len(), lines.len());
+        append_lit_mesh(&mesh, color, MeshStyle::Section, vertices, lines);
+        apply_cutaway_vertices(project, cutaway, id, color, starts, true, vertices, lines)?;
+    }
+    Ok(())
+}
+
 fn append_cut_railing(
     project: &Project,
     cutaway: &crate::cutaway::CutawayDocument,
@@ -1675,6 +2105,85 @@ impl CpuSceneCache {
             &mut scene.lines,
             0,
         );
+        if !scene.diagnostics.is_empty() {
+            scene.vertices.clear();
+            scene.lines.clear();
+        }
+        self.scene = scene;
+        self.key = Some(key);
+        self.stats.builds += 1;
+        &self.scene
+    }
+    /// Frozen review scene: derives source geometry straight from snapshot
+    /// elements through the same shared per-shape derivations as the live
+    /// cache. Nothing reads the live project, so history views cannot drift.
+    pub fn prepare_review_frozen(
+        &mut self,
+        snapshot_key: &str,
+        elements: &[Element],
+        base_z: f64,
+        selected: &[u64],
+        surfaces: &crate::surfaces::SurfaceLibrary,
+        style: crate::view_settings::Model3dStyle,
+    ) -> &CpuScene {
+        let invalid = |message: String| {
+            GeometryDiagnostic::error(0, "REVIEW_SOURCE_INVALID", "review", message)
+        };
+        let key = match crate::derived_geometry::input_fingerprint(
+            &(snapshot_key, selected, style, surfaces.readback()),
+            0.,
+        ) {
+            Ok(k) => k,
+            Err(m) => {
+                self.key = None;
+                self.scene = CpuScene {
+                    diagnostics: vec![invalid(m)],
+                    ..Default::default()
+                };
+                return &self.scene;
+            }
+        };
+        if self.enabled && self.key == Some(key) {
+            self.stats.hits += 1;
+            return &self.scene;
+        }
+        let mut scene = CpuScene::default();
+        for e in elements {
+            let fallback = surfaces.color(e.material);
+            let color = match &e.shape {
+                Shape::Zone { spec } => spec.surface.color(surfaces, fallback),
+                _ => fallback,
+            };
+            let derived = match &e.shape {
+                Shape::ConceptMass { .. } => crate::concept_mass::derive(e, base_z)
+                    .map(crate::derivation_cache::GeometrySource::ConceptMass),
+                Shape::Zone { .. } => crate::zones::derive(e, base_z)
+                    .map(crate::derivation_cache::GeometrySource::Zone),
+                _ => Err(invalid(format!(
+                    "Element {} is not a review domain object",
+                    e.id
+                ))),
+            };
+            let result = derived.and_then(|source| {
+                append_source_checked(
+                    &source,
+                    None,
+                    if selected.contains(&e.id) {
+                        [0.18, 0.68, 0.40]
+                    } else {
+                        color
+                    },
+                    surfaces,
+                    Some(e.material),
+                    &mut scene.vertices,
+                    &mut scene.lines,
+                )
+            });
+            if let Err(d) = result {
+                scene.diagnostics.push(d);
+            }
+        }
+        apply_model_style(style, &mut scene.vertices, &mut scene.lines, 0);
         if !scene.diagnostics.is_empty() {
             scene.vertices.clear();
             scene.lines.clear();
@@ -2296,6 +2805,139 @@ impl SceneRenderer {
             Some(ids),
             None,
         );
+    }
+    /// Frozen review rendering: same pipelines and camera math as the live
+    /// viewport, but the scene derives only from snapshot elements. No CAD
+    /// overlay, no cutaway: a history view never edits or hides live geometry.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_review_frozen(
+        &mut self,
+        snapshot_key: &str,
+        elements: &[Element],
+        base_z: f64,
+        selected: &[u64],
+        surfaces: &crate::surfaces::SurfaceLibrary,
+        style: crate::view_settings::Model3dStyle,
+        camera: &Camera,
+        size: [u32; 2],
+    ) {
+        let size = [size[0].clamp(2, 4096), size[1].clamp(2, 4096)];
+        let key = material_key(surfaces);
+        if self.material_key.len() != key.len()
+            || self
+                .material_key
+                .iter()
+                .zip(&key)
+                .any(|((a, x), (b, y))| a != b || !std::sync::Arc::ptr_eq(x, y))
+        {
+            match material_bind(&self.state, &self.material_layout, &key) {
+                Ok(bind) => {
+                    self.material_bind = bind;
+                    self.material_key = key;
+                }
+                Err(message) => {
+                    self.diagnostics = vec![GeometryDiagnostic::error(
+                        0,
+                        "SURFACE_TEXTURE_GPU_FAILED",
+                        "materials",
+                        message,
+                    )];
+                    return;
+                }
+            }
+        }
+        let d = &self.state.device;
+        if size != self.size {
+            (self.color, self.depth, self.multisample) = Self::targets(d, size);
+            self.state
+                .renderer
+                .write()
+                .update_egui_texture_from_wgpu_texture(
+                    d,
+                    &self.color,
+                    wgpu::FilterMode::Linear,
+                    self.texture,
+                );
+            self.size = size;
+        }
+        let origin = camera.target;
+        let mut local_camera = camera.clone();
+        local_camera.target = glam::DVec3::ZERO;
+        self.state.queue.write_buffer(
+            &self.uniform,
+            0,
+            bytemuck::cast_slice(
+                &local_camera
+                    .matrix(size[0] as f64 / size[1] as f64)
+                    .as_mat4()
+                    .to_cols_array(),
+            ),
+        );
+        let scene = self.scene.prepare_review_frozen(
+            snapshot_key,
+            elements,
+            base_z,
+            selected,
+            surfaces,
+            style,
+        );
+        self.diagnostics = scene.diagnostics.clone();
+        let vertices = &scene.vertices;
+        let lines = &scene.lines;
+        let gpu_triangles = gpu_vertices(vertices, origin);
+        let gpu_lines = gpu_vertices(lines, origin);
+        let vb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Review frozen triangles"),
+            contents: bytemuck::cast_slice(&gpu_triangles),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let lb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Review frozen edges"),
+            contents: bytemuck::cast_slice(&gpu_lines),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let mut encoder = d.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Review frozen viewport"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.multisample,
+                    depth_slice: None,
+                    resolve_target: Some(&self.color),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.89,
+                            g: 0.90,
+                            b: 0.88,
+                            a: 1.,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.material_bind, &[]);
+            if !vertices.is_empty() {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_vertex_buffer(0, vb.slice(..));
+                pass.draw(0..vertices.len() as u32, 0..1);
+            }
+            if !lines.is_empty() {
+                pass.set_pipeline(&self.lines);
+                pass.set_vertex_buffer(0, lb.slice(..));
+                pass.draw(0..lines.len() as u32, 0..1);
+            }
+        }
+        self.state.queue.submit([encoder.finish()]);
     }
     #[allow(clippy::too_many_arguments)]
     fn render_geometry(
@@ -3781,6 +4423,46 @@ mod checked_scene_tests {
                             .is_err()
                     })
                     .unwrap_or(true),
+                Shape::VoidOpening { .. } => crate::void_opening::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::WallEnd { .. } => crate::wall_end::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::CornerWindow { .. } => crate::corner_window::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::Skylight { .. } => crate::skylight::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::Mesh { .. } => crate::mesh_element::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::Shell { .. } => crate::shell_element::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::CurtainWall { .. } => crate::curtain_wall::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
+                Shape::Lamp { .. } => crate::lamp::derive(&p, e)
+                    .unwrap()
+                    .geometry
+                    .clipped(Some(&clip), None)
+                    .is_err(),
                 Shape::Railing { .. } => crate::railing::derive(&p, e)
                     .unwrap()
                     .geometry
@@ -3792,6 +4474,7 @@ mod checked_scene_tests {
                     // A 2D-only primitive has no solid clipping API.
                     continue;
                 }
+                Shape::Ramp { .. } => continue,
                 Shape::Polyline { .. } => continue,
             };
             assert!(rejected, "{}", e.kind());

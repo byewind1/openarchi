@@ -111,7 +111,7 @@ mod tests {
     }
     #[test]
     fn schema_advertises_configuration_only_for_the_actual_shared_environment_host() {
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-env-schema-{}",
             &crate::storage::new_document_identity()[..12]
         ));
@@ -157,7 +157,7 @@ mod tests {
     }
     #[test]
     fn default_endpoint_configuration_proposals_keep_identity_and_do_not_apply_or_renew() {
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-ep-env-{}",
             &crate::storage::new_document_identity()[..12]
         ));

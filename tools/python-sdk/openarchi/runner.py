@@ -15,9 +15,12 @@ def main():
     if not callable(entry):
         raise ValueError('Script must define build(ctx, proposal)')
     entry(ctx, proposal)
-    value = {'change':proposal.artifact(),'assumptions':proposal.assumptions}
+    value = {'change':proposal.artifact(),'assumptions':proposal.assumptions,
+             'source_version':proposal.source_version,
+             'base_run_id':proposal.base_run_id,
+             'update_policy':proposal.update_policy}
     data = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
-    if len(data) > 48000:
+    if len(data) > 262144:
         raise ValueError('Proposal exceeds the bounded host frame budget')
     with (root/'build.json').open('xb') as output:
         output.write(data)

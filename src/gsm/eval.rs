@@ -34,6 +34,22 @@ pub struct Evaluation {
     pub plan_hotlines_m: Vec<[[f64; 2]; 2]>,
     #[serde(default)]
     pub model_lines_m: Vec<[[f64; 3]; 2]>,
+    /// Evaluation-local `DEFINE MATERIAL "<name>"` palette. Each entry owns a
+    /// synthetic `SurfaceId` (see [`CUSTOM_SURFACE_BASE`]) so the existing
+    /// `triangle_materials` channel keeps per-face colour provenance without a
+    /// second parallel array.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_materials: Vec<crate::gsm::instance::CustomMaterial>,
+}
+
+impl Evaluation {
+    /// Resolve a script-defined material by its synthetic surface id.
+    pub fn custom_material(
+        &self,
+        id: crate::surfaces::SurfaceId,
+    ) -> Option<&crate::gsm::instance::CustomMaterial> {
+        self.custom_materials.iter().find(|m| m.surface == id)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -156,6 +172,7 @@ pub(crate) fn evaluate_with_materials(
         model_wire: false,
         current_material: None,
         material_indices,
+        local_materials: BTreeMap::new(),
         polygon_channels: BTreeMap::new(),
         next_polygon_channel: 1,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
@@ -361,6 +378,8 @@ struct Vm<'a> {
     model_wire: bool,
     current_material: Option<crate::surfaces::SurfaceId>,
     material_indices: BTreeMap<i64, crate::surfaces::SurfaceId>,
+    /// `DEFINE MATERIAL "<name>"` registry for this evaluation, keyed lowercase.
+    local_materials: BTreeMap<String, crate::surfaces::SurfaceId>,
     polygon_channels: BTreeMap<u64, PolygonChannel>,
     next_polygon_channel: u64,
     deadline: std::time::Instant,

@@ -53,59 +53,191 @@ pub struct ProjectHeader {
     pub layers: LayerDocument,
     pub surfaces: crate::surfaces::SurfaceLibrary,
     pub transfer_settings: crate::transfer::TransferSettings,
+    pub schedules: Vec<crate::schedule::ScheduleDefinition>,
 }
 
 impl ProjectHeader {
     pub(crate) fn capture(project: &Project) -> Self {
+        let Project {
+            elements: _,
+            job_archive: _,
+            trace: _,
+            gsm_libraries,
+            script_records,
+            design_process,
+            evidence,
+            rules,
+            program,
+            site,
+            drawings,
+            edit_state,
+            schema_version,
+            name,
+            next_id,
+            stories,
+            guides,
+            grid_settings,
+            guide_settings,
+            plan_options,
+            design_options,
+            layers,
+            surfaces,
+            transfer_settings,
+            schedules,
+        } = project;
         Self {
-            gsm_libraries: project.gsm_libraries.clone(),
-            script_records: project.script_records.clone(),
-            design_process: project.design_process.clone(),
-            evidence: project.evidence.clone(),
-            rules: project.rules.clone(),
-            site: project.site.clone(),
-            program: project.program.clone(),
-            drawings: project.drawings.clone(),
-            edit_state: project.edit_state.clone(),
-            schema_version: project.schema_version,
-            name: project.name.clone(),
-            next_id: project.next_id,
-            stories: project.stories.clone(),
-            guides: project.guides.clone(),
-            grid_settings: project.grid_settings.clone(),
-            guide_settings: project.guide_settings.clone(),
-            plan_options: project.plan_options.clone(),
-            design_options: project.design_options.clone(),
-            layers: project.layers.clone(),
-            surfaces: project.surfaces.clone(),
-            transfer_settings: project.transfer_settings.clone(),
+            gsm_libraries: gsm_libraries.clone(),
+            script_records: script_records.clone(),
+            design_process: design_process.clone(),
+            evidence: evidence.clone(),
+            rules: rules.clone(),
+            site: site.clone(),
+            program: program.clone(),
+            drawings: drawings.clone(),
+            edit_state: edit_state.clone(),
+            schema_version: *schema_version,
+            name: name.clone(),
+            next_id: *next_id,
+            stories: stories.clone(),
+            guides: guides.clone(),
+            grid_settings: grid_settings.clone(),
+            guide_settings: guide_settings.clone(),
+            plan_options: plan_options.clone(),
+            design_options: design_options.clone(),
+            layers: layers.clone(),
+            surfaces: surfaces.clone(),
+            transfer_settings: transfer_settings.clone(),
+            schedules: schedules.clone(),
         }
     }
 
     fn restore(&self, project: &mut Project) {
-        project.gsm_libraries.clone_from(&self.gsm_libraries);
-        project.script_records.clone_from(&self.script_records);
-        project.design_process.clone_from(&self.design_process);
-        project.evidence.clone_from(&self.evidence);
-        project.rules.clone_from(&self.rules);
-        project.site.clone_from(&self.site);
-        project.program.clone_from(&self.program);
-        project.drawings.clone_from(&self.drawings);
-        project.edit_state = self.edit_state.clone();
-        project.schema_version = self.schema_version;
-        project.name.clone_from(&self.name);
-        project.next_id = self.next_id;
-        project.stories.clone_from(&self.stories);
-        project.guides.clone_from(&self.guides);
-        project.grid_settings.clone_from(&self.grid_settings);
-        project.guide_settings.clone_from(&self.guide_settings);
-        project.plan_options.clone_from(&self.plan_options);
-        project.design_options.clone_from(&self.design_options);
-        project.layers.clone_from(&self.layers);
-        project.surfaces.clone_from(&self.surfaces);
-        project
-            .transfer_settings
-            .clone_from(&self.transfer_settings);
+        let Self {
+            gsm_libraries,
+            script_records,
+            design_process,
+            evidence,
+            rules,
+            program,
+            site,
+            drawings,
+            edit_state,
+            schema_version,
+            name,
+            next_id,
+            stories,
+            guides,
+            grid_settings,
+            guide_settings,
+            plan_options,
+            design_options,
+            layers,
+            surfaces,
+            transfer_settings,
+            schedules,
+        } = self;
+        project.gsm_libraries.clone_from(gsm_libraries);
+        project.script_records.clone_from(script_records);
+        project.design_process.clone_from(design_process);
+        project.evidence.clone_from(evidence);
+        project.rules.clone_from(rules);
+        project.site.clone_from(site);
+        project.program.clone_from(program);
+        project.drawings.clone_from(drawings);
+        project.edit_state = edit_state.clone();
+        project.schema_version = *schema_version;
+        project.name.clone_from(name);
+        project.next_id = *next_id;
+        project.stories.clone_from(stories);
+        project.guides.clone_from(guides);
+        project.grid_settings.clone_from(grid_settings);
+        project.guide_settings.clone_from(guide_settings);
+        project.plan_options.clone_from(plan_options);
+        project.design_options.clone_from(design_options);
+        project.layers.clone_from(layers);
+        project.surfaces.clone_from(surfaces);
+        project.transfer_settings.clone_from(transfer_settings);
+        project.schedules.clone_from(schedules);
+    }
+
+    fn changed(before: &Project, after: &Project) -> bool {
+        // elements are diffed via ElementEdit; job_archive and trace stay outside undo history.
+        let Project {
+            elements: _,
+            job_archive: _,
+            trace: _,
+            gsm_libraries: b_gsm_libraries,
+            script_records: b_script_records,
+            design_process: b_design_process,
+            evidence: b_evidence,
+            rules: b_rules,
+            program: b_program,
+            site: b_site,
+            drawings: b_drawings,
+            edit_state: b_edit_state,
+            schema_version: b_schema_version,
+            name: b_name,
+            next_id: b_next_id,
+            stories: b_stories,
+            guides: b_guides,
+            grid_settings: b_grid_settings,
+            guide_settings: b_guide_settings,
+            plan_options: b_plan_options,
+            design_options: b_design_options,
+            layers: b_layers,
+            surfaces: b_surfaces,
+            transfer_settings: b_transfer_settings,
+            schedules: b_schedules,
+        } = before;
+        let Project {
+            elements: _,
+            job_archive: _,
+            trace: _,
+            gsm_libraries: a_gsm_libraries,
+            script_records: a_script_records,
+            design_process: a_design_process,
+            evidence: a_evidence,
+            rules: a_rules,
+            program: a_program,
+            site: a_site,
+            drawings: a_drawings,
+            edit_state: a_edit_state,
+            schema_version: a_schema_version,
+            name: a_name,
+            next_id: a_next_id,
+            stories: a_stories,
+            guides: a_guides,
+            grid_settings: a_grid_settings,
+            guide_settings: a_guide_settings,
+            plan_options: a_plan_options,
+            design_options: a_design_options,
+            layers: a_layers,
+            surfaces: a_surfaces,
+            transfer_settings: a_transfer_settings,
+            schedules: a_schedules,
+        } = after;
+        b_gsm_libraries != a_gsm_libraries
+            || b_script_records != a_script_records
+            || b_design_process != a_design_process
+            || b_rules != a_rules
+            || b_evidence != a_evidence
+            || b_program != a_program
+            || b_site != a_site
+            || b_drawings != a_drawings
+            || b_edit_state != a_edit_state
+            || b_schema_version != a_schema_version
+            || b_name != a_name
+            || b_next_id != a_next_id
+            || b_stories != a_stories
+            || b_guides != a_guides
+            || b_grid_settings != a_grid_settings
+            || b_guide_settings != a_guide_settings
+            || b_plan_options != a_plan_options
+            || b_design_options != a_design_options
+            || b_layers != a_layers
+            || b_surfaces != a_surfaces
+            || b_transfer_settings != a_transfer_settings
+            || b_schedules != a_schedules
     }
 }
 
@@ -124,28 +256,7 @@ pub struct ProjectDelta {
 impl ProjectDelta {
     pub fn between(before: &Project, after: &Project) -> Self {
         let mut delta = Self::default();
-        if before.gsm_libraries != after.gsm_libraries
-            || before.script_records != after.script_records
-            || before.design_process != after.design_process
-            || before.rules != after.rules
-            || before.evidence != after.evidence
-            || before.program != after.program
-            || before.site != after.site
-            || before.drawings != after.drawings
-            || before.edit_state != after.edit_state
-            || before.schema_version != after.schema_version
-            || before.name != after.name
-            || before.next_id != after.next_id
-            || before.stories != after.stories
-            || before.guides != after.guides
-            || before.grid_settings != after.grid_settings
-            || before.guide_settings != after.guide_settings
-            || before.plan_options != after.plan_options
-            || before.design_options != after.design_options
-            || before.layers != after.layers
-            || before.surfaces != after.surfaces
-            || before.transfer_settings != after.transfer_settings
-        {
+        if ProjectHeader::changed(before, after) {
             delta.before_header = Some(Box::new(ProjectHeader::capture(before)));
             delta.after_header = Some(Box::new(ProjectHeader::capture(after)));
         }
@@ -406,11 +517,24 @@ pub enum ModelCommand {
     Publication {
         edit: crate::publication::Edit,
     },
+    Camera {
+        edit: crate::viewpoints::CameraEdit,
+    },
+    ViewpointExt {
+        edit: crate::viewpoint_projections::ViewpointEdit,
+    },
+    PlacedDrawing {
+        edit: crate::drawing_instance::DrawingEdit,
+    },
     SetLayers {
         document: crate::layers::LayerDocument,
     },
     SetSurfaces {
         library: crate::surfaces::SurfaceLibrary,
+    },
+    /// Saved interactive schedule definitions; rows are derived queries.
+    SetSchedules {
+        schedules: Vec<crate::schedule::ScheduleDefinition>,
     },
     SetDrawings {
         document: crate::drawings::DrawingDocument,

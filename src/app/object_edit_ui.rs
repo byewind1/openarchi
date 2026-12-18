@@ -24,6 +24,17 @@ impl AtelierApp {
         at: Pos2,
     ) -> Option<(u64, Point, f64)> {
         let e = &self.host.document.editor;
+        let ids = e.selection_ids();
+        let selected: std::collections::HashSet<u64> = ids.iter().copied().collect();
+        if selected.is_empty()
+            || !e
+                .project
+                .elements
+                .iter()
+                .any(|x| selected.contains(&x.id) && matches!(x.shape, Shape::GsmObject { .. }))
+        {
+            return None;
+        }
         let id = e
             .pick_model(
                 &self.camera,
@@ -32,10 +43,10 @@ impl AtelierApp {
                     f64::from(1. - (at.y - rect.top()) / rect.height() * 2.),
                 ],
                 rect.aspect_ratio().into(),
-                self.model_view_filter(&e.selection_ids()),
+                self.model_view_filter(&ids),
             )
             .ok()??;
-        if !e.selection_ids().contains(&id) {
+        if !selected.contains(&id) {
             return None;
         }
         let object = e.project.elements.iter().find(|x| x.id == id)?;

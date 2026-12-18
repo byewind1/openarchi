@@ -40,9 +40,9 @@ mod parametric_tests {
     #[test]
     fn parametric_default_host_socket_preview_cancel_and_fresh_reads_do_not_reauthorize() {
         for enabled in [false, true] {
-            let root = PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-param-ipc-{}",
-                crate::storage::new_document_identity()
+                &crate::storage::new_document_identity()[..8]
             ));
             fs::create_dir(&root).unwrap();
             let mut host = ApplicationHost::new(crate::model::Project::demo());
@@ -201,9 +201,9 @@ mod parametric_tests {
     #[test]
     fn parameter_only_update_default_socket_commit_original_read_and_undo() {
         use crate::design_process::parametric as pm;
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-param-api-state-{}",
-            crate::storage::new_document_identity()
+            &crate::storage::new_document_identity()[..8]
         ));
         fs::create_dir(&root).unwrap();
         let mut host = ApplicationHost::new(crate::model::Project::default());

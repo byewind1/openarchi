@@ -81,6 +81,10 @@ pub fn generate(
     kind: OpeningKind,
     settings: OpeningJoinery,
 ) -> JoineryGeometry {
+    // A net Void is a pure wall cut: no frame, leaf, sill or glazing geometry.
+    if kind == OpeningKind::Void {
+        return JoineryGeometry::default();
+    }
     let width = a.distance(b);
     let h = top - bottom;
     let u = Point::new((b.x - a.x) / width, (b.y - a.y) / width);

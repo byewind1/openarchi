@@ -1,6 +1,7 @@
-//! Static, explicitly authored annotation parameters. No element association,
-//! guessed host, topology rebinding, or persisted generated text/line elements.
-use crate::model::Point;
+//! Authored annotation parameters. Static geometry is explicit; associative
+//! linear dimensions resolve two wall-endpoint anchors live at derivation and
+//! never guess hosts, rebind topology or persist generated text/line elements.
+use crate::model::{Point, Project};
 use serde::{Deserialize, Serialize};
 
 pub const ANNOTATION_DERIVATION_VERSION: u32 = 1;
@@ -24,6 +25,29 @@ fn point<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Point, D::Error> {
 #[serde(rename_all = "snake_case")]
 pub enum AnnotationMode {
     Static,
+    /// Linear dimensions with two wall-endpoint anchors: values and witness
+    /// geometry are resolved live from the host wall each derivation, so
+    /// moving or stretching the wall updates the dimension without touching
+    /// the annotation element itself.
+    Associative,
+}
+
+/// One associative anchor: a wall reference-line endpoint. Node anchors on
+/// polygonal elements stay explicitly deferred because outline indices are
+/// not stable under insert/split (see
+/// docs/features/autonomous-dimensions/contract.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DimensionAnchor {
+    Start,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DimensionSource {
+    pub element: u64,
+    pub anchor: DimensionAnchor,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -38,6 +62,12 @@ pub enum AnnotationGeometry {
         end: Point,
         axis_degrees: f64,
         offset_m: f64,
+        /// Associative endpoints resolved live from host walls. Present only
+        /// with `AnnotationMode::Associative`; `start`/`end` then mirror the
+        /// last resolution and matter only as the static fallback after an
+        /// explicit detach.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<[DimensionSource; 2]>,
     },
     Level {
         #[serde(deserialize_with = "point")]
@@ -95,6 +125,7 @@ impl Default for AnnotationSpec {
                 end: Point::new(3., 0.),
                 axis_degrees: 0.,
                 offset_m: 0.5,
+                source: None,
             },
             text_height_m: 0.25,
             marker_size_m: 0.08,
@@ -117,6 +148,8 @@ pub enum TextAnchor {
     #[default]
     LeftBottom,
     Center,
+    /// Right end of the baseline; used by right-aligned table cells.
+    RightBottom,
 }
 impl TextAnchor {
     pub fn is_left_bottom(&self) -> bool {
@@ -200,6 +233,25 @@ impl AnnotationSpec {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.mode == AnnotationMode::Associative {
+            match &self.geometry {
+                AnnotationGeometry::Linear { source, .. } => {
+                    let source = source.ok_or("Associative annotations need two source anchors")?;
+                    if source[0] == source[1] {
+                        return Err("Associative anchors must differ".into());
+                    }
+                }
+                _ => return Err("Associative annotations are linear-only in this slice".into()),
+            }
+        } else if matches!(
+            &self.geometry,
+            AnnotationGeometry::Linear {
+                source: Some(_),
+                ..
+            }
+        ) {
+            return Err("Static linear annotations cannot carry source anchors".into());
+        }
         self.derive().map(|_| ())
     }
     pub fn derive(&self) -> Result<AnnotationSnapshot, String> {
@@ -226,6 +278,7 @@ impl AnnotationSpec {
                 end,
                 axis_degrees,
                 offset_m,
+                ..
             } => {
                 if !valid_point(*start)
                     || !valid_point(*end)
@@ -513,6 +566,7 @@ impl AnnotationSpec {
                 end,
                 axis_degrees,
                 offset_m,
+                ..
             } => {
                 *start = f(*start);
                 *end = f(*end);
@@ -584,6 +638,7 @@ mod tests {
                 end: Point::new(3., 4.),
                 axis_degrees: axis,
                 offset_m: -1.,
+                source: None,
             });
             assert!((value(&s) - expected).abs() < 1e-10);
             assert_eq!(
@@ -661,6 +716,7 @@ mod tests {
                 end: Point::new(0., 3.),
                 axis_degrees: 0.,
                 offset_m: 1.,
+                source: None,
             },
             AnnotationGeometry::Angular {
                 center: Point::default(),
@@ -703,4 +759,100 @@ mod tests {
         wire["geometry"]["start"]["z"] = serde_json::json!(1);
         assert!(serde_json::from_value::<AnnotationSpec>(wire).is_err());
     }
+}
+
+/// Element ids referenced by an associative linear dimension, if any.
+pub fn associative_hosts(spec: &AnnotationSpec) -> Option<Vec<u64>> {
+    let AnnotationGeometry::Linear { source, .. } = &spec.geometry else {
+        return None;
+    };
+    source.map(|sources| sources.iter().map(|s| s.element).collect())
+}
+
+pub fn is_associative(spec: &AnnotationSpec) -> bool {
+    spec.mode == AnnotationMode::Associative
+}
+
+/// Resolve associative linear endpoints live from host wall reference lines.
+/// Derive, readback and detach paths use this; `derive()` stays static.
+pub fn resolve_linear_source(
+    project: &Project,
+    spec: &AnnotationSpec,
+) -> Result<Option<[Point; 2]>, String> {
+    let AnnotationGeometry::Linear { source, .. } = &spec.geometry else {
+        return Ok(None);
+    };
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    let mut points = [Point::new(0., 0.); 2];
+    for (slot, anchor) in points.iter_mut().zip(source.iter()) {
+        let host = project
+            .elements
+            .iter()
+            .find(|e| e.id == anchor.element)
+            .ok_or_else(|| format!("Associative source element {} is missing", anchor.element))?;
+        let (start, end) = crate::geometry::wall_reference_line(host)
+            .ok_or("Associative source element must be a wall")?;
+        *slot = match anchor.anchor {
+            DimensionAnchor::Start => start,
+            DimensionAnchor::End => end,
+        };
+    }
+    Ok(Some(points))
+}
+
+/// A derive-time view of the spec with associative endpoints substituted; the
+/// stored spec itself is never mutated by resolution.
+pub fn associative_view(
+    project: &Project,
+    spec: &AnnotationSpec,
+) -> Result<AnnotationSpec, String> {
+    let Some(points) = resolve_linear_source(project, spec)? else {
+        return Ok(spec.clone());
+    };
+    let mut view = spec.clone();
+    if let AnnotationGeometry::Linear { start, end, .. } = &mut view.geometry {
+        *start = points[0];
+        *end = points[1];
+    }
+    Ok(view)
+}
+
+/// Bind a linear dimension to one wall's reference endpoints; the stored
+/// start/end mirror the current host geometry so a later detach freezes the
+/// right values even if the host moves before the draft is applied.
+pub fn bind_linear(spec: &mut AnnotationSpec, element: u64, points: [Point; 2]) {
+    if let AnnotationGeometry::Linear {
+        start, end, source, ..
+    } = &mut spec.geometry
+    {
+        *start = points[0];
+        *end = points[1];
+        *source = Some([
+            DimensionSource {
+                element,
+                anchor: DimensionAnchor::Start,
+            },
+            DimensionSource {
+                element,
+                anchor: DimensionAnchor::End,
+            },
+        ]);
+    }
+    spec.mode = AnnotationMode::Associative;
+}
+
+/// Explicit detach: clear the source and freeze the last resolved endpoints
+/// as static authored values (used when a host wall is deleted).
+pub fn detach_linear(spec: &mut AnnotationSpec, points: [Point; 2]) {
+    if let AnnotationGeometry::Linear {
+        start, end, source, ..
+    } = &mut spec.geometry
+    {
+        *start = points[0];
+        *end = points[1];
+        *source = None;
+    }
+    spec.mode = AnnotationMode::Static;
 }

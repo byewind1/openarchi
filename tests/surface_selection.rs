@@ -154,7 +154,7 @@ fn direct_surface_real_cli() {
         serde_json::to_vec(&candidate_id).unwrap(),
     )
     .unwrap();
-    let socket = PathBuf::from("/tmp")
+    let socket = std::env::temp_dir()
         .join(format!("oa-ds-{}", &storage::new_document_identity()[..10]))
         .join("app.sock");
     let mut endpoint = Endpoint::bind_application(socket.clone(), &mut host).unwrap();

@@ -575,6 +575,21 @@ pub fn derive(project: &Project, element: &Element) -> Result<DerivedDrafting, G
         .find(|s| s.id == element.story)
         .ok_or_else(|| fail("Drafting story does not exist".into()))?
         .elevation;
+    // Associative dimensions resolve their wall anchors live; missing hosts
+    // surface as diagnostics, never silent stale values.
+    let resolved;
+    let spec: &DraftingSpec = match &spec.geometry {
+        DraftingGeometry::Annotation { spec: annotation } => {
+            let view = crate::annotation::associative_view(project, annotation).map_err(fail)?;
+            resolved = DraftingSpec {
+                geometry: DraftingGeometry::Annotation { spec: view },
+                style: spec.style.clone(),
+                source_identity: spec.source_identity.clone(),
+            };
+            &resolved
+        }
+        _ => spec,
+    };
     let geometry = spec.snapshot(base).map_err(fail)?;
     let identity = derived_geometry::identity(element.id, spec, base, DRAFTING_DERIVATION_VERSION)
         .map_err(fail)?;

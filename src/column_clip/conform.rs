@@ -119,7 +119,10 @@ pub(super) fn build(mesh: ColumnMesh) -> Result<ClippedMesh, String> {
             continue;
         }
         report.refined_triangles += 1;
-        let center = (a + b + c) / 3.;
+        let mut center = (a + b + c) / 3.;
+        if a.z == b.z && b.z == c.z {
+            center.z = a.z;
+        }
         for i in 0..boundary.len() {
             let t = [center, boundary[i], boundary[(i + 1) % boundary.len()]];
             if (t[1] - t[0]).cross(t[2] - t[0]).length_squared() > 0. {

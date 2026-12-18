@@ -186,6 +186,10 @@ pub struct ChangeService {
     remote_paused: bool,
     write_grant: Option<WriteGrant>,
     object_task_scope: Option<ObjectTaskScope>,
+    /// Last read-only write attempt, bound to the application document session
+    /// and project identity. Purely transient UI state; never persisted or
+    /// derived from the model and never a source of authority.
+    pending_write_request: std::cell::RefCell<Option<(u64, String)>>,
     previews: HashMap<String, Preview>,
     applied: HashMap<String, Applied>,
     sequence: u64,
@@ -345,6 +349,7 @@ impl ChangeService {
             remote_paused: false,
             write_grant: None,
             object_task_scope: None,
+            pending_write_request: std::cell::RefCell::new(None),
             previews: HashMap::new(),
             applied: HashMap::new(),
             sequence: 0,
@@ -364,9 +369,37 @@ impl ChangeService {
             return Err(error("TARGET_MISMATCH"));
         }
         if !self.enabled {
+            self.note_write_request(editor);
             return Err(error("WRITE_NOT_AUTHORIZED"));
         }
         Ok(())
+    }
+    pub(crate) fn note_write_request(&self, editor: &Editor) {
+        let target = self.read.target(editor);
+        *self.pending_write_request.borrow_mut() =
+            Some((target.document_session_id, target.project_id));
+    }
+    /// A read-only write attempt seen by this service. The application copies
+    /// this into its own in-memory UI state and clears it immediately so it is
+    /// shown once, without touching the model, revision or recovery files.
+    pub fn write_request_pending(&self) -> Option<(u64, String)> {
+        self.pending_write_request.borrow().clone()
+    }
+    pub fn clear_write_request_pending(&mut self) {
+        self.pending_write_request.borrow_mut().take();
+    }
+    /// Authorization check used by actual write attempts. Plain reads such as
+    /// get_context and permission summaries use `write_authorization` instead
+    /// so merely reading never raises the request banner.
+    pub(crate) fn write_attempt_authorization(&self, editor: &Editor) -> Result<(), Value> {
+        let result = self.write_authorization(editor);
+        if result
+            .as_ref()
+            .is_err_and(|e| e["error"]["code"] == "WRITE_NOT_AUTHORIZED")
+        {
+            self.note_write_request(editor);
+        }
+        result
     }
     pub fn prepare(&mut self, editor: &Editor, p: Prepare) -> Value {
         self.prepare_with_originals(editor, p, None)
@@ -415,6 +448,210 @@ impl ChangeService {
         }
         result
     }
+    pub fn prepare_camera(&mut self, editor: &Editor, p: crate::viewpoint_api::Prepare) -> Value {
+        if let Err(error) = self.check(editor, &p.target) {
+            return error;
+        }
+        if p.expected_context_revision != self.read.context_revision(editor) {
+            return error("CONTEXT_CONFLICT");
+        }
+        let mut intent_payload = json!(p);
+        let token = p.expected_context_revision.clone();
+        let mut result = self.prepare(
+            editor,
+            Prepare {
+                target: p.target,
+                expected_revision: p.expected_revision,
+                change: BatchChange {
+                    edits: vec![crate::model_service::ReferencedCommand::Camera { edit: p.edit }],
+                    ..Default::default()
+                },
+            },
+        );
+        if let Some(id) = result["result"]["preview_id"].as_str().map(str::to_owned) {
+            if let Some(preview) = self.previews.get_mut(&id) {
+                if let Some(binding) = preview.intent_payload.get("object_task").cloned() {
+                    intent_payload["object_task"] = binding;
+                }
+                let hash = crate::automation_journal::canonical_hash(&intent_payload)
+                    .expect("typed camera intent");
+                preview.hash = hash.clone();
+                preview.intent_payload = intent_payload;
+                preview.context_revision = Some(token.clone());
+                result["result"]["payload_hash"] = json!(hash);
+                result["result"]["context_revision"] = json!(token);
+            }
+        }
+        result
+    }
+    pub fn prepare_viewpoint_ext(
+        &mut self,
+        editor: &Editor,
+        p: crate::viewpoint_api::PrepareViewpointExt,
+    ) -> Value {
+        if let Err(error) = self.check(editor, &p.target) {
+            return error;
+        }
+        if p.expected_context_revision != self.read.context_revision(editor) {
+            return error("CONTEXT_CONFLICT");
+        }
+        let mut intent_payload = json!(p);
+        let token = p.expected_context_revision.clone();
+        let mut result = self.prepare(
+            editor,
+            Prepare {
+                target: p.target,
+                expected_revision: p.expected_revision,
+                change: BatchChange {
+                    edits: vec![crate::model_service::ReferencedCommand::ViewpointExt {
+                        edit: p.edit,
+                    }],
+                    ..Default::default()
+                },
+            },
+        );
+        if let Some(id) = result["result"]["preview_id"].as_str().map(str::to_owned) {
+            if let Some(preview) = self.previews.get_mut(&id) {
+                if let Some(binding) = preview.intent_payload.get("object_task").cloned() {
+                    intent_payload["object_task"] = binding;
+                }
+                let hash = crate::automation_journal::canonical_hash(&intent_payload)
+                    .expect("typed viewpoint intent");
+                preview.hash = hash.clone();
+                preview.intent_payload = intent_payload;
+                preview.context_revision = Some(token.clone());
+                result["result"]["payload_hash"] = json!(hash);
+                result["result"]["context_revision"] = json!(token);
+            }
+        }
+        result
+    }
+    pub fn prepare_drawing(
+        &mut self,
+        editor: &Editor,
+        p: crate::viewpoint_api::PrepareDrawing,
+    ) -> Value {
+        if let Err(error) = self.check(editor, &p.target) {
+            return error;
+        }
+        if p.expected_context_revision != self.read.context_revision(editor) {
+            return error("CONTEXT_CONFLICT");
+        }
+        let mut intent_payload = json!(p);
+        let token = p.expected_context_revision.clone();
+        let mut result = self.prepare(
+            editor,
+            Prepare {
+                target: p.target,
+                expected_revision: p.expected_revision,
+                change: BatchChange {
+                    edits: vec![crate::model_service::ReferencedCommand::PlacedDrawing {
+                        edit: p.edit,
+                    }],
+                    ..Default::default()
+                },
+            },
+        );
+        if let Some(id) = result["result"]["preview_id"].as_str().map(str::to_owned) {
+            if let Some(preview) = self.previews.get_mut(&id) {
+                if let Some(binding) = preview.intent_payload.get("object_task").cloned() {
+                    intent_payload["object_task"] = binding;
+                }
+                let hash = crate::automation_journal::canonical_hash(&intent_payload)
+                    .expect("typed drawing intent");
+                preview.hash = hash.clone();
+                preview.intent_payload = intent_payload;
+                preview.context_revision = Some(token.clone());
+                result["result"]["payload_hash"] = json!(hash);
+                result["result"]["context_revision"] = json!(token);
+            }
+        }
+        result
+    }
+    pub fn prepare_figure(&mut self, editor: &Editor, p: crate::figure_api::Prepare) -> Value {
+        if let Err(e) = self.check(editor, &p.target) {
+            return e;
+        }
+        if p.expected_context_revision != self.read.context_revision(editor) {
+            return error("CONTEXT_CONFLICT");
+        }
+        if p.expected_revision != editor.revision {
+            return error("REVISION_CONFLICT");
+        }
+        if let Err(e) = self.check_write_grant(editor) {
+            return e;
+        }
+        self.previews
+            .retain(|_, preview| preview.created.elapsed() < Duration::from_secs(600));
+        if self.previews.len() >= 64 {
+            return error("PREVIEW_CAPACITY");
+        }
+        let cache_dir = std::env::var_os("OPENARCHI_DRAWING_ASSETS_DIR")
+            .map(std::path::PathBuf::from)
+            .or_else(|| crate::platform::config_dir().map(|c| c.join("drawing-assets")))
+            .unwrap_or_else(|| std::env::temp_dir().join("openarchi-drawing-assets"));
+        let (document, page_id) =
+            match crate::figure_api::plan_edit(&editor.project, &p.edit, &cache_dir) {
+                Ok(planned) => planned,
+                Err(message) => {
+                    return json!({"error":{"code":"INVALID_FIGURE","message":message}});
+                }
+            };
+        let candidate = match editor.prepare_change(
+            p.expected_revision,
+            vec![crate::command::ModelCommand::SetDrawings { document }],
+        ) {
+            Ok(candidate) => candidate,
+            Err(e) => return json!({"error": e}),
+        };
+        self.sequence += 1;
+        let id = format!(
+            "{}-{}-{}",
+            self.read.target(editor).instance_id,
+            editor.document_session(),
+            self.sequence
+        );
+        let token = p.expected_context_revision.clone();
+        let intent_payload = json!(p);
+        let hash = crate::automation_journal::canonical_hash(&intent_payload)
+            .expect("typed figure intent");
+        let mut resolved = std::collections::BTreeMap::new();
+        resolved.insert("figure".into(), page_id);
+        let result = json!({"result":PreviewResult {
+            preview_id: id.clone(),
+            payload_hash: hash.clone(),
+            base_revision: candidate.base_revision(),
+            context_revision: Some(token.clone()),
+            changed_ids: vec![],
+            changes: vec![],
+            story_changes: vec![],
+            surface_change: None,
+            model_3d_style_change: None,
+            cutaway_change: None,
+            site_context_change: None,
+            program_change: None,
+            evidence_change: None,
+            rules_change: None,
+            report_template_change: None,
+            mass_space_change: None,
+            dependencies: vec![],
+            resolved_references: resolved,
+            expires_in_seconds: 600,
+        }});
+        self.previews.insert(
+            id,
+            Preview {
+                context_revision: Some(token),
+                candidate: std::rc::Rc::new(candidate),
+                native_confirmation: false,
+                hash,
+                created: Instant::now(),
+                intent_payload,
+                batch: None,
+            },
+        );
+        result
+    }
     pub(crate) fn prepare_with_originals(
         &mut self,
         editor: &Editor,
@@ -436,7 +673,7 @@ impl ChangeService {
         if self.previews.len() >= 64 {
             return error("PREVIEW_CAPACITY");
         }
-        if p.change.creates.len() + p.change.edits.len() > 256 {
+        if p.change.creates.len() + p.change.edits.len() > 512 {
             return error("BATCH_LIMIT");
         }
         match editor.prepare_batch_change_admitted(p.expected_revision, &p.change, admission) {
@@ -782,7 +1019,7 @@ impl ChangeService {
             return error("CONTEXT_CONFLICT");
         }
         if !native_confirmation {
-            if let Err(e) = self.write_authorization(editor) {
+            if let Err(e) = self.write_attempt_authorization(editor) {
                 return e;
             }
             if let Err(e) = self.check_object_candidate(editor, &preview.candidate) {
@@ -912,7 +1149,11 @@ impl ChangeService {
                 } else {
                     self.advance_owned_write(editor);
                 }
-                json!({"result":{"status":"committed","receipt":receipt,"payload_hash":hash,"operation_identity":identity}})
+                let design_review = editor
+                    .undo
+                    .last()
+                    .and_then(|entry| crate::design_process::review::commit_readback(&entry.delta));
+                json!({"result":{"status":"committed","receipt":receipt,"payload_hash":hash,"operation_identity":identity,"design_review":design_review}})
             }
         }
     }
@@ -1111,6 +1352,7 @@ impl ChangeService {
         self.enabled = enabled;
         if !enabled {
             self.write_grant = None;
+            self.pending_write_request.borrow_mut().take();
             if let Some(g) = &mut self.object_task_scope {
                 g.suspended = true;
             }

@@ -185,7 +185,7 @@ fn service_crash_matrix() {
             std::fs::create_dir(&root).unwrap();
             let path = root.join("model.json");
             let mut original = Editor::new(if task_proposal || task_update {
-                storage::synthetic_building_fixture()
+                storage::legacy_villa_fixture()
             } else {
                 Project::default()
             });

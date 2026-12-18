@@ -1316,6 +1316,7 @@ impl AtelierApp {
                             if ui.button(Self::t(self.language, "Save project")).clicked() {
                                 self.request_project_save();
                             }
+                            self.ai_access_chip(ui);
                         });
                     });
                 });
@@ -1425,6 +1426,9 @@ impl AtelierApp {
                         {
                             self.dispatch_workbench(crate::workbench::WorkbenchCommand::Model);
                         }
+                        if !self.in_window_menus {
+                            self.ai_access_chip(ui);
+                        }
                     });
                 });
         }
@@ -1507,6 +1511,7 @@ impl AtelierApp {
         self.sync_info_box_wall_tool();
         self.sync_info_box_opening();
         self.sync_info_box_opening_tool();
+        self.sync_info_box_concept_mass();
         let selected = self.host.document.editor.ordered_selection_ids();
         let object_info = self.host.document.editor.tool == Tool::Object
             || (self.host.document.editor.tool == Tool::Select
@@ -1573,6 +1578,8 @@ impl AtelierApp {
                         self.info_box_opening_properties(ui);
                     } else if self.info_box_wall.is_some() {
                         self.info_box_wall_properties(ui);
+                    } else if self.info_box_concept_mass.is_some() {
+                        self.info_box_concept_mass_properties(ui);
                     } else if matches!(self.host.document.editor.tool, Tool::Door | Tool::Window) {
                         self.info_box_opening_tool_properties(ui);
                     } else if self.host.document.editor.tool == Tool::ConceptMass {
@@ -1853,6 +1860,17 @@ impl AtelierApp {
             self.open_worksheet_creation();
             return;
         }
+        if command == "Camera" {
+            self.open_camera_creation();
+            return;
+        }
+        if command == "Figure" {
+            self.open_figure_creation();
+            return;
+        }
+        if self.open_extended_viewpoint_tool(command) {
+            return;
+        }
         if self.open_drafting_parameters(command) {
             return;
         }
@@ -2019,6 +2037,17 @@ impl AtelierApp {
                                 }
                                 if *name == "Worksheet" {
                                     self.open_worksheet_creation();
+                                    continue;
+                                }
+                                if *name == "Camera" {
+                                    self.open_camera_creation();
+                                    continue;
+                                }
+                                if *name == "Figure" {
+                                    self.open_figure_creation();
+                                    continue;
+                                }
+                                if self.open_extended_viewpoint_tool(name) {
                                     continue;
                                 }
                                 self.preview_tool = Some((*name).to_owned());

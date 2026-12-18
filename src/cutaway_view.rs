@@ -10,8 +10,8 @@ use glam::DVec3;
 /// A Morph remains its true closed surface. Convex marquee prisms and Z slabs
 /// become halfspaces; cap_mesh derives nested slice rings, never a convex hull.
 /// Concave marquees require a separate boolean implementation and refuse here.
-pub(crate) fn clip_morph_mesh(
-    snapshot: &crate::morph::MorphSnapshot,
+pub(crate) fn clip_closed_surface(
+    source: &SurfaceMesh,
     polygon: Option<&[Point]>,
     range: Option<(f64, f64)>,
 ) -> Result<SurfaceMesh, String> {
@@ -23,7 +23,7 @@ pub(crate) fn clip_morph_mesh(
             ring = &ring[..ring.len() - 1];
         }
         if ring.len() > 64 {
-            return Err("Morph clipping supports at most 64 convex marquee edges".into());
+            return Err("Solid clipping supports at most 64 convex marquee edges".into());
         }
         let sign = crate::geometry::polygon_area(ring).signum();
         for i in 0..ring.len() {
@@ -35,7 +35,7 @@ pub(crate) fn clip_morph_mesh(
                 .iter()
                 .any(|p| (dx * (p.y - a.y) - dy * (p.x - a.x)) * sign < 0.)
             {
-                return Err("Morph clipping by a concave marquee is unsupported; no convex hull substitution is made".into());
+                return Err("Solid clipping by a concave marquee is unsupported; no convex hull substitution is made".into());
             }
             let normal = [dy * sign, -dx * sign, 0.];
             planes.push(CuttingPlane::new(
@@ -62,16 +62,24 @@ pub(crate) fn clip_morph_mesh(
         )?);
     }
     if planes.is_empty() {
-        return Ok(snapshot.mesh.clone());
+        return Ok(source.clone());
     }
-    let mesh = crate::cutaway_geometry::clip_mesh(&snapshot.mesh, &planes, true)?.surface_mesh();
+    let mesh = crate::cutaway_geometry::clip_mesh(source, &planes, true)?.surface_mesh();
     if mesh.triangles.len() > 65536 {
-        return Err("Morph clipped surface exceeds its 65536 triangle display budget".into());
+        return Err("Clipped surface exceeds its 65536 triangle display budget".into());
     }
     if !mesh.triangles.is_empty() {
         crate::derived_geometry::inspect_closed_surface(&mesh.triangles)?;
     }
     Ok(mesh)
+}
+
+pub(crate) fn clip_morph_mesh(
+    snapshot: &crate::morph::MorphSnapshot,
+    polygon: Option<&[Point]>,
+    range: Option<(f64, f64)>,
+) -> Result<SurfaceMesh, String> {
+    clip_closed_surface(&snapshot.mesh, polygon, range)
 }
 
 #[cfg(test)]
@@ -251,6 +259,48 @@ impl GeometrySource {
                     }
                 }
             }
+            Self::Ramp(g) => {
+                if clipped {
+                    g.clipped(polygon, range)?.mesh
+                } else {
+                    SurfaceMesh {
+                        triangles: g.geometry.source.triangles.clone(),
+                        edges: g.geometry.source.edges.clone(),
+                    }
+                }
+            }
+            Self::VoidOpening(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::WallEnd(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::CornerWindow(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::Skylight(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::Mesh(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::Shell(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::CurtainWall(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
+            Self::Lamp(g) => g
+                .geometry
+                .clipped(polygon, range)
+                .map_err(|message| self.cutaway_error(message))?,
             Self::Railing(g) => g
                 .geometry
                 .clipped(polygon, range)

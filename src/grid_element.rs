@@ -27,6 +27,7 @@ fn point<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Point, D::Error> {
 #[serde(rename_all = "snake_case")]
 pub enum GridLinePattern {
     Solid,
+    DashDot,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -270,6 +271,64 @@ pub fn snapshot(spec: &GridElementSpec) -> Result<GridElementSnapshot, String> {
     spec.snapshot()
 }
 
+/// Deterministic architectural point-dash axis: 2.5 mm dash, 1.2 mm gap,
+/// 0.35 mm dot, 1.2 mm gap on paper. `scale` is the drawing denominator.
+pub fn dash_dot_segment(a: Point, b: Point, scale: u32) -> Vec<Vec<Point>> {
+    let length = a.distance(b);
+    if !length.is_finite() || length <= 1e-9 {
+        return Vec::new();
+    }
+    let mm = f64::from(scale.max(1)) / 1000.;
+    let pattern = [
+        (2.5 * mm, true),
+        (1.2 * mm, false),
+        (0.35 * mm, true),
+        (1.2 * mm, false),
+    ];
+    let mut out = Vec::new();
+    let mut s = 0.;
+    let mut index = 0;
+    let mut guard = 0usize;
+    while s < length && guard < 100_000 {
+        guard += 1;
+        let (span, visible) = pattern[index % pattern.len()];
+        let end = (s + span).min(length);
+        if visible && end > s {
+            let p0 = Point::new(
+                a.x + (b.x - a.x) * s / length,
+                a.y + (b.y - a.y) * s / length,
+            );
+            let p1 = Point::new(
+                a.x + (b.x - a.x) * end / length,
+                a.y + (b.y - a.y) * end / length,
+            );
+            out.push(vec![p0, p1]);
+        }
+        s = end;
+        index += 1;
+    }
+    out
+}
+
+/// Convert one GridElement's derived plan paths to printable vector rings.
+/// The first derived ring is the inset axis; marker circles follow unchanged.
+pub fn printed_paths(
+    snapshot: &GridElementSnapshot,
+    pattern: GridLinePattern,
+    scale: u32,
+) -> Vec<Vec<Point>> {
+    let Some((axis, markers)) = snapshot.plan_paths.split_first() else {
+        return Vec::new();
+    };
+    let mut out = match pattern {
+        GridLinePattern::Solid => vec![axis.clone()],
+        GridLinePattern::DashDot if axis.len() == 2 => dash_dot_segment(axis[0], axis[1], scale),
+        GridLinePattern::DashDot => Vec::new(),
+    };
+    out.extend_from_slice(markers);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +482,10 @@ mod tests {
         assert!(serde_json::from_value::<GridElementSpec>(wire).is_err());
         let mut wire = serde_json::to_value(GridElementSpec::default()).unwrap();
         wire["line_pattern"] = serde_json::json!("dash_dot");
+        let parsed: GridElementSpec = serde_json::from_value(wire).unwrap();
+        assert_eq!(parsed.line_pattern, GridLinePattern::DashDot);
+        let mut wire = serde_json::to_value(GridElementSpec::default()).unwrap();
+        wire["line_pattern"] = serde_json::json!("dotted");
         assert!(serde_json::from_value::<GridElementSpec>(wire).is_err());
     }
 

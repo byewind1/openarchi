@@ -26,7 +26,7 @@ fn real_material_catalog_cli_transactions() {
         std::env::set_var("OPENARCHI_AUTOMATION_JOURNAL_DIR", root.join("journal"));
     }
     let mut host = ApplicationHost::new(project);
-    let socket = PathBuf::from("/tmp")
+    let socket = std::env::temp_dir()
         .join(format!(
             "oa-mat-{}",
             &storage::new_document_identity()[..12]

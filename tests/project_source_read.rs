@@ -40,7 +40,7 @@ fn request(
 
 #[test]
 fn default_read_selects_one_large_dxf_outline_without_relaxing_original_limits() {
-    let root = Path::new("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-dxf-read-{}",
         &storage::new_document_identity()[..12]
     ));

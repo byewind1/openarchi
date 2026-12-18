@@ -18,7 +18,7 @@ fn setup() -> (ApplicationHost, std::path::PathBuf) {
     image::RgbaImage::from_pixel(40, 30, image::Rgba([220, 205, 180, 255]))
         .save(&image)
         .unwrap();
-    let mut p = common::synthetic_building_98();
+    let mut p = common::legacy_villa_98();
     p.drawings
         .pages
         .push(atelier_bim::drawings::import(&image, &root.join("assets"), 1).unwrap());

@@ -82,11 +82,16 @@ impl AtelierApp {
                 .as_ref()
                 .is_some_and(|s| s.edited || s.draft != s.source)
     }
-    pub(super) fn mass_model_point_visible(&self, r: Rect, p: glam::DVec3, id: u64) -> bool {
-        let q = self
-            .camera
-            .matrix(r.aspect_ratio().into())
-            .project_point3(p);
+    fn mass_model_point_visible_with_read(
+        &self,
+        r: Rect,
+        p: glam::DVec3,
+        id: u64,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        filter: crate::geometry::ModelViewFilter<'_>,
+    ) -> bool {
+        let aspect: f64 = r.aspect_ratio().into();
+        let q = self.camera.matrix(aspect).project_point3(p);
         let tolerance = (self.camera.span / f64::from(r.height()) * 2.).max(1e-5);
         let mut any = false;
         // Adjacent faces meet exactly on the edge; sample a half-pixel band so
@@ -99,15 +104,8 @@ impl AtelierApp {
             [0., -1. / f64::from(r.height())],
         ] {
             if let Some(hit) = self
-                .host
-                .document
-                .editor
-                .model_surface_hit(
-                    &self.camera,
-                    [q.x + delta[0], q.y + delta[1]],
-                    r.aspect_ratio().into(),
-                    self.model_view_filter(&self.host.document.editor.selection_ids()),
-                )
+                .camera
+                .surface_hit_in_view_cached(read, [q.x + delta[0], q.y + delta[1]], aspect, filter)
                 .ok()
                 .flatten()
             {
@@ -118,6 +116,17 @@ impl AtelierApp {
             }
         }
         !any
+    }
+    pub(super) fn mass_model_point_visible(&self, r: Rect, p: glam::DVec3, id: u64) -> bool {
+        let ids = self.host.document.editor.selection_ids();
+        let filter = self.model_view_filter(&ids);
+        self.host
+            .document
+            .editor
+            .with_geometry_read(|read| {
+                self.mass_model_point_visible_with_read(r, p, id, read, filter)
+            })
+            .unwrap_or(true)
     }
     pub(super) fn mass_edge_anchor(
         &self,
@@ -137,29 +146,49 @@ impl AtelierApp {
         let Shape::ConceptMass { spec } = &e.shape else {
             return None;
         };
-        crate::concept_mass::deformation::edge_segments(
-            spec,
-            self.host.document.editor.project.elevation(e.story),
-        )
-        .into_iter()
-        .filter(|(candidate, _)| *candidate == edge)
-        .filter_map(|(_, [a, b])| {
-            let pa = self.wall_project_point(r, Point::new(a.x, a.y), a.z)?;
-            let pb = self.wall_project_point(r, Point::new(b.x, b.y), b.z)?;
-            let (distance, _) = crate::reshape::distance_segment(
-                Point::new(pos.x.into(), pos.y.into()),
-                Point::new(pa.x.into(), pa.y.into()),
-                Point::new(pb.x.into(), pb.y.into()),
-            );
-            let direction = (b - a).normalize();
-            let q = a + direction
-                * self
-                    .mass_normal_pointer_distance(r, a, direction, pa, pos)
-                    .clamp(0., a.distance(b));
-            (distance <= 8. && self.mass_model_point_visible(r, q, id)).then_some((distance, q))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, p)| p)
+        let mut candidates: Vec<(f64, glam::DVec3)> =
+            crate::concept_mass::deformation::edge_segments(
+                spec,
+                self.host.document.editor.project.elevation(e.story),
+            )
+            .into_iter()
+            .filter(|(candidate, _)| *candidate == edge)
+            .filter_map(|(_, [a, b])| {
+                let pa = self.wall_project_point(r, Point::new(a.x, a.y), a.z)?;
+                let pb = self.wall_project_point(r, Point::new(b.x, b.y), b.z)?;
+                let (distance, _) = crate::reshape::distance_segment(
+                    Point::new(pos.x.into(), pos.y.into()),
+                    Point::new(pa.x.into(), pa.y.into()),
+                    Point::new(pb.x.into(), pb.y.into()),
+                );
+                if distance > 8. {
+                    return None;
+                }
+                let direction = (b - a).normalize();
+                let q = a + direction
+                    * self
+                        .mass_normal_pointer_distance(r, a, direction, pa, pos)
+                        .clamp(0., a.distance(b));
+                Some((distance, q))
+            })
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ids = self.host.document.editor.selection_ids();
+        let filter = self.model_view_filter(&ids);
+        self.host
+            .document
+            .editor
+            .with_geometry_read(|read| {
+                candidates
+                    .into_iter()
+                    .find(|(_, q)| self.mass_model_point_visible_with_read(r, *q, id, read, filter))
+                    .map(|(_, q)| q)
+            })
+            .ok()
+            .flatten()
     }
     pub(super) fn selected_mass_model_hit(
         &self,
@@ -167,6 +196,10 @@ impl AtelierApp {
         pos: Pos2,
     ) -> Option<(u64, Option<usize>, Option<usize>, Point, f64)> {
         let ids = self.host.document.editor.selection_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        let selected: std::collections::HashSet<u64> = ids.iter().copied().collect();
         let filter = self.model_view_filter(&ids);
         let mut nodes = vec![];
         let mut edges = vec![];
@@ -178,7 +211,7 @@ impl AtelierApp {
             .elements
             .iter()
             .filter(|e| {
-                ids.contains(&e.id)
+                selected.contains(&e.id)
                     && !self.host.document.editor.locked_element(e.id)
                     && filter.includes(&self.host.document.editor.project, e)
                     && self
@@ -197,18 +230,11 @@ impl AtelierApp {
             let controls = crate::concept_mass::deformation::control_points(spec, base);
             for (index, pair) in controls.iter().enumerate() {
                 for &p in pair {
-                    if self.mass_model_point_visible(r, p, element.id)
-                        && filter.contains_anchor(Point::new(p.x, p.y), p.z)
-                        && let Some(at) = self.wall_project_point(r, Point::new(p.x, p.y), p.z)
-                        && pos.distance(at) <= 8.
-                    {
-                        nodes.push((
-                            pos.distance(at),
-                            element.id,
-                            index,
-                            Point::new(p.x, p.y),
-                            p.z,
-                        ));
+                    if let Some(at) = self.wall_project_point(r, Point::new(p.x, p.y), p.z) {
+                        let dist = pos.distance(at);
+                        if dist <= 8. && filter.contains_anchor(Point::new(p.x, p.y), p.z) {
+                            nodes.push((dist, element.id, index, p));
+                        }
                     }
                 }
             }
@@ -224,32 +250,47 @@ impl AtelierApp {
                     Point::new(pa.x.into(), pa.y.into()),
                     Point::new(pb.x.into(), pb.y.into()),
                 );
+                if d > 8. {
+                    continue;
+                }
                 let direction = (b - a).normalize();
                 let q = a + direction
                     * self
                         .mass_normal_pointer_distance(r, a, direction, pa, pos)
                         .clamp(0., a.distance(b));
-                if d <= 8.
-                    && filter.contains_anchor(Point::new(q.x, q.y), q.z)
-                    && self.mass_model_point_visible(r, q, element.id)
-                {
+                if filter.contains_anchor(Point::new(q.x, q.y), q.z) {
                     edges.push((
                         d,
                         element.id,
                         crate::concept_mass::deformation::edge_id(spec, edge),
-                        Point::new(q.x, q.y),
-                        q.z,
+                        q,
                     ));
                 }
             }
         }
-        if let Some((_, id, index, q, z)) = nodes.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)) {
-            return Some((id, Some(index), None, q, z));
+        if nodes.is_empty() && edges.is_empty() {
+            return None;
         }
-        edges
-            .into_iter()
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, id, index, q, z)| (id, None, Some(index), q, z))
+        nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.host
+            .document
+            .editor
+            .with_geometry_read(|read| {
+                for (_, id, index, p) in nodes {
+                    if self.mass_model_point_visible_with_read(r, p, id, read, filter) {
+                        return Some((id, Some(index), None, Point::new(p.x, p.y), p.z));
+                    }
+                }
+                for (_, id, index, q) in edges {
+                    if self.mass_model_point_visible_with_read(r, q, id, read, filter) {
+                        return Some((id, None, Some(index), Point::new(q.x, q.y), q.z));
+                    }
+                }
+                None
+            })
+            .ok()
+            .flatten()
     }
     pub(super) fn start_mass_model_pet(
         &mut self,
@@ -308,7 +349,12 @@ impl AtelierApp {
     }
     pub(super) fn paint_mass_model_handles(&self, ui: &Ui, r: Rect) {
         let ids = self.host.document.editor.selection_ids();
+        if ids.is_empty() {
+            return;
+        }
+        let selected: std::collections::HashSet<u64> = ids.iter().copied().collect();
         let filter = self.model_view_filter(&ids);
+        let clip_rect = r.expand(6.);
         let painter = ui.painter_at(r);
         for e in self
             .host
@@ -318,7 +364,7 @@ impl AtelierApp {
             .elements
             .iter()
             .filter(|e| {
-                ids.contains(&e.id)
+                selected.contains(&e.id)
                     && filter.includes(&self.host.document.editor.project, e)
                     && self
                         .host
@@ -340,6 +386,7 @@ impl AtelierApp {
                     for q in pair {
                         if filter.contains_anchor(Point::new(q.x, q.y), q.z)
                             && let Some(at) = self.wall_project_point(r, Point::new(q.x, q.y), q.z)
+                            && clip_rect.contains(at)
                         {
                             painter.rect_filled(
                                 Rect::from_center_size(at, vec2(5., 5.)),
@@ -352,24 +399,50 @@ impl AtelierApp {
                 continue;
             }
             let base = self.host.document.editor.project.elevation(e.story) + spec.bottom_offset;
+            let clipped = filter.clip_area().is_some();
             for z in [base, base + spec.height] {
                 for ring in crate::slab_geometry::rings(e) {
                     let path = crate::slab_geometry::ring_path(&ring);
-                    for i in 0..path.len() {
-                        for [a, b] in
-                            filter.reference_segments(path[i], path[(i + 1) % path.len()], z)
-                        {
-                            if let (Some(a), Some(b)) = (
-                                self.wall_project_point(r, a, z),
-                                self.wall_project_point(r, b, z),
-                            ) {
-                                painter.line_segment([a, b], Stroke::new(1.5, ACCENT));
+                    if !clipped {
+                        let projected: Option<Vec<Pos2>> = path
+                            .iter()
+                            .map(|pt| self.wall_project_point(r, *pt, z))
+                            .collect();
+                        if let Some(pts) = projected {
+                            if pts.len() >= 2 && pts.iter().any(|pt| clip_rect.contains(*pt)) {
+                                painter.add(egui::epaint::PathShape::closed_line(
+                                    pts,
+                                    Stroke::new(1.5, ACCENT),
+                                ));
+                            }
+                        } else {
+                            for i in 0..path.len() {
+                                if let (Some(a), Some(b)) = (
+                                    self.wall_project_point(r, path[i], z),
+                                    self.wall_project_point(r, path[(i + 1) % path.len()], z),
+                                ) {
+                                    painter.line_segment([a, b], Stroke::new(1.5, ACCENT));
+                                }
+                            }
+                        }
+                    } else {
+                        for i in 0..path.len() {
+                            for [a, b] in
+                                filter.reference_segments(path[i], path[(i + 1) % path.len()], z)
+                            {
+                                if let (Some(a), Some(b)) = (
+                                    self.wall_project_point(r, a, z),
+                                    self.wall_project_point(r, b, z),
+                                ) {
+                                    painter.line_segment([a, b], Stroke::new(1.5, ACCENT));
+                                }
                             }
                         }
                     }
                     for q in ring.points {
                         if filter.contains_anchor(q, z)
                             && let Some(at) = self.wall_project_point(r, q, z)
+                            && clip_rect.contains(at)
                         {
                             painter.rect_filled(
                                 Rect::from_center_size(at, Vec2::splat(6.)),

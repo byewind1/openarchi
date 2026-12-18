@@ -603,7 +603,7 @@ pub(crate) fn prepare_update_with_inputs(
         expected_comparison: task.compare(p)?.fingerprint,
         entry,
     };
-    update::prepare_with_parameters(editor, None, id, task_id, draft, Some(parameters))
+    update::prepare_with_parameters(editor, None, id, task_id, draft, Some(parameters), None)
 }
 pub(super) fn validate_regeneration(
     before: &Project,

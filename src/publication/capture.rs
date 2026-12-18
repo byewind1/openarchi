@@ -425,6 +425,102 @@ pub fn capture(project: &Project, view: &SavedView) -> Result<Scene, String> {
                 }
                 crate::column_geometry::ColumnPlanView::NotOnStory => {}
             },
+            GeometrySource::VoidOpening(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::WallEnd(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::CornerWindow(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::Skylight(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::Mesh(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::Shell(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::CurtainWall(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
+            GeometrySource::Lamp(g) => {
+                for member in &g.geometry.plan_paths {
+                    primitives.push(path(
+                        view,
+                        vec![member.clone()],
+                        true,
+                        style.line,
+                        style.line_width_mm,
+                        style.fill,
+                    ));
+                }
+            }
             GeometrySource::Railing(g) => {
                 // Each projected member is a separate solid ring. Passing all
                 // rings as one fill would incorrectly interpret members as holes.
@@ -440,9 +536,16 @@ pub fn capture(project: &Project, view: &SavedView) -> Result<Scene, String> {
                 }
             }
             GeometrySource::Stair(g) => {
+                // Use the true plan boundary (with real L/U notches) when
+                // available; straight flights keep their historic footprint.
+                let outline = if g.geometry.source.plan_outline.is_empty() {
+                    g.geometry.source.footprint.to_vec()
+                } else {
+                    g.geometry.source.plan_outline.clone()
+                };
                 primitives.push(path(
                     view,
-                    vec![g.geometry.source.footprint.to_vec()],
+                    vec![outline],
                     true,
                     style.line,
                     style.line_width_mm,
@@ -459,6 +562,31 @@ pub fn capture(project: &Project, view: &SavedView) -> Result<Scene, String> {
                             None,
                         ));
                     }
+                }
+            }
+            GeometrySource::Ramp(g) => {
+                let mut plan_paths = g.geometry.plan_paths.clone();
+                if plan_paths.is_empty() {
+                    return Err(format!("Ramp {} has no publishable plan outline", e.id));
+                }
+                let outline = plan_paths.remove(0);
+                primitives.push(path(
+                    view,
+                    vec![outline],
+                    true,
+                    style.line,
+                    style.line_width_mm,
+                    style.fill,
+                ));
+                if !plan_paths.is_empty() {
+                    primitives.push(path(
+                        view,
+                        plan_paths,
+                        false,
+                        style.line,
+                        style.line_width_mm,
+                        None,
+                    ));
                 }
             }
             GeometrySource::GsmObject(g) => {
@@ -514,12 +642,31 @@ pub fn capture(project: &Project, view: &SavedView) -> Result<Scene, String> {
                     }
                     DraftingGeometry::Path { .. }
                     | DraftingGeometry::Annotation { .. }
-                    | DraftingGeometry::Spline { .. }
-                    | DraftingGeometry::GridElement { .. } => {
+                    | DraftingGeometry::Spline { .. } => {
                         if !g.geometry.plan_paths.is_empty() {
                             primitives.push(path(
                                 view,
                                 g.geometry.plan_paths.clone(),
+                                false,
+                                spec.style.line_rgb,
+                                spec.style.line_width_mm,
+                                None,
+                            ));
+                        }
+                    }
+                    DraftingGeometry::GridElement { spec: grid_spec } => {
+                        let grid_snapshot = grid_spec
+                            .snapshot()
+                            .map_err(|message| format!("Grid element {}: {message}", e.id))?;
+                        let rings = crate::grid_element::printed_paths(
+                            &grid_snapshot,
+                            grid_spec.line_pattern,
+                            view.scale,
+                        );
+                        if !rings.is_empty() {
+                            primitives.push(path(
+                                view,
+                                rings,
                                 false,
                                 spec.style.line_rgb,
                                 spec.style.line_width_mm,
@@ -680,6 +827,7 @@ pub fn capture(project: &Project, view: &SavedView) -> Result<Scene, String> {
         source_sha256,
         primitives,
         warnings,
+        footer: None,
     };
     scene.validate()?;
     Ok(scene)
@@ -763,6 +911,12 @@ pub fn bounds_for_current(
                             (width * 0.5, -height * 0.5),
                             (width * 0.5, height * 0.5),
                             (-width * 0.5, height * 0.5),
+                        ],
+                        crate::annotation::TextAnchor::RightBottom => [
+                            (-width, height_m),
+                            (0., height_m),
+                            (0., -height),
+                            (-width, -height),
                         ],
                     };
                     for (x, y) in corners {

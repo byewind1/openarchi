@@ -24,7 +24,7 @@ fn sample() -> InclinedColumnSolid {
 }
 fn fixture(name: &str) -> serde_json::Value {
     let path = format!(
-        "{}/tests/fixtures/geometry/slanted-column/{name}.json",
+        "{}/tests/fixtures/geometry-regressions/inclined-{name}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
@@ -33,7 +33,7 @@ fn fixture(name: &str) -> serde_json::Value {
 fn rectangular_bounds_match_three_native_samples() {
     for name in ["slant60", "two-point", "axis30"] {
         let api = fixture(&format!("{name}-api"));
-        let d = &api["detailsOfElements"][0]["details"];
+        let d = &api;
         let n = |key: &str| d[key].as_f64().unwrap();
         let solid = InclinedColumnSolid {
             column: ColumnSolid {
@@ -53,7 +53,6 @@ fn rectangular_bounds_match_three_native_samples() {
             direction_degrees: n("slantDirectionAngle").to_degrees(),
         };
         let b = fixture(&format!("{name}-bbox"));
-        let b = &b["boundingBoxes3D"][0]["boundingBox3D"];
         let [lo, hi] = solid.bounds().unwrap();
         for (actual, key) in [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
             .into_iter()
@@ -183,17 +182,14 @@ fn invalid_and_unrepresentable_inclinations_fail_before_meshing() {
 #[test]
 fn native_circle_cut_and_world_space_chords_match_ellipse() {
     let api = fixture("true-circle-api");
-    let d = &api["detailsOfElements"][0]["details"];
+    let d = &api;
     let a = d["slantAngle"].as_f64().unwrap();
     let x = d["origin"]["x"].as_f64().unwrap();
     let y = d["origin"]["y"].as_f64().unwrap();
     let radius = d["width"].as_f64().unwrap() / 2.;
     let cx = x + 1.1 / a.tan();
     let plan = fixture("true-circle-plan");
-    for p in plan["detailsOfElements"][0]["floorPlanPolygons"][0]["coordinates"]
-        .as_array()
-        .unwrap()
-    {
+    for p in plan.as_array().unwrap() {
         let dx = (p["x"].as_f64().unwrap() - cx) * a.sin() / radius;
         let dy = (p["y"].as_f64().unwrap() - y) / radius;
         assert!((dx * dx + dy * dy - 1.).abs() < 1e-7);
@@ -229,7 +225,7 @@ fn native_circle_cut_and_world_space_chords_match_ellipse() {
 fn two_point_axis_matches_native_sample_and_roundtrips_all_quadrants() {
     use atelier_bim::column_inclination::ColumnInclination;
     let api = fixture("two-point-api");
-    let d = &api["detailsOfElements"][0]["details"];
+    let d = &api;
     let base = Point::new(
         d["origin"]["x"].as_f64().unwrap() as f64,
         d["origin"]["y"].as_f64().unwrap() as f64,

@@ -14,7 +14,7 @@ use std::{
 
 #[test]
 fn real_cli_publication_roundtrip_update_republish_and_rejection() {
-    let root = std::path::PathBuf::from("/tmp").join(format!(
+    let root = std::env::temp_dir().join(format!(
         "oa-publication-cli-{}",
         &storage::new_document_identity()[..16]
     ));

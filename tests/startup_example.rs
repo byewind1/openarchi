@@ -4,7 +4,7 @@ use atelier_bim::{
 };
 
 #[test]
-fn synthetic_example_is_complete_valid_and_independent() {
+fn bundled_villa_is_complete_valid_and_independent() {
     let p = storage::startup_example();
     p.validate().unwrap();
     assert_eq!(p.elements.len(), 130);
@@ -15,7 +15,7 @@ fn synthetic_example_is_complete_valid_and_independent() {
             .count(),
         36
     );
-    assert!(p.name.contains("Synthetic"));
+    assert!(p.name.contains("南庭之家"));
     assert_eq!(
         p.elements
             .iter()
@@ -69,8 +69,10 @@ fn synthetic_example_is_complete_valid_and_independent() {
 #[test]
 fn public_example_is_self_contained_and_checks_survive_edit_history_and_reopen() {
     use atelier_bim::{command::ModelCommand, constraints::State, editor::Editor};
-    let raw: serde_json::Value =
-        serde_json::from_slice(&JsonAdapter.export(&storage::startup_example()).unwrap()).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../assets/examples/nanting-villa.openarchi.json"
+    ))
+    .unwrap();
     for private in [
         "_openarchi_document_id",
         "_openarchi_save_id",
@@ -125,7 +127,7 @@ fn public_example_is_self_contained_and_checks_survive_edit_history_and_reopen()
     let area = p.rules.checks[2].report.as_ref().unwrap().rows[0]
         .value
         .unwrap();
-    assert!((area - 65.4).abs() < 1e-9);
+    assert!((area - 65.64800000953672).abs() < 1e-9);
     let mut editor = Editor::new(p.clone());
     let mut changed = p.elements.iter().find(|e| e.id == 133).unwrap().clone();
     let Shape::ConceptMass { spec } = &mut changed.shape else {

@@ -6786,7 +6786,10 @@ fn document_title_uses_file_name_and_untitled_before_first_save() {
     app.language = UiLanguage::SimplifiedChinese;
     assert_eq!(app.document_title(), "未命名");
     app.language = UiLanguage::English;
-    app.path = "/tmp/院子.openarchi.json".into();
+    app.path = std::env::temp_dir()
+        .join("院子.openarchi.json")
+        .display()
+        .to_string();
     assert_eq!(
         app.document_title(),
         "Untitled",
@@ -6794,11 +6797,20 @@ fn document_title_uses_file_name_and_untitled_before_first_save() {
     );
     app.path_confirmed = true;
     assert_eq!(app.document_title(), "院子");
-    app.path = "/tmp/plain.json".into();
+    app.path = std::env::temp_dir()
+        .join("plain.json")
+        .display()
+        .to_string();
     assert_eq!(app.document_title(), "plain");
-    app.path = "/tmp/no-extension".into();
+    app.path = std::env::temp_dir()
+        .join("no-extension")
+        .display()
+        .to_string();
     assert_eq!(app.document_title(), "no-extension");
-    app.path = "/tmp/.openarchi.json".into();
+    app.path = std::env::temp_dir()
+        .join(".openarchi.json")
+        .display()
+        .to_string();
     assert_eq!(app.document_title(), "Untitled");
 }
 
@@ -6959,8 +6971,10 @@ fn shortcut_test_wall(app: &mut AtelierApp) -> u64 {
 }
 #[test]
 fn edit_shortcuts_match_installed_ac29_standard_configuration() {
-    let evidence: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/fixtures/shortcuts.json")).unwrap();
+    let evidence: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/standard-shortcuts-29.json"
+    ))
+    .unwrap();
     for row in evidence["bindings"].as_array().unwrap() {
         assert!(
             edit_shortcuts::EDIT_SHORTCUTS
@@ -7182,17 +7196,23 @@ fn edit_shortcuts_do_not_edit_behind_modals_or_focused_text() {
 #[test]
 fn edit_shortcuts_bilingual_menu_hints_use_the_same_binding() {
     let (_, mut app) = setup();
+    let (command, option) = if cfg!(target_os = "macos") {
+        ("⌘", "⌥")
+    } else {
+        ("Ctrl+", "Alt+")
+    };
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         app.language = language;
-        let (drag, redo, rotate) = if cfg!(target_os = "macos") {
-            ("⌘D", "⌥⌘Z", "⌥⌘R")
-        } else {
-            ("Ctrl+D", "Alt+Ctrl+Z", "Alt+Ctrl+R")
-        };
-        assert!(app.edit_menu_label("Drag").contains(drag));
-        assert!(app.edit_menu_label("Redo").contains(redo));
-        assert!(app.edit_menu_label("Rotate a Copy").contains(rotate));
-        assert!(!app.edit_menu_label("Autogroup").contains('⌘'));
+        assert!(app.edit_menu_label("Drag").contains(&format!("{command}D")));
+        assert!(
+            app.edit_menu_label("Redo")
+                .contains(&format!("{option}{command}Z"))
+        );
+        assert!(
+            app.edit_menu_label("Rotate a Copy")
+                .contains(&format!("{option}{command}R"))
+        );
+        assert!(!app.edit_menu_label("Autogroup").contains(command));
         assert!(
             app.edit_menu_label("Drag")
                 .starts_with(language.translate("Drag"))
@@ -19094,10 +19114,17 @@ fn roof_settings_derived_bounds_and_offset_apply_preserve_contour_bilingual() {
 #[test]
 fn fit_large_diagonal_roof_keeps_real_vertices_inside_depth_clip() {
     let (_ctx, mut app) = setup();
-    let raw =
-        include_str!("../../tests/fixtures/geometry/roof-consumer-delivery--diagonal-fixture.json");
-    app.host.document.editor.project =
-        crate::model::ModelAdapter::import(&storage::JsonAdapter, raw.as_bytes()).unwrap();
+    let spec: crate::roof::RoofSpec = serde_json::from_str(include_str!(
+        "../../tests/fixtures/geometry-regressions/roof-diagonal-spec.json"
+    ))
+    .unwrap();
+    app.host.document.editor.project = Project::default();
+    app.host.document.editor.project.add_with_status(
+        0,
+        Material::Concrete,
+        Shape::Roof { spec },
+        crate::view_settings::RenovationStatus::Existing,
+    );
     app.host.document.editor.project.validate().unwrap();
     let before = app.host.document.editor.project.clone();
     for yaw in [-1.05, 0., 2.] {
@@ -19127,13 +19154,17 @@ fn roof_marquee_stretch_button_bilingual_commits_real_contour_and_preserves_redo
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         let (ctx, mut app) = setup();
         app.language = language;
-        app.host.document.editor.project = crate::model::ModelAdapter::import(
-            &storage::JsonAdapter,
-            include_bytes!(
-                "../../tests/fixtures/geometry/roof-consumer-final--concave-hole-fixture.json"
-            ),
-        )
+        let spec: crate::roof::RoofSpec = serde_json::from_str(include_str!(
+            "../../tests/fixtures/geometry-regressions/roof-concave-hole-spec.json"
+        ))
         .unwrap();
+        app.host.document.editor.project = Project::default();
+        app.host.document.editor.project.add_with_status(
+            0,
+            Material::Concrete,
+            Shape::Roof { spec },
+            crate::view_settings::RenovationStatus::Existing,
+        );
         app.host.document.editor.set_tool(Tool::Marquee);
         app.show_right = false;
         app.host.document.editor.marquee = MarqueeArea::new(
@@ -19773,8 +19804,8 @@ fn automation_recovered_document_runs_on_application_queue_and_keeps_old_file() 
         sync::mpsc,
         time::{Duration, Instant},
     };
-    let root = std::path::PathBuf::from("/tmp")
-        .join(format!("oa-m2-{}", &storage::new_document_identity()[..16]));
+    let root =
+        std::env::temp_dir().join(format!("oa-m2-{}", &storage::new_document_identity()[..16]));
     std::fs::create_dir(&root).unwrap();
     let file = root.join("original.json");
     let original = Editor::new(Project::default());
@@ -19878,8 +19909,8 @@ fn automation_operations_window_cancels_and_undoes_through_shared_service_biling
     use crate::automation_change::{Commit, Prepare};
     use crate::model_service::{BatchChange, ElementTemplate, NamedElement};
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-        let root = PathBuf::from("/tmp")
-            .join(format!("oa-ui-{}", &storage::new_document_identity()[..16]));
+        let root =
+            std::env::temp_dir().join(format!("oa-ui-{}", &storage::new_document_identity()[..16]));
         std::fs::create_dir(&root).unwrap();
         let (ctx, mut app) = setup();
         app.language = language;
@@ -23390,6 +23421,7 @@ fn v4_space_analysis_tracks_active_option_including_unrevised_context_bilingual(
 }
 
 #[test]
+#[cfg(unix)]
 fn v4_l1_actual_explore_controls_preview_cancel_edit_choose_and_reopen_bilingual() {
     use crate::workbench::WorkbenchCommand;
     fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) -> egui::FullOutput {
@@ -23466,7 +23498,7 @@ fn v4_l1_actual_explore_controls_preview_cancel_edit_choose_and_reopen_bilingual
         let (ctx, mut app) = setup();
         ctx.global_style_mut(|s| s.animation_time = 0.);
         app.language = language;
-        app.host.document.editor = Editor::new(storage::synthetic_building_fixture());
+        app.host.document.editor = Editor::new(storage::legacy_villa_fixture());
         let journal_root = std::env::temp_dir().join(format!(
             "oa-native-task-ui-{}",
             storage::new_document_identity()
@@ -23475,7 +23507,6 @@ fn v4_l1_actual_explore_controls_preview_cancel_edit_choose_and_reopen_bilingual
         app.host
             .configure_operation_journal(Some(journal_root.join("journal")))
             .unwrap();
-        #[cfg(unix)]
         assert!(app.automation.is_none());
         let original = app.host.document.editor.project.clone();
         app.dispatch_workbench(WorkbenchCommand::Explore);
@@ -23701,7 +23732,7 @@ fn v4_default_stdio_native_permission_control_requires_explicit_regrant_bilingua
         ctx.global_style_mut(|s| s.animation_time = 0.);
         app.language = language;
         app.host.document.editor = Editor::new(storage::startup_example());
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-grant-ui-{}",
             &storage::new_document_identity()[..12]
         ));
@@ -23806,6 +23837,7 @@ fn v4_default_stdio_native_permission_control_requires_explicit_regrant_bilingua
 }
 
 #[test]
+#[cfg(unix)]
 fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bilingual() {
     fn frame(
         ctx: &Context,
@@ -23859,7 +23891,7 @@ fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bil
         let (ctx, mut app) = setup();
         ctx.global_style_mut(|style| style.animation_time = 0.);
         app.language = language;
-        app.host.document.editor = Editor::new(storage::synthetic_building_fixture());
+        app.host.document.editor = Editor::new(storage::legacy_villa_fixture());
         let root = std::env::temp_dir().join(format!(
             "oa-native-unknown-ui-{}",
             storage::new_document_identity()
@@ -23879,23 +23911,13 @@ fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bil
         let request = app.process_ui.preview.as_ref().unwrap().id.clone();
         let source = journal.clone();
         let destination = moved.clone();
-        let blocked_journal = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let blocked_path = blocked_journal.clone();
         app.host
             .operations
             .borrow_mut()
             .set_durability_probe(move |stage| {
                 if stage == crate::automation_change::DurableStage::ModelCommitted {
-                    // Retain the complete intent file and block its replacement.
-                    // Renaming a directory with its live lock is not portable.
-                    let file = std::fs::read_dir(&source)
-                        .unwrap()
-                        .map(|entry| entry.unwrap().path())
-                        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
-                        .unwrap();
-                    std::fs::rename(&file, &destination).unwrap();
-                    std::fs::create_dir(&file).unwrap();
-                    *blocked_path.borrow_mut() = Some(file);
+                    // Protected fixture only: force commit-marker failure after model success.
+                    std::fs::rename(&source, &destination).unwrap();
                 }
             });
         click(&ctx, &mut app, "Confirm design change", false);
@@ -23925,16 +23947,13 @@ fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bil
         click(&ctx, &mut app, "Close and retain operation", false);
         assert!(app.process_ui.preview.is_none());
         assert_eq!(app.host.document.editor.project, after);
-        #[cfg(unix)]
         assert!(app.automation.is_none());
         let saved = root.join("latest-user-state.json");
         storage::save_document(&after, &saved, app.host.document.editor.project_identity())
             .unwrap();
         drop(app);
         // Resume the retained original journal after the simulated host failure.
-        let blocked_path = blocked_journal.borrow_mut().take().unwrap();
-        std::fs::remove_dir(&blocked_path).unwrap();
-        std::fs::rename(&moved, &blocked_path).unwrap();
+        std::fs::rename(&moved, &journal).unwrap();
         let (ctx, mut app) = setup();
         ctx.global_style_mut(|style| style.animation_time = 0.);
         app.language = language;
@@ -23960,7 +23979,6 @@ fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bil
                 .authorization_status(&app.host.document.editor)["status"],
             "read_only"
         );
-        #[cfg(unix)]
         assert!(app.automation.is_none());
         drop(app);
         std::fs::remove_dir_all(root).unwrap();
@@ -23980,7 +23998,7 @@ mod concept_continuity {
         let (ctx, mut app) = setup();
         ctx.global_style_mut(|style| style.animation_time = 0.);
         app.language = language;
-        app.host.document.editor = Editor::new(storage::synthetic_building_fixture());
+        app.host.document.editor = Editor::new(storage::legacy_villa_fixture());
         let root = std::env::temp_dir().join(format!(
             "oa-concept-walk-{}",
             storage::new_document_identity()
@@ -24568,12 +24586,12 @@ fn v4_default_gui_source_reader_retains_current_project_selection_and_read_permi
     }
 }
 
-#[path = "intent_fixture.rs"]
-mod intent_fixture;
 #[cfg(unix)]
 include!("intent_ui_tests.rs");
 
 include!("mass_ui_tests.rs");
+include!("schedule_ui_tests.rs");
+include!("annotation_bind_ui_tests.rs");
 include!("site_concept_ui_tests.rs");
 include!("mass_footprint_ui_tests.rs");
 include!("project_conditions_ui_tests.rs");
@@ -24754,7 +24772,7 @@ mod environment_proposal_product_path {
         use crate::{automation_ipc::Endpoint, workbench::WorkMode};
         use serde_json::json;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::path::PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-ec-ui-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -24949,7 +24967,7 @@ mod environment_proposal_product_path {
     fn configuration_proposal_review_preserves_unsaved_user_draft_bilingual() {
         use crate::automation_ipc::Endpoint;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::path::PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-env-unsaved-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -25023,7 +25041,7 @@ mod environment_proposal_product_path {
     fn configuration_proposal_keeps_unsaved_canvas_layout_and_does_not_rebase_bilingual() {
         use crate::automation_ipc::Endpoint;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::path::PathBuf::from("/tmp").join(format!(
+            let root = std::env::temp_dir().join(format!(
                 "oa-env-layout-handover-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -25550,3 +25568,435 @@ include!("selection_settings_ui_tests.rs");
 include!("compact_ui_tests.rs");
 
 include!("script_ui_tests.rs");
+
+#[test]
+fn design_review_window_renders_frozen_result_and_records_feedback() {
+    let ctx = Context::default();
+    let mut app = AtelierApp::from_renderer(None, "test".into());
+    let root = std::env::temp_dir().join(format!(
+        "oa-rui-{}",
+        &crate::storage::new_document_identity()[..12]
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let image = root.join("u.png");
+    image::RgbaImage::from_pixel(40, 30, image::Rgba([220, 205, 180, 255]))
+        .save(&image)
+        .unwrap();
+    let mut project = Project::default();
+    project
+        .drawings
+        .pages
+        .push(crate::drawings::import(&image, &root.join("assets"), 1).unwrap());
+    app.host.document.editor = Editor::new(project);
+    let mass = |x: f64, height: f64| crate::design_process::intent::MassSeed {
+        name: format!("mass-{x}"),
+        spec: crate::concept_mass::ConceptMassSpec {
+            outline: vec![
+                Point::new(x, 30.),
+                Point::new(x + 5., 30.),
+                Point::new(x + 5., 34.),
+                Point::new(x, 34.),
+            ],
+            arcs: vec![],
+            hole_arcs: vec![],
+            holes: vec![],
+            height,
+            bottom_offset: 0.,
+            deformation: vec![],
+            polyhedron: None,
+        },
+        material: crate::model::Material::Plaster,
+    };
+    let draft = crate::design_process::intent::MassDraft {
+        name: "Review fixture".into(),
+        question: "Two editable envelopes".into(),
+        expected_result: "two editable mass candidates".into(),
+        images: vec![crate::design_process::intent::ImageReference {
+            page: app.host.document.editor.project.drawings.pages[0].id,
+            sha256: app.host.document.editor.project.drawings.pages[0]
+                .sha256
+                .clone(),
+        }],
+        claims: vec![crate::design_process::intent::Claim {
+            kind: crate::design_process::intent::ClaimKind::DesignCompletion,
+            text: "Fixture assumptions only".into(),
+        }],
+        geometry_assumptions: "explicit fixture dimensions".into(),
+        statements: vec![],
+        candidate_names: ["A".into(), "B".into()],
+        candidates: [vec![mass(30., 4.)], vec![mass(30., 6.)]],
+        story: 0,
+        layer: 0,
+    };
+    let task_id = crate::storage::new_document_identity();
+    let prepared =
+        crate::design_process::intent::prepare_mass(&app.host.document.editor, &task_id, draft)
+            .unwrap();
+    app.host
+        .document
+        .editor
+        .commit_change(&crate::storage::new_document_identity(), &prepared)
+        .unwrap();
+    let before = app.host.document.editor.project.clone();
+    let task = before.design_process.task().unwrap().clone();
+    let own = task.candidates[0].initial_mass_ids[0];
+    let mut element = before
+        .elements
+        .iter()
+        .find(|e| e.id == own)
+        .unwrap()
+        .clone();
+    if let crate::model::Shape::ConceptMass { spec } = &mut element.shape {
+        spec.height += 0.25;
+    }
+    let mut draft_update = crate::design_process::update::Draft {
+        instruction: "Raise this member".into(),
+        expected_result: "one height update".into(),
+        sources: vec![crate::design_process::update::Source::Drawing {
+            page: before.drawings.pages[0].id,
+            sha256: before.drawings.pages[0].sha256.clone(),
+        }],
+        claims: vec![crate::design_process::intent::Claim {
+            kind: crate::design_process::intent::ClaimKind::DesignCompletion,
+            text: "Fixture assumption".into(),
+        }],
+        statements: vec![crate::design_process::Statement {
+            kind: crate::design_process::StatementKind::Unknown,
+            text: "Approval unknown".into(),
+        }],
+        expected_comparison: task.compare(&before).unwrap().fingerprint,
+        elements: vec![element],
+        entry: crate::design_process::Entry::AgentProposal,
+    };
+    let batch = crate::design_process::update::prepare_with_review(
+        &app.host.document.editor,
+        None,
+        &crate::storage::new_document_identity(),
+        &task_id,
+        draft_update,
+        Some(crate::design_process::review::Registration {
+            id: crate::storage::new_document_identity(),
+            parent_id: None,
+            brief: crate::design_process::review::Brief {
+                question: "Keep this height?".into(),
+                strategy: "Local raise".into(),
+                expected_effect: "Envelope rises".into(),
+                tradeoffs: "More volume".into(),
+                pending: vec![],
+                ask: "Keep or defer?".into(),
+            },
+            entry: crate::design_process::Entry::AgentProposal,
+            operator_label: "Fixture agent".into(),
+            created_unix: crate::design_process::service::now(),
+        }),
+    )
+    .unwrap();
+    app.host
+        .document
+        .editor
+        .commit_change(&crate::storage::new_document_identity(), &batch)
+        .unwrap();
+
+    fn review_frame(ctx: &Context, app: &mut AtelierApp) -> eframe::egui::FullOutput {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 700.))),
+                ..Default::default()
+            },
+            |ui| {
+                // This headless harness tessellates ui-level painting only;
+                // window-level pixel checks belong to the packaged-app
+                // walkthrough. Frame execution is the smoke assertion here.
+                ui.allocate_rect(
+                    Rect::from_min_size(Pos2::ZERO, vec2(900., 700.)),
+                    Sense::hover(),
+                );
+                app.design_review_window(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    }
+    // Latest review is selected automatically and frames execute in both
+    // languages without touching the model.
+    app.open_design_review(None);
+    assert!(app.review_ui.review_id.is_some());
+    let before_frames = app.host.document.editor.project.clone();
+    for _ in 0..3 {
+        review_frame(&ctx, &mut app);
+    }
+    assert_eq!(app.host.document.editor.project, before_frames);
+    app.language = UiLanguage::SimplifiedChinese;
+    review_frame(&ctx, &mut app);
+    // The real submission path behind the action buttons appends one feedback.
+    let record = app.host.document.editor.project.design_process.reviews[0].clone();
+    app.review_ui.selection = vec![own];
+    app.review_ui.feedback_text = "Keep".into();
+    app.submit_review_feedback(
+        &record,
+        crate::design_process::review::Action::LocalPatch,
+        vec![own],
+    );
+    assert!(app.review_ui.error.is_empty());
+    assert_eq!(
+        app.host
+            .document
+            .editor
+            .project
+            .design_process
+            .review_feedbacks
+            .len(),
+        1
+    );
+    assert_eq!(
+        app.host
+            .document
+            .editor
+            .project
+            .design_process
+            .review_feedbacks[0]
+            .action,
+        crate::design_process::review::Action::LocalPatch
+    );
+    // The workspace entry point announces the reviewable result (ui-level,
+    // so the headless harness can tessellate and assert its text).
+    app.language = UiLanguage::English;
+    app.process_ui.open = true;
+    let mut output = ctx.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+            ..Default::default()
+        },
+        |ui| {
+            app.workspace(ui);
+        },
+    );
+    output.textures_delta.clear();
+    assert!(
+        text_center(&output.shapes, "Review agent results").is_some(),
+        "workspace shows the review entry once a result exists"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn ax_s1_read_only_banner_one_click_grant_chip_and_ignore_bilingual() {
+    use crate::automation_change::Prepare;
+    use crate::model_service::BatchChange;
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        app.language = language;
+        let root = std::env::temp_dir().join(format!(
+            "oa-ax-s1-banner-{}",
+            &storage::new_document_identity()[..14]
+        ));
+        std::fs::create_dir(&root).unwrap();
+        app.automation = Some(
+            crate::automation_ipc::Endpoint::bind_for_host(
+                root.join("ipc/app.sock"),
+                false,
+                Some(root.join("journal")),
+                &mut app.host,
+            )
+            .unwrap(),
+        );
+        app.mcp_settings.managed = true;
+        app.mcp_settings.authorized_project = None;
+
+        // The top-bar chip is always visible in the normal headless UI and
+        // opens MCP settings directly.
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let chip = text_center(&out.shapes, language.translate("AI read-only"))
+            .expect("top bar read-only chip");
+        layers_click(&ctx, &mut app, chip);
+        assert!(app.mcp_settings.open);
+        app.mcp_settings.open = false;
+
+        let before = app.host.document.editor.project.clone();
+        let revision = app.host.document.editor.revision;
+        let session = app.host.document.editor.document_session();
+        let project_id = app.host.document.editor.project_identity().to_owned();
+        let undo = app.host.document.editor.undo.len();
+        let target = app
+            .host
+            .operations
+            .borrow()
+            .current_target(&app.host.document.editor);
+        let denied = app.host.operations.borrow_mut().prepare(
+            &app.host.document.editor,
+            Prepare {
+                target,
+                expected_revision: revision,
+                change: BatchChange::default(),
+            },
+        );
+        assert_eq!(denied["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        assert_eq!(
+            app.host.operations.borrow().write_request_pending(),
+            Some((session, project_id.clone())),
+            "denial records a transient request bound to session + project"
+        );
+        // The refusal itself never edits the model, history, revision, dirty bit.
+        assert_eq!(app.host.document.editor.project, before);
+        assert_eq!(app.host.document.editor.revision, revision);
+        assert_eq!(app.host.document.editor.undo.len(), undo);
+        assert!(!app.host.document.editor.dirty());
+
+        app.poll_automation(&ctx);
+        assert_eq!(
+            app.mcp_settings.write_request_pending,
+            Some((session, project_id.clone()))
+        );
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        assert!(
+            text_center(
+                &out.shapes,
+                language.translate("External agent requests to edit this project"),
+            )
+            .is_some(),
+            "top banner must be visible"
+        );
+        let allow = text_center(&out.shapes, language.translate("Allow current project"))
+            .expect("allow button");
+        layers_click(&ctx, &mut app, allow);
+        assert!(app.mcp_settings.write_request_pending.is_none());
+        assert_eq!(
+            app.mcp_settings.authorized_project.as_deref(),
+            Some(project_id.as_str())
+        );
+        assert!(app.automation.as_mut().unwrap().changes().enabled());
+        assert_eq!(
+            app.host.document.editor.project, before,
+            "granting write access does not edit the model"
+        );
+        assert_eq!(app.host.document.editor.revision, revision);
+        assert_eq!(app.host.document.editor.undo.len(), undo);
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        assert!(
+            text_center(&out.shapes, language.translate("AI writable")).is_some(),
+            "chip reflects the granted state"
+        );
+
+        // Revoke, cause a second read-only refusal, and dismiss it with Ignore.
+        app.automation
+            .as_mut()
+            .unwrap()
+            .set_write_enabled(false, &app.host.document.editor);
+        app.mcp_settings.authorized_project = None;
+        let target = app
+            .host
+            .operations
+            .borrow()
+            .current_target(&app.host.document.editor);
+        let denied = app.host.operations.borrow_mut().prepare(
+            &app.host.document.editor,
+            Prepare {
+                target,
+                expected_revision: revision,
+                change: BatchChange::default(),
+            },
+        );
+        assert_eq!(denied["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        app.poll_automation(&ctx);
+        assert!(app.mcp_settings.write_request_pending.is_some());
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let ignore = text_center(&out.shapes, language.translate("Ignore")).expect("ignore button");
+        layers_click(&ctx, &mut app, ignore);
+        assert!(app.mcp_settings.write_request_pending.is_none());
+        assert!(
+            !app.automation.as_mut().unwrap().changes().enabled(),
+            "Ignore never grants write access"
+        );
+        assert_eq!(app.host.document.editor.project, before);
+        assert_eq!(app.host.document.editor.revision, revision);
+
+        // A document switch invalidates a stale prompt.
+        app.poll_automation(&ctx);
+        let target = app
+            .host
+            .operations
+            .borrow()
+            .current_target(&app.host.document.editor);
+        let _ = app.host.operations.borrow_mut().prepare(
+            &app.host.document.editor,
+            Prepare {
+                target,
+                expected_revision: revision,
+                change: BatchChange::default(),
+            },
+        );
+        app.poll_automation(&ctx);
+        assert!(app.mcp_settings.write_request_pending.is_some());
+        app.host.document.editor = Editor::new(Project::default());
+        app.refresh_mcp_permissions();
+        assert!(app.mcp_settings.write_request_pending.is_none());
+        app.automation = None;
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn ax_s1_automation_save_accepts_unicode_filename_reports_path_and_rejects_traversal() {
+    let (_ctx, mut app) = setup();
+    let root = std::env::temp_dir().join(format!(
+        "oa-ax-s1-save-{}",
+        storage::new_document_identity()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let params = |app: &AtelierApp, filename: &str| crate::automation_ipc::FileParams {
+        target: crate::automation::ReadService::new("test".into())
+            .target(&app.host.document.editor),
+        expected_revision: app.host.document.editor.revision,
+        filename: filename.into(),
+    };
+    let name = "南庭 住宅 v2.json";
+    let result = app.automation_file_in_scope(params(&app, name), false, &root);
+    assert_eq!(result["result"]["status"], "saved", "{result}");
+    assert_eq!(result["result"]["filename"], name);
+    let saved = root.join(name);
+    assert_eq!(
+        result["result"]["path"],
+        saved.to_string_lossy().as_ref(),
+        "save returns the exact allowed-folder path"
+    );
+    assert!(saved.is_file());
+    assert!(storage::load_document(&saved).is_ok());
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+
+    let too_long = "超长文件名".repeat(20);
+    for bad in [
+        "",
+        "   ",
+        "../escape.json",
+        "sub/escape.json",
+        "sub\\escape.json",
+        "..hidden.json",
+        "name..json",
+        ".hidden.json",
+        "bad\u{0007}.json",
+        too_long.as_str(),
+    ] {
+        let result = app.automation_file_in_scope(params(&app, bad), false, &root);
+        assert_eq!(
+            result["error"]["code"], "INVALID_FILENAME",
+            "filename {bad:?} must be rejected: {result}"
+        );
+        let message = result["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("only a file name") && message.contains(&root.display().to_string()),
+            "INVALID_FILENAME must explain the rule and the allowed folder: {message}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(&root).unwrap().count(),
+        1,
+        "rejected names must not create any file"
+    );
+    drop(app);
+    std::fs::remove_dir_all(root).unwrap();
+}

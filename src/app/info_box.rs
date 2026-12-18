@@ -1059,4 +1059,207 @@ impl AtelierApp {
             let _ = self.commit_info_box_opening_tool();
         }
     }
+
+    pub(super) fn selected_single_concept_mass(&self) -> Option<Element> {
+        if self.host.document.editor.tool != Tool::Select {
+            return None;
+        }
+        let selected = self.host.document.editor.selection_ids();
+        if selected.len() != 1 {
+            return None;
+        }
+        self.host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|element| {
+                element.id == selected[0] && matches!(element.shape, Shape::ConceptMass { .. })
+            })
+            .cloned()
+    }
+
+    pub(super) fn sync_info_box_concept_mass(&mut self) {
+        let selected_id = self
+            .selected_single_concept_mass()
+            .map(|element| element.id);
+        if let Some(state) = &self.info_box_concept_mass
+            && state.dirty
+            && Some(state.element_id) != selected_id
+            && !self.commit_info_box_concept_mass()
+        {
+            return;
+        }
+        let Some(element) = self.selected_single_concept_mass() else {
+            self.info_box_concept_mass = None;
+            return;
+        };
+        let Shape::ConceptMass { spec } = &element.shape else {
+            self.info_box_concept_mass = None;
+            return;
+        };
+        let height = spec.envelope_height();
+        let bottom_offset = spec.envelope_bottom();
+        let refresh = match &self.info_box_concept_mass {
+            Some(state) => {
+                state.element_id != element.id
+                    || (!state.dirty
+                        && ((state.height - height).abs() > 1e-9
+                            || (state.bottom_offset - bottom_offset).abs() > 1e-9))
+            }
+            None => true,
+        };
+        if refresh {
+            self.info_box_concept_mass = Some(InfoBoxConceptMassState {
+                element_id: element.id,
+                height,
+                bottom_offset,
+                dirty: false,
+                error: String::new(),
+            });
+        }
+    }
+
+    pub(super) fn commit_info_box_concept_mass(&mut self) -> bool {
+        let Some(mut state) = self.info_box_concept_mass.take() else {
+            return false;
+        };
+        let Some(mut element) = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|element| element.id == state.element_id)
+            .cloned()
+        else {
+            return false;
+        };
+        let Shape::ConceptMass { spec } = &mut element.shape else {
+            return false;
+        };
+        if let Err(error) = spec.set_envelope(state.height, state.bottom_offset) {
+            state.dirty = true;
+            state.error = error;
+            self.info_box_concept_mass = Some(state);
+            return false;
+        }
+        match self
+            .host
+            .document
+            .editor
+            .apply(crate::command::ModelCommand::UpdateElement { element })
+        {
+            Ok(_) => {
+                state.dirty = false;
+                state.error.clear();
+                self.draft_id = None;
+                self.host.document.editor.status = self
+                    .language
+                    .translate("Properties updated · Both views synchronized")
+                    .into();
+                self.info_box_concept_mass = Some(state);
+                true
+            }
+            Err(error) => {
+                state.dirty = true;
+                state.error = error;
+                self.info_box_concept_mass = Some(state);
+                false
+            }
+        }
+    }
+
+    pub(super) fn info_box_concept_mass_properties(&mut self, ui: &mut Ui) {
+        let language = self.language;
+        let editable = self
+            .info_box_concept_mass
+            .as_ref()
+            .is_some_and(|state| !self.host.document.editor.locked_element(state.element_id));
+        let metrics = self
+            .info_box_concept_mass
+            .as_ref()
+            .and_then(|state| {
+                self.host
+                    .document
+                    .editor
+                    .project
+                    .elements
+                    .iter()
+                    .find(|element| element.id == state.element_id)
+            })
+            .and_then(|element| match &element.shape {
+                Shape::ConceptMass { spec } => Some(spec.derived_measurements()),
+                _ => None,
+            });
+        let mut commit = false;
+        {
+            let Some(state) = self.info_box_concept_mass.as_mut() else {
+                return;
+            };
+            let mut dirty = state.dirty;
+            ui.separator();
+            ui.label(
+                RichText::new(format!(
+                    "{} #{:03}",
+                    language.translate("Concept mass"),
+                    state.element_id
+                ))
+                .strong(),
+            );
+            ui.separator();
+            ui.add_enabled_ui(editable, |ui| {
+                Self::info_box_drag(
+                    ui,
+                    language,
+                    "Height",
+                    &mut state.height,
+                    &mut dirty,
+                    &mut commit,
+                );
+                Self::info_box_drag(
+                    ui,
+                    language,
+                    "Bottom offset",
+                    &mut state.bottom_offset,
+                    &mut dirty,
+                    &mut commit,
+                );
+            })
+            .response
+            .on_disabled_hover_text(language.translate("Selection contains locked elements"));
+            if let Some((area, volume)) = metrics {
+                ui.separator();
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {:.2} m² · {}: {:.2} m³",
+                        language.translate("Mass footprint"),
+                        area,
+                        language.translate("Concept volume"),
+                        volume
+                    ))
+                    .small()
+                    .color(MUTED),
+                );
+            }
+            if !state.error.is_empty() {
+                ui.label(
+                    RichText::new(localized_error(language, &state.error))
+                        .small()
+                        .color(Color32::LIGHT_RED),
+                );
+            }
+            state.dirty = dirty;
+        }
+        if commit
+            && self
+                .info_box_concept_mass
+                .as_ref()
+                .is_some_and(|state| state.dirty)
+        {
+            let _ = self.commit_info_box_concept_mass();
+        }
+    }
 }

@@ -65,10 +65,18 @@ fn vertex_key(p: DVec3) -> [u64; 3] {
         }
     })
 }
+fn snap_horizontal(mut p: DVec3, plane: Plane) -> DVec3 {
+    if plane.normal == DVec3::Z {
+        p.z = plane.offset;
+    } else if plane.normal == DVec3::NEG_Z {
+        p.z = -plane.offset;
+    }
+    p
+}
 fn on_plane(p: DVec3, plane: Plane) -> DVec3 {
     let d = plane.distance(p);
     if d.abs() <= PLANE_DISTANCE_M {
-        p - plane.normal * d
+        snap_horizontal(p - plane.normal * d, plane)
     } else {
         p
     }
@@ -80,12 +88,12 @@ fn crossing(mut a: DVec3, mut b: DVec3, plane: Plane) -> DVec3 {
     let da = plane.distance(a);
     let db = plane.distance(b);
     if da.abs() <= PLANE_DISTANCE_M {
-        return a;
+        return snap_horizontal(a, plane);
     }
     if db.abs() <= PLANE_DISTANCE_M {
-        return b;
+        return snap_horizontal(b, plane);
     }
-    a + (b - a) * (da / (da - db))
+    snap_horizontal(a + (b - a) * (da / (da - db)), plane)
 }
 fn clip_face(points: &[DVec3], plane: Plane, crossings: &mut Vec<DVec3>) -> Vec<DVec3> {
     let mut out = Vec::new();
@@ -232,7 +240,10 @@ fn piece(
                 out.triangles.push(triangle);
             }
         } else {
-            let center = face.points.iter().copied().sum::<DVec3>() / face.points.len() as f64;
+            let mut center = face.points.iter().copied().sum::<DVec3>() / face.points.len() as f64;
+            if let Some(plane_index) = face.cap {
+                center = snap_horizontal(center, planes[plane_index]);
+            }
             for i in 0..face.points.len() {
                 let triangle = [
                     center,

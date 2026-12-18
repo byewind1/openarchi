@@ -9,6 +9,26 @@ use glam::{DMat4, DVec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
+/// Reserved id range for script-defined `DEFINE MATERIAL` surfaces. Project
+/// surface ids stay in the small positive range, so a synthetic id never
+/// shadows a real project surface.
+pub const CUSTOM_SURFACE_BASE: u32 = 0x4000_0000;
+
+/// One evaluation-local material declared by `DEFINE MATERIAL "<name>"`.
+/// `surface` is the synthetic id carried in `Evaluation::triangle_materials`,
+/// so per-face colour provenance needs no extra parallel array.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CustomMaterial {
+    pub surface: crate::surfaces::SurfaceId,
+    pub name: String,
+    /// `DEFINE MATERIAL` type code (2 = general surface in Archicad HSF).
+    pub kind: u32,
+    /// RGB in 0..=1.
+    pub color: [f64; 3],
+    /// 0..=1 opacity complement, matching `Surface::transparency`.
+    pub transparency: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 struct StoredBundle {
     definition: Definition,
@@ -294,6 +314,7 @@ impl Instance {
             identity,
             mesh: SurfaceMesh { triangles, edges },
             triangle_materials: result.triangle_materials.clone(),
+            custom_materials: result.custom_materials.clone(),
             texture_inverse: t.inverse(),
             bounds,
             plan_lines,
@@ -309,6 +330,11 @@ pub struct Derived {
     pub identity: GeometryIdentity,
     pub mesh: SurfaceMesh,
     pub triangle_materials: Vec<Option<crate::surfaces::SurfaceId>>,
+    /// Evaluation-local `DEFINE MATERIAL` palette that owns the synthetic
+    /// `CUSTOM_SURFACE_BASE` ids carried by `triangle_materials`. Kept on the
+    /// derived snapshot so shaded snapshots and the 3D renderer can resolve
+    /// real per-face colours without re-evaluating the definition.
+    pub custom_materials: Vec<CustomMaterial>,
     pub texture_inverse: DMat4,
     pub bounds: [DVec3; 2],
     pub plan_lines: Vec<[Point; 2]>,
@@ -446,6 +472,81 @@ pub(crate) fn feature_edges(triangles: &[[DVec3; 3]]) -> Vec<[DVec3; 2]> {
         .collect()
 }
 
+/// Native HSF folder placement input. The standard plain-text HSF object
+/// (`paramlist.xml` + `scripts/*.gdl`) is read directly with the zero-external
+/// dependency reader; its definition is frozen into the project as a regular
+/// `GsmObject` instance. The external folder is never modified and may be
+/// absent after placement because the saved instance keeps the nested bundle.
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HsfInput {
+    /// A single HSF object folder or a library root of HSF object folders.
+    pub library_path: std::path::PathBuf,
+    /// HSF object name (the object folder basename). Omitted selects the only
+    /// object in a library root, or the basename of a single object folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_name: Option<String>,
+    #[serde(default, deserialize_with = "parameter_map")]
+    pub parameters: BTreeMap<String, f64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty", default)]
+    pub material_bindings: BTreeMap<String, crate::surfaces::SurfaceId>,
+    #[schemars(with = "crate::automation_registry::XY")]
+    pub position: Point,
+    #[serde(default)]
+    pub rotation_degrees: f64,
+    #[serde(default)]
+    pub bottom_offset: f64,
+}
+impl HsfInput {
+    fn instance(&self) -> Result<Instance, String> {
+        let root = &self.library_path;
+        if !root.is_absolute() {
+            return Err("HSF_LIBRARY_PATH_MUST_BE_ABSOLUTE".into());
+        }
+        let objects = super::source::discover_hsf_objects(root)?;
+        let requested = self
+            .object_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let selected = if let Some(name) = requested {
+            let matched: Vec<_> = objects
+                .iter()
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n == name)
+                })
+                .collect();
+            matched
+                .first()
+                .copied()
+                .ok_or_else(|| format!("HSF_OBJECT_NOT_FOUND: {name}"))?
+        } else if objects.len() == 1 {
+            &objects[0]
+        } else {
+            return Err("HSF_OBJECT_NAME_REQUIRED".into());
+        };
+        let object = super::source::load_hsf_object(selected)?;
+        let bundle = Arc::new(Bundle::new(
+            object.definition,
+            Library::new(),
+            object.identity,
+        )?);
+        let instance = Instance {
+            bundle,
+            parameters: self.parameters.clone(),
+            material_bindings: self.material_bindings.clone(),
+            random_seed: 0,
+            position: self.position,
+            rotation_degrees: self.rotation_degrees,
+            bottom_offset: self.bottom_offset,
+        };
+        instance.validate_input()?;
+        Ok(instance)
+    }
+}
+
 /// Wire input resolves to the same immutable definition already owned by the host
 /// or a saved project instance. It never imports files or creates another model.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -453,6 +554,7 @@ pub(crate) fn feature_edges(triangles: &[[DVec3; 3]]) -> Vec<[DVec3; 2]> {
 pub enum Input {
     Definition(DefinitionInput),
     Embedded(Instance),
+    Hsf(HsfInput),
 }
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -480,6 +582,7 @@ impl Input {
     ) -> Result<Instance, String> {
         match self {
             Self::Embedded(instance) => Ok(instance.clone()),
+            Self::Hsf(input) => input.instance(),
             Self::Definition(input) => {
                 if input.definition_id.len() != 64
                     || !input.definition_id.bytes().all(|b| b.is_ascii_hexdigit())

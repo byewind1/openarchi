@@ -38,9 +38,12 @@ def workflow(args, call, persist):
     if action == 'capabilities':
         result=host('get_native_schema',{})
         if 'error' in result:return result
-        return {'result':{'script_version':result['result'].get('script_version'), 'sdk_version':'0.1.0',
-                          'types':['concept_mass'],'max_outputs':32,'runner':'trusted local Python; not an OS sandbox',
-                          'build_writes_project':False,'auto_rerun':False}}
+        return {'result':{'script_version':result['result'].get('script_version'),'sdk_version':'0.2.5',
+                          'source_version':result['result'].get('script_max_source_version',1),
+                          'types':['concept_mass','wall','slab','opening','column','beam','roof','curtain_wall','stair','ramp','railing','void_opening','corner_window','zone','grid_element','gsm_object'],
+                          'max_outputs':result['result'].get('script_max_outputs',32),
+                          'runner':'trusted local Python; not an OS sandbox',
+                          'build_writes_project':False,'controlled_rerun':True,'auto_rerun':False}}
     if action == 'snapshot':
         if not args.output:
             raise ValueError('snapshot requires --output FILE')
@@ -119,14 +122,27 @@ def workflow(args, call, persist):
             persist(root/'terminal.json',{'state':state,'exit_code':child.returncode})
             return {'error':{'code':'SCRIPT_BUILD_FAILED','state':state,'run_dir':str(root),
                              'diagnostic':str(root/'stderr.txt'),'model_changed':False}}
-        built=json.loads(load(root/'build.json',48000))
-        source_record={'version':1,'run_id':run_id,'source':source.decode('utf-8'),
+        built=json.loads(load(root/'build.json',262144))
+        base_run_id=getattr(args,'base_run',None) or built.get('base_run_id')
+        if base_run_id:
+            source_version=2
+            update_policy=({'conflict':'preserve_user_modified' if getattr(args,'preserve_user_modified',False) else 'reject_user_modified',
+                            'remove_obsolete':bool(getattr(args,'remove_obsolete',False))}
+                           if getattr(args,'base_run',None) else built.get('update_policy') or
+                           {'conflict':'reject_user_modified','remove_obsolete':False})
+        else:
+            source_version=built.get('source_version',1)
+            update_policy=None
+        source_record={'version':source_version,'run_id':run_id,'source':source.decode('utf-8'),
                        'source_sha256':digest(source),'parameters':params,'input_sha256':digest(snapshot),
                        'assumptions':built['assumptions']}
+        if base_run_id:
+            source_record['base_run_id']=base_run_id
+            source_record['update_policy']=update_policy
         context=input_value['context']
         request={'target':context['target'],'expected_revision':context['revision'],
                  'expected_context_revision':context['context_revision'],'source':source_record,'change':built['change']}
-        if len((json.dumps({'method':'prepare_script','params':request},ensure_ascii=False)+'\n').encode())>65536:
+        if len((json.dumps({'method':'prepare_script','params':request},ensure_ascii=False)+'\n').encode())>262144:
             raise ValueError('Script source and proposal exceed host frame budget')
         persist(root/'prepare.json',request)
         persist(root/'terminal.json',{'state':'built','model_changed':False})
@@ -136,7 +152,7 @@ def workflow(args, call, persist):
         if not args.run_dir:raise ValueError('A saved --run-dir is required')
         root=Path(args.run_dir)
         run=json.loads(load(root/'run.json',8192))
-        request=json.loads(load(root/'prepare.json',65536)) if (root/'prepare.json').exists() else None
+        request=json.loads(load(root/'prepare.json',262144)) if (root/'prepare.json').exists() else None
         if action=='cancel' and not (root/'prepare-original.json').exists():
             persist(root/'cancel.request',{'run_id':run['run_id']})
             return {'result':{'state':'cancel_requested','model_changed':False}}

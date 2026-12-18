@@ -20,7 +20,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ai_workspace_takeover_keeps_document_and_does_not_reauthorize() {
+    fn ai_workspace_mode_switch_is_display_only_and_keeps_authorized_writes() {
+        // Maintainer correction (2026-11-29): the workspace mode only changes
+        // how much UI is shown. Agent writes follow the explicit grant in both
+        // modes; switching never pauses or re-scopes them.
         let mut app = AtelierApp::from_renderer(None, "test".into());
         let before = app.host.document.editor.project.elements.clone();
         let revision = app.host.document.editor.revision;
@@ -28,22 +31,16 @@ mod tests {
             .operations
             .borrow_mut()
             .authorize_current(&app.host.document.editor);
-        app.set_ai_workspace(false);
-        assert_eq!(
-            app.host
-                .operations
-                .borrow()
-                .write_authorization(&app.host.document.editor)
-                .unwrap_err()["error"]["code"],
-            "REMOTE_WRITES_PAUSED"
-        );
         app.host.set_remote_interaction_blocked(false);
+        app.set_ai_workspace(false);
+        assert!(!app.ai_workspace.enabled);
         assert!(
             app.host
                 .operations
                 .borrow()
                 .write_authorization(&app.host.document.editor)
-                .is_err()
+                .is_ok(),
+            "manual mode must not pause authorized agent writes"
         );
         app.set_ai_workspace(true);
         assert!(
@@ -55,8 +52,17 @@ mod tests {
         );
         assert_eq!(app.host.document.editor.project.elements, before);
         assert_eq!(app.host.document.editor.revision, revision);
+        // Stale grants still suspend regardless of the display mode.
         app.set_ai_workspace(false);
         app.host.document.editor.revision += 1;
+        assert_eq!(
+            app.host
+                .operations
+                .borrow()
+                .write_authorization(&app.host.document.editor)
+                .unwrap_err()["error"]["code"],
+            "WRITE_AUTHORIZATION_SUSPENDED"
+        );
         app.set_ai_workspace(true);
         assert_eq!(
             app.host
@@ -201,9 +207,11 @@ impl AtelierApp {
         if !self.collaboration_switch_available() {
             return;
         }
-        // Polling and model commits run serially on the UI thread. Once this
-        // returns, queued remote writes must pass the service admission gate.
-        self.host.pause_remote_writes(!enabled);
+        // The workspace mode is a display-density choice only (maintainer
+        // correction, 2026-11-29): it never pauses or re-scopes authorized
+        // remote writes. Agent operations stay available in both modes; the
+        // live-input gate and the explicit write grant remain the boundaries.
+        self.ai_workspace.enabled = enabled;
         if !enabled {
             let rows = self
                 .host
@@ -217,20 +225,17 @@ impl AtelierApp {
                     }) =>
                 {
                     self.ai_workspace.feedback =
-                        "Inspect pending operations before manual takeover".into();
+                        "Pending agent operations are listed for review; writes stay authorized in manual mode".into();
                     self.automation_window = true;
-                    return;
                 }
                 Err(_) => {
                     self.ai_workspace.feedback =
-                        "Operation history unavailable; remote writes remain paused".into();
+                        "Operation history is unavailable in this session; agent writes follow the existing grant".into();
                     self.automation_window = true;
-                    return;
                 }
                 _ => {}
             }
         }
-        self.ai_workspace.enabled = enabled;
     }
 
     pub(super) fn ai_workspace_header(&mut self, ui: &mut Ui) {
@@ -334,6 +339,8 @@ impl AtelierApp {
                     if self.automation_window && !self.ai_workspace.feedback.is_empty() {
                         ui.small(language.translate(&self.ai_workspace.feedback));
                     }
+                    ui.separator();
+                    self.ai_access_chip(ui);
                 });
             });
     }

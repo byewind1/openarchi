@@ -1,0 +1,25 @@
+{
+  "reviewed_at": "2026-11-12",
+  "derived_scope": "Exact130 accepted geometry and design options/current candidate; explicitly assumed numerical checks only",
+  "source_model_matches_accepted_case": true,
+  "geometry_sha256": "eddb188f427b0668426a3cb9abfaffce2a309d5e5a33157cd2d0c8b3d404197a",
+  "public_json_sha256": "0dfce65a607291bb456d82107be7faf677e2da04eac9c8a4e4b47bc3ec59f3fa",
+  "excluded_from_public": [
+    "document and save identity",
+    "original image assets and source repositories",
+    "task provenance and private design-process history",
+    "plugin/operation execution archives and provider transcripts",
+    "private linked figures and report history"
+  ],
+  "public_build_dependencies": "Checked-in JSON and ordinary Rust dependencies only; curation inputs are explicit offline maintenance inputs",
+  "legacy_public_fixture": "archive/nanting-villa-zones-20261108.openarchi.json",
+  "legacy_public_fixture_sha256": "9271efb63acf8ce2fb4d74cb4d44abe920aff1a0ce23fb96b0fcf06f48f9ab17",
+  "checks_not_approvals": true,
+  "reviewed_file": "archive/nanting-villa-checks-20261112-native19.openarchi.json",
+  "current_fixture_review": {
+    "reviewed_at": "2026-11-27",
+    "file": "nanting-villa.openarchi.json",
+    "sha256": "c01f09d46c7ba1c594923d3aed61351de8a76e26fc9f288ac82ee389dc0390b8",
+    "scope": "Public derived fixture; geometry unchanged from reviewed archive; drawings/schema changes inspected; no source images, external project references or private filesystem paths. Design checks are assumptions, not approvals."
+  }
+}

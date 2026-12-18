@@ -37,7 +37,7 @@ fn fixture_context() -> ProjectContext {
     }
 }
 fn fixture() -> atelier_bim::model::Project {
-    let mut p = common::synthetic_building_98();
+    let mut p = common::legacy_villa_98();
     p.rules.context = fixture_context();
     p.rules.sources = vec![
         source("old", "OLD-1", &"a".repeat(64)),
@@ -446,7 +446,7 @@ fn missing_conditions_na_and_pending_links_cannot_be_declared_addressed() {
 #[test]
 fn repository_guards_all_evidence_and_condition_commits_undo_save_move_and_page() {
     let directory = temp();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let original = host.document.editor.project.clone();
     let mut repo =
         Repository::create_for_editor(&directory.join("repo"), &host.document.editor).unwrap();

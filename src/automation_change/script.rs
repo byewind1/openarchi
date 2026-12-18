@@ -1,7 +1,299 @@
 //! Script proposals reuse the existing coordinator, journal and immutable preview.
 use super::*;
-use crate::{model_service::ReferencedCommand, scripting};
-use std::{fs, io::Write};
+use crate::{
+    automation_registry::{Create, Edit, Geometry, NativeBatch, Reference},
+    model_service::ReferencedCommand,
+    scripting::{self, ConflictPolicy},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write,
+};
+
+fn script_geometry_allowed(geometry: &Geometry) -> bool {
+    matches!(
+        geometry,
+        Geometry::ConceptMass { .. }
+            | Geometry::Wall { .. }
+            | Geometry::Slab { .. }
+            | Geometry::Opening { .. }
+            | Geometry::Column { .. }
+            | Geometry::Beam { .. }
+            | Geometry::Roof { .. }
+            | Geometry::CurtainWall { .. }
+            | Geometry::Stair { .. }
+            | Geometry::Ramp { .. }
+            | Geometry::GridElement { .. }
+            | Geometry::Railing { .. }
+            | Geometry::VoidOpening { .. }
+            | Geometry::CornerWindow { .. }
+            | Geometry::Zone { .. }
+            | Geometry::GsmObject { .. }
+    )
+}
+
+fn validate_v2_change(source: &scripting::Source, change: &NativeBatch) -> Result<(), Value> {
+    if change.version != 1 {
+        return Err(error("INVALID_SCRIPT_BATCH"));
+    }
+    if change.creates.len() > 256 {
+        return Err(error("SCRIPT_V2_EXCEEDS_256_ELEMENTS"));
+    }
+    let mut names = BTreeSet::new();
+    for create in &change.creates {
+        if create.name.is_empty() || create.name.len() > 64 || !names.insert(&create.name) {
+            return Err(error("INVALID_SCRIPT_KEY"));
+        }
+        if !script_geometry_allowed(&create.geometry) {
+            return Err(error("SCRIPT_V2_UNSUPPORTED_GEOMETRY"));
+        }
+    }
+    if change.creates.is_empty() && change.edits.is_empty() && source.base_run_id.is_none() {
+        return Err(error("SCRIPT_V2_REQUIRES_ONE_OUTPUT"));
+    }
+    Ok(())
+}
+
+fn remap_reference(reference: &mut Reference, reused: &BTreeMap<String, u64>) {
+    if let Reference::Temporary(name) = reference
+        && let Some(id) = reused.get(name)
+    {
+        *reference = Reference::Existing(*id);
+    }
+}
+
+fn remap_geometry(geometry: &mut Geometry, reused: &BTreeMap<String, u64>) {
+    if let Geometry::Opening { host, .. } = geometry {
+        remap_reference(host, reused);
+    }
+}
+
+struct RecomputePlan {
+    change: NativeBatch,
+    reused: BTreeMap<String, u64>,
+    skipped: Vec<String>,
+    removed: Vec<String>,
+    preserved_fingerprints: BTreeMap<String, String>,
+}
+
+/// Controlled re-run: every stable key from the recorded base run is downgraded
+/// to a same-identity update when still unchanged, or protected from overwrite.
+fn plan_v2(
+    editor: &Editor,
+    source: &scripting::Source,
+    change: &NativeBatch,
+) -> Result<RecomputePlan, Value> {
+    let base = match &source.base_run_id {
+        Some(id) => Some(
+            editor
+                .project
+                .script_records
+                .iter()
+                .find(|record| &record.source.run_id == id)
+                .ok_or_else(|| error("SCRIPT_BASE_RUN_NOT_FOUND"))?,
+        ),
+        None => None,
+    };
+    let policy = source.update_policy();
+    let owned: BTreeSet<u64> = base
+        .map(|record| record.outputs.values().copied().collect())
+        .unwrap_or_default();
+    for edit in &change.edits {
+        if let Edit::Remove { targets } = edit {
+            for target in targets {
+                if let Reference::Existing(id) = target
+                    && !owned.contains(id)
+                {
+                    return Err(json!({"error":{"code":"SCRIPT_REMOVE_NOT_OWNED","id":id}}));
+                }
+            }
+        }
+    }
+
+    let mut reused = BTreeMap::new();
+    let mut skipped = Vec::new();
+    let mut removed = Vec::new();
+    let mut preserved_fingerprints = BTreeMap::new();
+    let mut creates: Vec<Create> = Vec::new();
+    let mut conflicts = Vec::new();
+    for create in &change.creates {
+        let prior = base.and_then(|record| {
+            record
+                .outputs
+                .get(&create.name)
+                .copied()
+                .map(|id| (record, id))
+        });
+        let Some((record, id)) = prior else {
+            creates.push(create.clone());
+            continue;
+        };
+        let Some(element) = editor.project.elements.iter().find(|e| e.id == id) else {
+            match policy.conflict {
+                ConflictPolicy::RejectUserModified => {
+                    return Err(error("SCRIPT_BASE_ELEMENT_MISSING"));
+                }
+                ConflictPolicy::PreserveUserModified => {
+                    creates.push(create.clone());
+                }
+            }
+            continue;
+        };
+        let unchanged = crate::automation_journal::canonical_hash(element)
+            .ok()
+            .as_deref()
+            == record.fingerprints.get(&create.name).map(String::as_str);
+        let locked = Editor::element_is_locked(&editor.project, id);
+        if unchanged && !locked {
+            reused.insert(create.name.clone(), id);
+        } else {
+            match policy.conflict {
+                ConflictPolicy::RejectUserModified => conflicts.push(create.name.clone()),
+                ConflictPolicy::PreserveUserModified => {
+                    reused.insert(create.name.clone(), id);
+                    skipped.push(create.name.clone());
+                    if let Some(fingerprint) = record.fingerprints.get(&create.name) {
+                        preserved_fingerprints.insert(create.name.clone(), fingerprint.clone());
+                    }
+                }
+            }
+        }
+    }
+    if !conflicts.is_empty() {
+        conflicts.sort();
+        conflicts.dedup();
+        return Err(json!({"error":{"code":"SCRIPT_USER_MODIFIED_CONFLICT","keys":conflicts}}));
+    }
+
+    for create in &mut creates {
+        remap_geometry(&mut create.geometry, &reused);
+    }
+    let mut edits = change.edits.clone();
+    for edit in &mut edits {
+        match edit {
+            Edit::Update { geometry, .. } => remap_geometry(geometry, &reused),
+            Edit::Move { targets, .. } | Edit::Remove { targets } => {
+                for target in targets {
+                    remap_reference(target, &reused);
+                }
+            }
+            Edit::PatchSpatial { target, .. } => remap_reference(target, &reused),
+            _ => {}
+        }
+    }
+    // Controlled re-runs may declare custom surfaces. Resolve each reused
+    // create's material against the post-upsert working library, including
+    // surface definitions added by this same script proposal.
+    let mut proposed_surfaces = editor.project.surfaces.clone();
+    for edit in &change.edits {
+        if let Edit::UpsertSurface {
+            name,
+            color,
+            transparency,
+        } = edit
+        {
+            proposed_surfaces
+                .upsert_named(name, *color, *transparency)
+                .map_err(|_| error("INVALID_NATIVE_COMMAND"))?;
+        }
+    }
+    for create in &change.creates {
+        let Some(id) = reused.get(&create.name) else {
+            continue;
+        };
+        if skipped.contains(&create.name) {
+            continue;
+        }
+        let mut geometry = create.geometry.clone();
+        remap_geometry(&mut geometry, &reused);
+        edits.push(Edit::Update {
+            target: Reference::Existing(*id),
+            geometry,
+        });
+        let target_material = proposed_surfaces
+            .material_by_name(&create.material)
+            .ok_or_else(|| error("INVALID_NATIVE_COMMAND"))?;
+        if editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == *id)
+            .is_some_and(|e| e.material != target_material)
+        {
+            edits.push(Edit::UseSurface {
+                target: *id,
+                slot: crate::surface_selection::Slot::Element,
+                surface: crate::surface_selection::Choice::Project {
+                    id: target_material,
+                },
+            });
+        }
+    }
+
+    if policy.remove_obsolete
+        && let Some(record) = base
+    {
+        let proposed: BTreeSet<&String> = change.creates.iter().map(|c| &c.name).collect();
+        let explicit_removed: BTreeSet<u64> = edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Edit::Remove { targets } => Some(targets.iter().filter_map(|target| {
+                    if let Reference::Existing(id) = target {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                })),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        for (key, id) in &record.outputs {
+            if proposed.contains(key) {
+                continue;
+            }
+            let Some(element) = editor.project.elements.iter().find(|e| e.id == *id) else {
+                continue;
+            };
+            let unchanged = crate::automation_journal::canonical_hash(element)
+                .ok()
+                .as_deref()
+                == record.fingerprints.get(key).map(String::as_str);
+            let locked = Editor::element_is_locked(&editor.project, *id);
+            if unchanged && !locked {
+                if !explicit_removed.contains(id) {
+                    edits.push(Edit::Remove {
+                        targets: vec![Reference::Existing(*id)],
+                    });
+                }
+                removed.push(key.clone());
+            } else {
+                reused.insert(key.clone(), *id);
+                skipped.push(key.clone());
+                if let Some(fingerprint) = record.fingerprints.get(key) {
+                    preserved_fingerprints.insert(key.clone(), fingerprint.clone());
+                }
+            }
+        }
+    }
+
+    skipped.sort();
+    skipped.dedup();
+    removed.sort();
+    removed.dedup();
+    Ok(RecomputePlan {
+        change: NativeBatch {
+            version: 1,
+            creates,
+            edits,
+        },
+        reused,
+        skipped,
+        removed,
+        preserved_fingerprints,
+    })
+}
 
 impl ChangeService {
     fn script_path(&mut self, editor: &Editor, run: &str) -> Result<std::path::PathBuf, Value> {
@@ -51,18 +343,29 @@ impl ChangeService {
                 None => error("SCRIPT_PREPARE_OUTCOME_UNKNOWN"),
             };
         }
-        if p.change.creates.is_empty()
-            || p.change.creates.len() > 32
-            || !p.change.edits.is_empty()
-            || p.change.creates.iter().any(|c| {
-                !matches!(
-                    c.geometry,
-                    crate::automation_registry::Geometry::ConceptMass { .. }
-                )
-            })
-        {
-            return error("SCRIPT_V1_REQUIRES_1_TO_32_NEW_MASSES");
-        }
+        let plan = if p.source.version == 2 {
+            if let Err(e) = validate_v2_change(&p.source, &p.change) {
+                return e;
+            }
+            match plan_v2(editor, &p.source, &p.change) {
+                Ok(plan) => Some(plan),
+                Err(e) => return e,
+            }
+        } else {
+            if p.change.creates.is_empty()
+                || p.change.creates.len() > 32
+                || !p.change.edits.is_empty()
+                || p.change.creates.iter().any(|c| {
+                    !matches!(
+                        c.geometry,
+                        crate::automation_registry::Geometry::ConceptMass { .. }
+                    )
+                })
+            {
+                return error("SCRIPT_V1_REQUIRES_1_TO_32_NEW_MASSES");
+            }
+            None
+        };
         if editor
             .project
             .script_records
@@ -71,43 +374,102 @@ impl ChangeService {
         {
             return error("SCRIPT_RUN_ALREADY_COMMITTED");
         }
+        let proposed = plan
+            .as_ref()
+            .map(|plan| plan.change.clone())
+            .unwrap_or_else(|| p.change.clone());
         let initial = PrepareNative {
             target: p.target.clone(),
             expected_revision: p.expected_revision,
             expected_context_revision: Some(p.expected_context_revision.clone()),
-            change: p.change.clone(),
+            change: proposed.clone(),
         };
         let checked = self.prepare_native(editor, initial);
-        let Some(preview_id) = checked["result"]["preview_id"].as_str() else {
-            return checked;
+        let candidate = match checked["result"]["preview_id"].as_str() {
+            Some(preview_id) => Some(
+                self.previews
+                    .remove(preview_id)
+                    .expect("owned preview")
+                    .candidate,
+            ),
+            None => {
+                // A protected re-run with unchanged parameters produces no
+                // geometry difference; its provenance record alone is still a
+                // valid, explicit operation.
+                if p.source.version == 2 && checked["error"]["code"] == "NO_CHANGE" {
+                    None
+                } else {
+                    return checked;
+                }
+            }
         };
-        let candidate = self
-            .previews
-            .remove(preview_id)
-            .expect("owned preview")
-            .candidate;
-        let outputs = candidate.resolved_references().clone();
-        let fingerprints = outputs
-            .iter()
-            .map(|(key, id)| {
-                let element = candidate
-                    .project()
-                    .elements
-                    .iter()
-                    .find(|e| e.id == *id)
-                    .expect("resolved create");
-                (
-                    key.clone(),
-                    crate::automation_journal::canonical_hash(element).expect("validated element"),
-                )
-            })
-            .collect();
+        let project = candidate
+            .as_ref()
+            .map(|candidate| candidate.project())
+            .unwrap_or(&editor.project);
+        let mut outputs = candidate
+            .as_ref()
+            .map(|candidate| candidate.resolved_references().clone())
+            .unwrap_or_default();
+        let mut fingerprints: BTreeMap<String, String>;
+        let mut skipped = Vec::new();
+        let mut removed = Vec::new();
+        if let Some(plan) = &plan {
+            for (key, id) in &plan.reused {
+                outputs.insert(key.clone(), *id);
+            }
+            fingerprints = outputs
+                .iter()
+                .map(|(key, id)| {
+                    let hash = match plan.preserved_fingerprints.get(key) {
+                        Some(hash) => hash.clone(),
+                        None => {
+                            let element = project
+                                .elements
+                                .iter()
+                                .find(|e| e.id == *id)
+                                .expect("resolved script output");
+                            crate::automation_journal::canonical_hash(element)
+                                .expect("validated element")
+                        }
+                    };
+                    (key.clone(), hash)
+                })
+                .collect();
+            for key in &plan.removed {
+                outputs.remove(key);
+                fingerprints.remove(key);
+            }
+            skipped = plan.skipped.clone();
+            removed = plan.removed.clone();
+        } else {
+            fingerprints = outputs
+                .iter()
+                .map(|(key, id)| {
+                    let element = project
+                        .elements
+                        .iter()
+                        .find(|e| e.id == *id)
+                        .expect("resolved create");
+                    (
+                        key.clone(),
+                        crate::automation_journal::canonical_hash(element)
+                            .expect("validated element"),
+                    )
+                })
+                .collect();
+        }
+        if outputs.is_empty() && removed.is_empty() {
+            return error("NO_CHANGE");
+        }
         let record = scripting::Record {
             source: p.source.clone(),
             outputs,
             fingerprints,
+            skipped_user_modified: skipped,
+            removed_keys: removed,
         };
-        let mut batch = match p.change.lower(editor) {
+        let mut batch = match proposed.lower(editor) {
             Ok(v) => v,
             Err(_) => return error("INVALID_SCRIPT_BATCH"),
         };
@@ -145,10 +507,11 @@ impl ChangeService {
         }
         let value =
             json!({"version":1,"target":p.target,"request_hash":request_hash,"response":response});
+        let identity = crate::storage::new_document_identity();
         let temp = path.with_file_name(format!(
             ".oa-script-{}-{}.tmp",
             std::process::id(),
-            &crate::storage::new_document_identity()[..12]
+            &identity[..12]
         ));
         let saved = (|| -> std::io::Result<()> {
             let mut options = fs::OpenOptions::new();
@@ -366,6 +729,140 @@ mod tests {
             "missing"
         );
         assert!(crate::storage::JsonAdapter.export(&editor.project).is_ok());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn wall_create(name: &str, x: f64) -> Value {
+        json!({"name":name,"story":0,"layer":0,"material":"concrete",
+            "geometry":{"type":"wall","start":{"x":x,"y":0.},"end":{"x":x+6.,"y":0.},
+                        "thickness":0.2,"height":3.}})
+    }
+
+    fn v2_request(
+        service: &ChangeService,
+        editor: &Editor,
+        run_id: &str,
+        creates: Vec<Value>,
+        base: Option<&str>,
+        preserve: bool,
+        remove_obsolete: bool,
+    ) -> scripting::Prepare {
+        let source_text = "def build(ctx,p): pass\n";
+        let mut source = json!({"version":2,"run_id":run_id,"source":source_text,
+            "source_sha256":format!("{:x}",sha2::Sha256::digest(source_text.as_bytes())),
+            "parameters":{},"input_sha256":"a".repeat(64),"assumptions":[]});
+        if let Some(base) = base {
+            source["base_run_id"] = json!(base);
+            source["update_policy"] = json!({
+                "conflict":if preserve {"preserve_user_modified"} else {"reject_user_modified"},
+                "remove_obsolete":remove_obsolete});
+        }
+        serde_json::from_value(json!({
+            "target":service.read.target(editor),
+            "expected_revision":editor.revision,
+            "expected_context_revision":service.read.context_revision(editor),
+            "source":source,
+            "change":{"version":1,"creates":creates,"edits":[]}}))
+        .unwrap()
+    }
+
+    #[test]
+    fn v2_accepts_column_beam_and_curtain_wall_creates() {
+        let (root, mut editor, mut service, _) = setup();
+        let creates = vec![
+            json!({"name":"column","story":0,"layer":0,"material":"concrete",
+                "geometry":{"type":"column","center":{"x":2.,"y":2.},
+                    "section":{"section":"circular","diameter":0.4},"height":3.,
+                    "bottom_offset":0.,"axis_rotation_degrees":0.}}),
+            json!({"name":"beam","story":1,"layer":0,"material":"concrete",
+                "geometry":{"type":"beam","start":{"x":0.,"y":0.},"end":{"x":6.,"y":0.},
+                    "width":0.3,"height":0.5,"top_offset":0.,"slant_angle_degrees":0.}}),
+            json!({"name":"curtain","story":0,"layer":0,"material":"concrete",
+                "geometry":{"type":"curtain_wall","spec":{"start":{"x":8.,"y":0.},
+                    "end":{"x":8.,"y":6.},"bottom_offset":0.,"height":3.,
+                    "column_count":3,"row_count":2,
+                    "boundary_frame":{"width_m":0.06,"depth_m":0.15},
+                    "mullion":{"width_m":0.05,"depth_m":0.12},
+                    "transom":{"width_m":0.05,"depth_m":0.12},
+                    "panel_thickness_m":0.006}}}),
+        ];
+        let request = v2_request(
+            &service,
+            &editor,
+            &crate::storage::new_document_identity(),
+            creates,
+            None,
+            false,
+            false,
+        );
+        let response = service.prepare_script(&editor, request);
+        assert!(response.get("error").is_none(), "{response}");
+        assert!(
+            service
+                .confirm_script(
+                    &mut editor,
+                    response["result"]["preview_id"].as_str().unwrap()
+                )
+                .get("error")
+                .is_none()
+        );
+        let record = editor.project.script_records.last().unwrap();
+        assert_eq!(record.outputs.len(), 3);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn v2_rerun_keeps_ids_and_removes_only_obsolete_untouched_outputs() {
+        let (root, mut editor, mut service, _) = setup();
+        let first_run = crate::storage::new_document_identity();
+        let first = v2_request(
+            &service,
+            &editor,
+            &first_run,
+            vec![wall_create("w1", 0.), wall_create("w2", 6.)],
+            None,
+            false,
+            false,
+        );
+        let response = service.prepare_script(&editor, first);
+        assert!(response.get("error").is_none(), "{response}");
+        assert!(
+            service
+                .confirm_script(
+                    &mut editor,
+                    response["result"]["preview_id"].as_str().unwrap()
+                )
+                .get("error")
+                .is_none()
+        );
+        let record = editor.project.script_records.last().unwrap().clone();
+        let w1 = record.outputs["w1"];
+        let w2 = record.outputs["w2"];
+
+        let second = v2_request(
+            &service,
+            &editor,
+            &crate::storage::new_document_identity(),
+            vec![wall_create("w1", 0.)],
+            Some(&first_run),
+            false,
+            true,
+        );
+        let response = service.prepare_script(&editor, second);
+        assert!(response.get("error").is_none(), "{response}");
+        assert!(
+            service
+                .confirm_script(
+                    &mut editor,
+                    response["result"]["preview_id"].as_str().unwrap()
+                )
+                .get("error")
+                .is_none()
+        );
+        let record = editor.project.script_records.last().unwrap();
+        assert_eq!(record.outputs["w1"], w1);
+        assert_eq!(record.removed_keys, vec!["w2".to_string()]);
+        assert!(editor.project.elements.iter().all(|e| e.id != w2));
         let _ = fs::remove_dir_all(root);
     }
 }

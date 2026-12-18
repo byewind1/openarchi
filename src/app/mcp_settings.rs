@@ -28,9 +28,9 @@ fn adapter_error_tail(log: &str) -> String {
 }
 
 fn short_runtime_path() -> PathBuf {
-    PathBuf::from("/tmp").join(format!(
+    std::env::temp_dir().join(format!(
         "oa-mcp-{}",
-        &crate::storage::new_document_identity()[..16]
+        &crate::storage::new_document_identity()[..8]
     ))
 }
 
@@ -63,8 +63,11 @@ pub(super) struct McpSettings {
     error: String,
     token: String,
     owns_endpoint: bool,
-    managed: bool,
-    authorized_project: Option<String>,
+    pub(super) managed: bool,
+    pub(super) authorized_project: Option<String>,
+    /// One-shot in-memory UI prompt set after a remote read-only write refusal.
+    /// Bound to document session + project identity; never persisted.
+    pub(super) write_request_pending: Option<(u64, String)>,
 }
 impl Drop for McpSettings {
     fn drop(&mut self) {
@@ -131,7 +134,7 @@ impl AtelierApp {
             return None;
         }
         Some(
-            if self.mcp_settings.child.is_none()
+            if self.automation.is_none()
                 || self.mcp_settings.authorized_project.as_deref()
                     != Some(self.host.document.editor.project_identity())
             {
@@ -232,29 +235,24 @@ impl AtelierApp {
                 .unwrap()
                 .set_write_enabled(false, &self.host.document.editor);
             self.mcp_settings.authorized_project = None;
+            self.mcp_settings.write_request_pending = None;
             let socket = self.automation.as_ref().unwrap().socket_path().to_owned();
             let bundle = std::env::current_exe().ok().and_then(|p| {
                 p.parent()?
                     .parent()
                     .map(|p| p.join("Resources/OpenArchiMCP"))
             });
+            // Packaged builds resolve the adapter from the bundle above; source
+            // checkouts resolve it from the working directory so a release
+            // binary never embeds the build machine's absolute path.
             let root = bundle
                 .filter(|p| p.join("tools/mcp-adapter/server.py").is_file())
-                .or_else(|| {
-                    #[cfg(debug_assertions)]
-                    {
-                        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-                    }
-                    #[cfg(not(debug_assertions))]
-                    {
-                        None
-                    }
-                })
-                .ok_or_else(|| {
-                    self.language
-                        .translate("Bundled MCP adapter is missing")
-                        .to_owned()
-                })?;
+                .unwrap_or_else(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .filter(|p| p.join("tools/mcp-adapter/server.py").is_file())
+                        .unwrap_or_else(|| PathBuf::from("."))
+                });
             let adapter = root.join("tools/mcp-adapter");
             let mut command = if adapter.join(".venv/bin/python").is_file() {
                 Command::new(adapter.join(".venv/bin/python"))
@@ -323,6 +321,7 @@ impl AtelierApp {
             }
         }
         self.mcp_settings.authorized_project = None;
+        self.mcp_settings.write_request_pending = None;
         self.mcp_settings.preferences.enabled = false;
         if let Err(e) = self.mcp_settings.persist() {
             self.mcp_settings.error = e;
@@ -335,8 +334,26 @@ impl AtelierApp {
     pub(super) fn refresh_mcp_permissions(&mut self) {
         let _ = self.mcp_settings.status();
         #[cfg(unix)]
+        {
+            if let Some((session, project)) = self.mcp_settings.write_request_pending.clone() {
+                let session_now = self.host.document.editor.document_session();
+                let project_now = self.host.document.editor.project_identity().to_owned();
+                let writable = self
+                    .automation
+                    .as_mut()
+                    .is_some_and(|e| e.changes().enabled());
+                if self.automation.is_none()
+                    || session != session_now
+                    || project != project_now
+                    || writable
+                {
+                    self.mcp_settings.write_request_pending = None;
+                }
+            }
+        }
+        #[cfg(unix)]
         if self.mcp_settings.managed
-            && (self.mcp_settings.child.is_none()
+            && (self.automation.is_none()
                 || self
                     .mcp_settings
                     .authorized_project
@@ -357,6 +374,133 @@ impl AtelierApp {
         #[cfg(not(unix))]
         {
             false
+        }
+    }
+    /// The user may always authorize while the local Unix socket is alive,
+    /// even when the optional HTTP adapter process is absent or has exited.
+    fn can_authorize_mcp_writes(&self, listening: bool) -> bool {
+        listening || self.local_stdio_available()
+    }
+    /// Same native authorization path used by the MCP settings checkbox.
+    pub(super) fn set_ai_project_write_access(&mut self, writable: bool) {
+        #[cfg(unix)]
+        {
+            if let Some(endpoint) = &mut self.automation {
+                endpoint.set_write_enabled(writable, &self.host.document.editor);
+            }
+            self.mcp_settings.authorized_project =
+                writable.then(|| self.host.document.editor.project_identity().to_owned());
+            self.mcp_settings.write_request_pending = None;
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = writable;
+        }
+    }
+    pub(super) fn authorize_ai_project_write(&mut self) {
+        self.set_ai_project_write_access(true);
+    }
+    pub(super) fn ignore_ai_project_write_request(&mut self) {
+        self.mcp_settings.write_request_pending = None;
+    }
+    #[cfg(unix)]
+    fn ai_write_enabled(&mut self) -> bool {
+        self.automation
+            .as_mut()
+            .is_some_and(|endpoint| endpoint.changes().enabled())
+    }
+    /// Small high-contrast chip for the top bar; clicking opens MCP settings.
+    pub(super) fn ai_access_chip(&mut self, ui: &mut Ui) {
+        #[cfg(unix)]
+        {
+            let writable = self.ai_write_enabled();
+            let (label, fill) = if writable {
+                ("AI writable", Color32::from_rgb(24, 112, 58))
+            } else {
+                ("AI read-only", Color32::from_rgb(126, 76, 16))
+            };
+            let response = ui.add(
+                Button::new(
+                    RichText::new(self.language.translate(label))
+                        .strong()
+                        .color(Color32::WHITE),
+                )
+                .fill(fill)
+                .stroke(Stroke::new(1.0, Color32::from_rgb(255, 255, 255)))
+                .corner_radius(4),
+            );
+            if response
+                .on_hover_text(self.language.translate("Open MCP settings"))
+                .clicked()
+            {
+                self.mcp_settings.open = true;
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = ui;
+        }
+    }
+    /// Non-blocking top banner: a read-only remote write attempt asks the user
+    /// for the current project's write grant. No model or recovery writes.
+    pub(super) fn agent_write_request_banner(&mut self, ui: &mut Ui) {
+        #[cfg(unix)]
+        {
+            if self.mcp_settings.write_request_pending.is_none() {
+                return;
+            }
+            let language = self.language;
+            egui::Panel::top("agent_write_request_banner")
+                .frame(
+                    Frame::new()
+                        .fill(Color32::from_rgb(125, 74, 12))
+                        .inner_margin(Margin::symmetric(12, 6)),
+                )
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(
+                                language.translate("External agent requests to edit this project"),
+                            )
+                            .strong()
+                            .color(Color32::WHITE),
+                        );
+                        if ui
+                            .add(
+                                Button::new(
+                                    RichText::new(language.translate("Allow current project"))
+                                        .strong()
+                                        .color(Color32::BLACK),
+                                )
+                                .fill(Color32::from_rgb(255, 214, 92))
+                                .stroke(Stroke::new(1.0, Color32::WHITE))
+                                .corner_radius(4),
+                            )
+                            .clicked()
+                        {
+                            self.authorize_ai_project_write();
+                        }
+                        if ui
+                            .add(
+                                Button::new(
+                                    RichText::new(language.translate("Ignore"))
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(Color32::from_rgb(88, 44, 26))
+                                .stroke(Stroke::new(1.0, Color32::WHITE))
+                                .corner_radius(4),
+                            )
+                            .clicked()
+                        {
+                            self.ignore_ai_project_write_request();
+                        }
+                    });
+                });
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = ui;
         }
     }
     pub(super) fn mcp_settings_window(&mut self, ctx: &Context) {
@@ -417,20 +561,38 @@ impl AtelierApp {
             });
             ui.label(language.translate("Stop the service before changing the port or folder. Start it to save these settings."));
             #[cfg(unix)] {
-                let can_authorize=listening || (!self.mcp_settings.managed && self.local_stdio_available());
+                let can_authorize = self.can_authorize_mcp_writes(listening);
                 let mut writable = self.automation.as_mut().is_some_and(|e| e.changes().enabled());
                 let task_control=self.host.operations.borrow().requires_object_task_control(&self.host.document.editor);
                 if task_control {ui.label(language.translate("Use the original object task controls to resume its scope"));}
-                if ui.add_enabled(can_authorize&&(!task_control||writable), Checkbox::new(&mut writable, language.translate("Allow AI to modify this project"))).changed() {
-                    if let Some(endpoint) = &mut self.automation { endpoint.set_write_enabled(writable, &self.host.document.editor); }
-                    self.mcp_settings.authorized_project = writable.then(||self.host.document.editor.project_identity().to_owned());
+                let mut toggled = false;
+                Frame::new()
+                    .fill(Color32::from_rgb(28, 74, 96))
+                    .stroke(Stroke::new(1.5, Color32::from_rgb(132, 208, 244)))
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(9, 7))
+                    .show(ui, |ui| {
+                        toggled = ui
+                            .add_enabled(
+                                can_authorize && (!task_control || writable),
+                                Checkbox::new(
+                                    &mut writable,
+                                    RichText::new(language.translate("Allow AI to modify this project"))
+                                        .strong()
+                                        .size(15.0)
+                                        .color(Color32::WHITE),
+                                ),
+                            )
+                            .changed();
+                    });
+                if toggled {
+                    self.set_ai_project_write_access(writable);
                 }
                 ui.label(language.translate("Starts read-only. Write permission resets when the app restarts or another project opens."));
                 if self.automation.as_mut().is_some_and(|e| { let changes=e.changes(); changes.enabled() && changes.write_authorization(&self.host.document.editor).is_err() }) {
                     ui.label(language.translate("Remote writes paused after a model edit. Reading a new revision does not renew permission."));
                     if ui.add_enabled(can_authorize&&!task_control, Button::new(language.translate("Authorize the current model state"))).clicked() {
-                        if let Some(endpoint)=&mut self.automation {endpoint.set_write_enabled(true,&self.host.document.editor);}
-                        self.mcp_settings.authorized_project=Some(self.host.document.editor.project_identity().to_owned());
+                        self.set_ai_project_write_access(true);
                     }
                 }
 
@@ -541,5 +703,57 @@ mod tests {
         let serialized = serde_json::to_value(&app.mcp_settings.preferences).unwrap();
         assert!(serialized.get("authorized_project").is_none());
         assert!(serialized.get("token").is_none());
+    }
+    #[test]
+    #[cfg(unix)]
+    fn http_adapter_down_keeps_local_socket_authorization_and_file_scope_usable() {
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        let root = std::env::temp_dir().join(format!(
+            "oa-mcp-socket-auth-{}",
+            &crate::storage::new_document_identity()[..16]
+        ));
+        let save = root.join("saves");
+        std::fs::create_dir_all(&save).unwrap();
+        app.mcp_settings.managed = true;
+        app.mcp_settings.preferences.project_dir = save.display().to_string();
+        app.mcp_settings.child = None; // HTTP adapter absent or exited.
+        app.automation = Some(
+            crate::automation_ipc::Endpoint::bind_for_host(
+                root.join("ipc/app.sock"),
+                false,
+                Some(root.join("journal")),
+                &mut app.host,
+            )
+            .unwrap(),
+        );
+        let identity = app.host.document.editor.project_identity().to_owned();
+        app.mcp_settings.authorized_project = None;
+        assert!(matches!(
+            app.mcp_file_scope(),
+            Some(Err("WRITE_NOT_AUTHORIZED"))
+        ));
+        assert!(app.can_authorize_mcp_writes(false));
+        app.set_ai_project_write_access(true);
+        assert_eq!(
+            app.mcp_settings.authorized_project.as_deref(),
+            Some(identity.as_str())
+        );
+        assert!(app.automation.as_mut().unwrap().changes().enabled());
+        app.refresh_mcp_permissions();
+        assert_eq!(
+            app.mcp_settings.authorized_project.as_deref(),
+            Some(identity.as_str()),
+            "a missing HTTP child must not clear the native socket grant"
+        );
+        assert!(app.automation.as_mut().unwrap().changes().enabled());
+        let scope = app
+            .mcp_file_scope()
+            .expect("managed scope")
+            .expect("authorized scope");
+        assert_eq!(scope, save.canonicalize().unwrap());
+        assert!(app.mcp_settings.child.is_none());
+        app.automation = None;
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

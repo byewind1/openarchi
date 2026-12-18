@@ -93,7 +93,7 @@ mod report_template_product_path {
             let input = if let Some(path) = std::env::var_os("OPENARCHI_REPORT_PROJECT") {
                 PathBuf::from(path)
             } else {
-                let mut e = Editor::new(storage::synthetic_building_fixture());
+                let mut e = Editor::new(storage::legacy_villa_fixture());
                 for story in [0, 1] {
                     e.apply(ModelCommand::Diagram {
                         edit: Edit::Create {
@@ -333,12 +333,12 @@ mod report_template_product_path {
             diagrams::{Definition, Domain, Edit},
         };
         use serde_json::json;
-        let root = PathBuf::from("/tmp").join(format!(
+        let root = std::env::temp_dir().join(format!(
             "oa-rpt-{}",
             &storage::new_document_identity()[..12]
         ));
         std::fs::create_dir(&root).unwrap();
-        let mut e = Editor::new(storage::synthetic_building_fixture());
+        let mut e = Editor::new(storage::legacy_villa_fixture());
         e.apply(ModelCommand::Diagram {
             edit: Edit::Create {
                 name: "Actual source figure".into(),

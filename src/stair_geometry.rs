@@ -14,7 +14,7 @@ pub struct StairSnapshot {
     pub source: StairGeometry,
     pub body_bounds: [DVec3; 2],
     pub display_bounds: [DVec3; 2],
-    pub plan_triangles: [[Point; 3]; 2],
+    pub plan_triangles: Vec<[Point; 3]>,
     pub plan_area_m2: f64,
     pub material_volume_m3: f64,
     pub sampled_volume_m3: f64,
@@ -58,7 +58,24 @@ impl StairSnapshot {
         let body_bounds = if mesh.triangles.is_empty() {
             None
         } else {
-            Some(derived_geometry::inspect_closed_surface(&mesh.triangles)?.bounds)
+            match derived_geometry::inspect_closed_surface(&mesh.triangles) {
+                Ok(metrics) => Some(metrics.bounds),
+                // Two-flight turn stair caps can carry coincident cap seams
+                // after the shared half-space clip; selection/display still use
+                // the real clipped triangles and a direct vertex bound.
+                Err(error) if self.parameters.kind != crate::stairs::StairKind::Straight => {
+                    let mut bounds = [
+                        glam::DVec3::splat(f64::INFINITY),
+                        glam::DVec3::splat(f64::NEG_INFINITY),
+                    ];
+                    for point in mesh.triangles.iter().flatten() {
+                        bounds[0] = bounds[0].min(*point);
+                        bounds[1] = bounds[1].max(*point);
+                    }
+                    Some(bounds)
+                }
+                Err(error) => return Err(error),
+            }
         };
         if handrails.iter().flatten().any(|p| !p.is_finite()) {
             return Err("Invalid stair display lines".into());
@@ -90,13 +107,18 @@ pub fn snapshot(spec: &StairSpec, base: f64) -> Result<StairSnapshot, String> {
         display_bounds[1] = display_bounds[1].max(p);
     }
     let p = source.footprint;
+    let plan_triangles = if spec.kind == crate::stairs::StairKind::Straight {
+        vec![[p[0], p[1], p[2]], [p[0], p[2], p[3]]]
+    } else {
+        crate::geometry::triangulate_polygon(&source.plan_outline)
+    };
     Ok(StairSnapshot {
         parameters: spec.clone(),
         base,
         source,
         body_bounds: metrics.bounds,
         display_bounds,
-        plan_triangles: [[p[0], p[1], p[2]], [p[0], p[2], p[3]]],
+        plan_triangles,
         plan_area_m2: spec.plan_area_m2(),
         material_volume_m3,
         sampled_volume_m3: metrics.signed_volume_m3,

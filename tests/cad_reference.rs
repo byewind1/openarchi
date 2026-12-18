@@ -91,12 +91,11 @@ fn same_transform_and_locked_snap_are_undoable_portable_and_excluded_from_elemen
     storage::save(&editor.project, &path).unwrap();
     let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(raw["schema_version"], 35);
-    assert!(
-        raw["drawings"]["cad_sources"][0]["original"]["path"]
-            .as_str()
-            .unwrap()
-            .starts_with("project.json.assets/")
-    );
+    let stored = raw["drawings"]["cad_sources"][0]["original"]["path"]
+        .as_str()
+        .unwrap()
+        .replace('\\', "/");
+    assert!(stored.starts_with("project.json.assets/"));
     let moved = f.0.join("moved");
     fs::create_dir(&moved).unwrap();
     fs::rename(

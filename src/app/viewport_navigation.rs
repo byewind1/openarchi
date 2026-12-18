@@ -1442,7 +1442,7 @@ mod tests {
         let target = a.camera.target;
         frame(&ctx, &mut a, vec![], true);
         assert!(
-            (a.camera.target - target).length() < 1e-9,
+            (a.camera.target - target).length() < 1e-12,
             "released movement key stops"
         );
         frame(&ctx, &mut a, vec![key(Key::Escape, true)], true);

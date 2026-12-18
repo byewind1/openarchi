@@ -12,7 +12,7 @@ use std::rc::Rc;
 #[test]
 fn native_report_without_task_cannot_admit_geometry_or_other_drawing_edits() {
     use atelier_bim::diagrams::{self, Definition, Domain, Edit};
-    let mut e = Editor::new(common::synthetic_building_98());
+    let mut e = Editor::new(common::legacy_villa_98());
     e.apply(ModelCommand::Diagram {
         edit: Edit::Create {
             name: "Existing model figure".into(),
@@ -117,7 +117,7 @@ fn native_confirmation_without_transport_is_durable_and_original_request_survive
         storage::new_document_identity()
     ));
     std::fs::create_dir(&root).unwrap();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     host.configure_operation_journal(Some(root.join("journal")))
         .unwrap();
     let before = host.document.editor.project.clone();
@@ -210,7 +210,7 @@ fn native_confirmation_rejects_stale_previews_and_unavailable_durability() {
         storage::new_document_identity()
     ));
     std::fs::create_dir(&root).unwrap();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let task = storage::new_document_identity();
     let prepared = proposal(&host, &task);
     let before = host.document.editor.project.clone();
@@ -289,7 +289,7 @@ fn native_figure_without_design_task_is_durable_and_reopens_under_original_opera
         storage::new_document_identity()
     ));
     std::fs::create_dir(&root).unwrap();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let before = host.document.editor.project.clone();
     assert!(before.design_process.task().is_none());
     let missing = host.confirm_task_prepared(
@@ -348,7 +348,7 @@ fn native_no_task_figure_admission_rejects_model_mixed_edits_and_stale_user_stat
         storage::new_document_identity()
     ));
     std::fs::create_dir(&root).unwrap();
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     host.configure_operation_journal(Some(root.join("journal")))
         .unwrap();
     let before = host.document.editor.project.clone();
@@ -404,7 +404,7 @@ fn native_no_task_figure_admission_rejects_model_mixed_edits_and_stale_user_stat
 fn standalone_reply_is_native_metadata_and_cannot_admit_unrelated_geometry() {
     use atelier_bim::design_process::intent::{Claim, ClaimKind};
     use atelier_bim::evidence::{EvidenceEdit, Target, topics};
-    let mut host = ApplicationHost::new(common::synthetic_building_98());
+    let mut host = ApplicationHost::new(common::legacy_villa_98());
     let root = std::env::temp_dir().join(format!(
         "oa-native-reply-{}",
         storage::new_document_identity()

@@ -30,6 +30,50 @@ impl AtelierApp {
                     ui.label(&s.name);
                 }
             }
+            Mode::ReviewSpatialPatch {
+                review_id,
+                task_id,
+                option,
+                story,
+                mass_ids,
+                ..
+            } => {
+                ui.label(l.translate(
+                    "Permission: one bounded height/bottom-offset patch on the reviewed members only",
+                ));
+                if let Some(t) = p.design_process.tasks.iter().find(|t| t.id == *task_id) {
+                    if let Some(c) = t.candidates.iter().find(|c| c.option == *option) {
+                        ui.label(format!("{} · {:?}", c.name, c.initial_mass_ids));
+                    }
+                }
+                if let Some(s) = p.stories.iter().find(|s| s.id == *story) {
+                    ui.label(&s.name);
+                }
+                ui.small(format!(
+                    "{} · {}",
+                    review_id[..12.min(review_id.len())].to_string(),
+                    format_args!("{:?}", mass_ids)
+                ));
+            }
+            Mode::ReviewElementPatch {
+                review_id,
+                object_ids,
+                allowed_fields,
+                ..
+            } => {
+                ui.label(l.translate(
+                    "Permission: one bounded outline/height/thickness patch on the reviewed frozen members only",
+                ));
+                ui.small(
+                    l.translate("No other object, metadata field or project state may change"),
+                );
+                ui.monospace(format!(
+                    "{} · {:?} · {:?}",
+                    review_id[..12.min(review_id.len())].to_string(),
+                    object_ids,
+                    allowed_fields
+                ));
+            }
             Mode::CreateLinkedSpace {
                 mass,
                 zone,

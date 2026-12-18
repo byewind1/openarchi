@@ -439,7 +439,7 @@ fn default_application_endpoint_rechecks_cited_runs_and_preserves_original_ident
         host.document.editor = editor;
         let before = host.document.editor.project.clone();
         let revision = host.document.editor.revision;
-        let socket = PathBuf::from("/tmp")
+        let socket = std::env::temp_dir()
             .join(format!("oa-ce-{}", &storage::new_document_identity()[..12]))
             .join("app.sock");
         let mut ep = Endpoint::bind_application(socket.clone(), &mut host).unwrap();
@@ -656,7 +656,7 @@ fn default_application_endpoint_rechecks_cited_runs_and_preserves_original_ident
     host.document.editor = editor;
     let before = host.document.editor.project.clone();
     let revision = host.document.editor.revision;
-    let socket = PathBuf::from("/tmp")
+    let socket = std::env::temp_dir()
         .join(format!("oa-ce-{}", &storage::new_document_identity()[..12]))
         .join("app.sock");
     let mut ep = Endpoint::bind_application(socket.clone(), &mut host).unwrap();
@@ -909,7 +909,7 @@ fn shared_native_endpoint_queries_current_originals_on_the_background_reader() {
     let (root, editor, mut repo) = fixture();
     let mut host = atelier_bim::application_host::ApplicationHost::new(editor.project.clone());
     host.document.editor = editor;
-    let socket = PathBuf::from("/tmp")
+    let socket = std::env::temp_dir()
         .join(format!("oa-cq-{}", &storage::new_document_identity()[..12]))
         .join("app.sock");
     let mut endpoint =

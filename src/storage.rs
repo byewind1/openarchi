@@ -1,6 +1,6 @@
 use crate::model::{ModelAdapter, Project};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub struct JsonAdapter;
 pub const MAX_PROJECT_BYTES: u64 = 32 * 1024 * 1024;
@@ -13,11 +13,22 @@ fn bounded_project_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 /// Bundled editable example; never binds saves to the preserved source asset.
 pub fn startup_example() -> Project {
-    crate::samples::concept_study()
+    JsonAdapter
+        .import(include_bytes!(
+            "../assets/examples/nanting-villa.openarchi.json"
+        ))
+        .expect("bundled villa must pass the project import validator")
 }
+
+/// Fixed pre-option scene for unit scenarios whose geometry/IDs are part of
+/// their contract. Current startup is separately tested with the shipped asset.
 #[cfg(test)]
-pub(crate) fn synthetic_building_fixture() -> Project {
-    crate::samples::building()
+pub(crate) fn legacy_villa_fixture() -> Project {
+    JsonAdapter
+        .import(include_bytes!(
+            "../assets/examples/archive/nanting-villa-zones-20261108.openarchi.json"
+        ))
+        .expect("archived public test scene must remain valid")
 }
 impl ModelAdapter for JsonAdapter {
     fn format_name(&self) -> &str {
@@ -28,6 +39,271 @@ impl ModelAdapter for JsonAdapter {
             return Err("Project exceeds 32 MB demo limit".into());
         }
         let mut p: Project = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if needs_stair_turn_format(&p) || p.schema_version == 63 {
+            if p.schema_version != 63 || !needs_stair_turn_format(&p) {
+                return Err("L/U turn stairs require native document version 63".into());
+            }
+            p.schema_version = if needs_modern_facade_format(&p) {
+                62
+            } else if needs_ramp_format(&p) {
+                61
+            } else if needs_direction2_v60_format(&p) {
+                60
+            } else {
+                direction2_lower_version(&p)
+            };
+        }
+        if needs_modern_facade_format(&p) || p.schema_version == 62 {
+            if p.schema_version != 62 || !needs_modern_facade_format(&p) {
+                return Err(
+                    "Curved/dual-surface curtain walls and Wall opening Void require native document version 62".into(),
+                );
+            }
+            p.schema_version = if needs_ramp_format(&p) {
+                61
+            } else if needs_direction2_v60_format(&p) {
+                60
+            } else {
+                direction2_lower_version(&p)
+            };
+        }
+        if needs_ramp_format(&p) || p.schema_version == 61 {
+            if p.schema_version != 61 || !needs_ramp_format(&p) {
+                return Err("Native ramps require native document version 61".into());
+            }
+            p.schema_version = if needs_direction2_v60_format(&p) {
+                60
+            } else {
+                direction2_lower_version(&p)
+            };
+        }
+        if needs_direction2_v60_format(&p) || p.schema_version == 60 {
+            if p.schema_version != 60 || !needs_direction2_v60_format(&p) {
+                return Err(
+                    "Script modeling v2 records and R2 architectural reviews require native document version 60"
+                        .into(),
+                );
+            }
+            p.schema_version = direction2_lower_version(&p);
+        }
+        if needs_extended_publication_format(&p) || p.schema_version == 59 {
+            if p.schema_version != 59 || !needs_extended_publication_format(&p) {
+                return Err(
+                    "Multi-source publication layouts require native document version 59".into(),
+                );
+            }
+            p.schema_version = if needs_review_format(&p) {
+                58
+            } else if needs_batch3_viewpoints_format(&p) {
+                57
+            } else if needs_batch2_design_format(&p) {
+                56
+            } else if needs_viewpoints_format(&p) {
+                55
+            } else if needs_curtain_wall_format(&p) {
+                54
+            } else if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_review_format(&p) || p.schema_version == 58 {
+            if p.schema_version != 58 || !needs_review_format(&p) {
+                return Err("Design reviews require native document version 58".into());
+            }
+            p.schema_version = if needs_batch3_viewpoints_format(&p) {
+                57
+            } else if needs_batch2_design_format(&p) {
+                56
+            } else if needs_viewpoints_format(&p) {
+                55
+            } else if needs_curtain_wall_format(&p) {
+                54
+            } else if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_batch3_viewpoints_format(&p) || p.schema_version == 57 {
+            if p.schema_version != 57 || !needs_batch3_viewpoints_format(&p) {
+                return Err(
+                    "Persistent Section, Elevation, Interior Elevation, Detail, 3D Document and Placed Drawing items require document version 57"
+                        .into(),
+                );
+            }
+            p.schema_version = if needs_batch2_design_format(&p) {
+                56
+            } else if needs_viewpoints_format(&p) {
+                55
+            } else if needs_curtain_wall_format(&p) {
+                54
+            } else if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_batch2_design_format(&p) || p.schema_version == 56 {
+            if p.schema_version != 56 || !needs_batch2_design_format(&p) {
+                return Err(
+                    "Native Void Opening, Wall End, Corner-Window, Skylight, Mesh and Shell elements require document version 56"
+                        .into(),
+                );
+            }
+            p.schema_version = if needs_viewpoints_format(&p) {
+                55
+            } else if needs_curtain_wall_format(&p) {
+                54
+            } else if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_viewpoints_format(&p) || p.schema_version == 55 {
+            if p.schema_version != 55 || !needs_viewpoints_format(&p) {
+                return Err("Persistent Camera viewpoints require document version 55".into());
+            }
+            p.schema_version = if needs_curtain_wall_format(&p) {
+                54
+            } else if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_curtain_wall_format(&p) || p.schema_version == 54 {
+            if p.schema_version != 54 || !needs_curtain_wall_format(&p) {
+                return Err("Native Curtain Wall elements require document version 54".into());
+            }
+            p.schema_version = if needs_lamp_format(&p) {
+                53
+            } else if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
+        if needs_lamp_format(&p) || p.schema_version == 53 {
+            if p.schema_version != 53 || !needs_lamp_format(&p) {
+                return Err("Native Lamp fixtures require document version 53".into());
+            }
+            p.schema_version = if needs_morph_format(&p) {
+                52
+            } else if needs_grid_element_format(&p) {
+                51
+            } else if needs_spline_format(&p) {
+                50
+            } else if needs_annotation_format(&p) {
+                49
+            } else if needs_railing_format(&p) {
+                48
+            } else if !p.drawings.publication.is_empty() {
+                47
+            } else if needs_imported_surface_format(&p) {
+                46
+            } else if needs_gsm_format(&p) {
+                45
+            } else {
+                native_version_without_gsm(&p)
+            };
+        }
         if needs_morph_format(&p) || p.schema_version == 52 {
             if p.schema_version != 52 || !needs_morph_format(&p) {
                 return Err("Native Morph meshes require document version 52".into());
@@ -656,6 +932,14 @@ impl ModelAdapter for JsonAdapter {
             && !needs_spline_format(p)
             && !needs_grid_element_format(p)
             && !needs_morph_format(p)
+            && !needs_lamp_format(p)
+            && !needs_curtain_wall_format(p)
+            && !needs_viewpoints_format(p)
+            && !needs_batch2_design_format(p)
+            && !needs_batch3_viewpoints_format(p)
+            && !needs_ramp_format(p)
+            && !needs_modern_facade_format(p)
+            && !needs_stair_turn_format(p)
         {
             return bounded_project_bytes(serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?);
         }
@@ -663,7 +947,29 @@ impl ModelAdapter for JsonAdapter {
         if let Some(id) = p.job_archive.project_id() {
             value["_openarchi_document_id"] = serde_json::json!(id);
         }
-        value["schema_version"] = serde_json::json!(if needs_morph_format(p) {
+        value["schema_version"] = serde_json::json!(if needs_stair_turn_format(p) {
+            63
+        } else if needs_modern_facade_format(p) {
+            62
+        } else if needs_ramp_format(p) {
+            61
+        } else if needs_direction2_v60_format(p) {
+            60
+        } else if needs_extended_publication_format(p) {
+            59
+        } else if needs_review_format(p) {
+            58
+        } else if needs_batch3_viewpoints_format(p) {
+            57
+        } else if needs_batch2_design_format(p) {
+            56
+        } else if needs_viewpoints_format(p) {
+            55
+        } else if needs_curtain_wall_format(p) {
+            54
+        } else if needs_lamp_format(p) {
+            53
+        } else if needs_morph_format(p) {
             52
         } else if needs_grid_element_format(p) {
             51
@@ -706,6 +1012,130 @@ impl ModelAdapter for JsonAdapter {
         });
         bounded_project_bytes(serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?)
     }
+}
+fn needs_batch3_viewpoints_format(p: &Project) -> bool {
+    p.drawings.viewpoints.has_extended_content()
+}
+fn needs_extended_publication_format(p: &Project) -> bool {
+    p.drawings
+        .publication
+        .layouts
+        .iter()
+        .any(|l| l.source.is_some())
+}
+fn needs_direction2_v60_format(p: &Project) -> bool {
+    p.script_records.iter().any(|r| r.needs_v2_format())
+        || p.design_process
+            .reviews
+            .iter()
+            .any(|r| r.script_run_id.is_some())
+        || p.design_process.review_snapshots.values().any(|s| {
+            s.elements
+                .iter()
+                .any(|e| crate::design_process::review::is_architecture_shape(&e.shape))
+        })
+        || p.evidence
+            .topics
+            .iter()
+            .flat_map(|topic| &topic.exchanges)
+            .filter_map(|exchange| exchange.assignment.as_ref())
+            .any(|assignment| {
+                matches!(
+                    assignment.mode,
+                    crate::evidence::topic_tasks::Mode::ReviewElementPatch { .. }
+                )
+            })
+}
+/// Native L/U two-flight stairs. Straight stairs keep the historic field set
+/// and serialisation exactly; only a non-default `kind` opens a v63 document.
+fn needs_stair_turn_format(p: &Project) -> bool {
+    p.elements.iter().any(|element| {
+        matches!(&element.shape, crate::model::Shape::Stair { spec } if !spec.kind.is_straight())
+    })
+}
+/// P1 persisted fields: curved or dual-surface CurtainWall and frameless
+/// Wall opening Void. A custom surface library entry alone is not a new
+/// format feature (old documents already own SurfaceId tables).
+fn needs_modern_facade_format(p: &Project) -> bool {
+    p.elements.iter().any(|element| match &element.shape {
+        crate::model::Shape::Opening { kind, .. } => *kind == crate::model::OpeningKind::Void,
+        crate::model::Shape::CurtainWall { spec } => {
+            spec.arc.is_some() || spec.frame_surface.is_some() || spec.panel_surface.is_some()
+        }
+        _ => false,
+    })
+}
+/// Immediate lower format for a v60 document, preserving the existing v59→v44 chain.
+fn needs_ramp_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|element| matches!(element.shape, crate::model::Shape::Ramp { .. }))
+}
+fn direction2_lower_version(p: &Project) -> u32 {
+    if needs_extended_publication_format(p) {
+        59
+    } else if needs_review_format(p) {
+        58
+    } else if needs_batch3_viewpoints_format(p) {
+        57
+    } else if needs_batch2_design_format(p) {
+        56
+    } else if needs_viewpoints_format(p) {
+        55
+    } else if needs_curtain_wall_format(p) {
+        54
+    } else if needs_lamp_format(p) {
+        53
+    } else if needs_morph_format(p) {
+        52
+    } else if needs_grid_element_format(p) {
+        51
+    } else if needs_spline_format(p) {
+        50
+    } else if needs_annotation_format(p) {
+        49
+    } else if needs_railing_format(p) {
+        48
+    } else if !p.drawings.publication.is_empty() {
+        47
+    } else if needs_imported_surface_format(p) {
+        46
+    } else if needs_gsm_format(p) {
+        45
+    } else {
+        native_version_without_gsm(p)
+    }
+}
+fn needs_review_format(p: &Project) -> bool {
+    !p.design_process.reviews.is_empty()
+        || !p.design_process.review_feedbacks.is_empty()
+        || !p.design_process.review_snapshots.is_empty()
+}
+fn needs_batch2_design_format(p: &Project) -> bool {
+    p.elements.iter().any(|e| {
+        matches!(
+            e.shape,
+            crate::model::Shape::VoidOpening { .. }
+                | crate::model::Shape::WallEnd { .. }
+                | crate::model::Shape::CornerWindow { .. }
+                | crate::model::Shape::Skylight { .. }
+                | crate::model::Shape::Mesh { .. }
+                | crate::model::Shape::Shell { .. }
+        )
+    })
+}
+fn needs_viewpoints_format(p: &Project) -> bool {
+    !p.drawings.viewpoints.cameras.is_empty()
+}
+fn needs_curtain_wall_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::CurtainWall { .. }))
+}
+fn needs_lamp_format(p: &Project) -> bool {
+    p.elements
+        .iter()
+        .any(|e| matches!(e.shape, crate::model::Shape::Lamp { .. }))
 }
 fn needs_morph_format(p: &Project) -> bool {
     p.elements
@@ -760,30 +1190,6 @@ fn native_version_without_gsm(p: &Project) -> u32 {
         38
     } else {
         native_version_without_trace(p)
-    }
-}
-/// Use portable separators for asset references written into a document.
-pub(crate) fn portable_asset_path(directory: &Path, filename: &std::ffi::OsStr) -> PathBuf {
-    let path = directory.join(filename);
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::{OsStrExt, OsStringExt};
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .map(|unit| {
-                if unit == b'\\' as u16 {
-                    b'/' as u16
-                } else {
-                    unit
-                }
-            })
-            .collect();
-        PathBuf::from(std::ffi::OsString::from_wide(&wide))
-    }
-    #[cfg(not(windows))]
-    {
-        path
     }
 }
 fn previous_native_version(p: &Project) -> u32 {
@@ -886,10 +1292,8 @@ fn save_impl(
         for page in &mut portable.drawings.pages {
             let bytes = crate::drawings::verified_bytes(page)?;
             let stored = crate::drawings::store(&bytes, &parent.join(&assets_name))?;
-            page.path = portable_asset_path(
-                Path::new(&assets_name),
-                stored.file_name().ok_or("Invalid asset path")?,
-            );
+            page.path =
+                Path::new(&assets_name).join(stored.file_name().ok_or("Invalid asset path")?);
         }
     }
     let mut bytes = JsonAdapter.export(&portable)?;

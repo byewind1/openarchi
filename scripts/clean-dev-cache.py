@@ -52,7 +52,7 @@ def inspect_processes(data):
         if command in {b"cargo", b"rustc", b"rustdoc"} or (
             command.startswith((b"python", b"sh", b"bash", b"zsh"))
             and any(token in args.split() for token in (
-                b"scripts/ac29-workflow.py", b"scripts/package-macos.sh",
+                b"scripts/package-macos.sh",
                 b"./scripts/package-macos.sh", b"./scripts/cargo.sh"))
         ) or os.fsencode(str(ROOT / "target/debug") + "/") in line:
             raise RuntimeError(f"Active build/test process {parts[0].decode('ascii')} ({os.fsdecode(command)}); no cleanup performed")

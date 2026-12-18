@@ -34,15 +34,17 @@ pub struct Story {
 pub enum OpeningKind {
     Door,
     Window,
+    Void,
 }
 
 impl OpeningKind {
-    pub const ALL: [Self; 2] = [Self::Door, Self::Window];
+    pub const ALL: [Self; 3] = [Self::Door, Self::Window, Self::Void];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Door => "Door",
             Self::Window => "Window",
+            Self::Void => "Void",
         }
     }
 
@@ -57,6 +59,11 @@ impl OpeningKind {
                 width: 1.2,
                 height: 1.4,
                 sill: 0.9,
+            },
+            Self::Void => OpeningDefaults {
+                width: 1.2,
+                height: 1.4,
+                sill: 0.0,
             },
         }
     }
@@ -87,6 +94,30 @@ impl OpeningDefaults {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Shape {
+    VoidOpening {
+        spec: crate::void_opening::VoidOpeningSpec,
+    },
+    WallEnd {
+        spec: crate::wall_end::WallEndSpec,
+    },
+    CornerWindow {
+        spec: crate::corner_window::CornerWindowSpec,
+    },
+    Skylight {
+        spec: crate::skylight::SkylightSpec,
+    },
+    Mesh {
+        spec: crate::mesh_element::MeshSpec,
+    },
+    Shell {
+        spec: crate::shell_element::ShellSpec,
+    },
+    CurtainWall {
+        spec: crate::curtain_wall::CurtainWallSpec,
+    },
+    Lamp {
+        spec: crate::lamp::LampSpec,
+    },
     Morph {
         spec: crate::morph::MorphSpec,
     },
@@ -154,6 +185,9 @@ pub enum Shape {
     Stair {
         spec: StairSpec,
     },
+    Ramp {
+        spec: crate::ramp::RampSpec,
+    },
     Polyline {
         points: Vec<Point>,
         /// One optional exact circular arc per consecutive point pair.
@@ -176,7 +210,7 @@ pub enum Shape {
 
 /// Exact circular-arc definition for a Polyline edge. Radius and branch flags
 /// reconstruct the circle from the edge endpoints; no tessellation is stored.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ArcSegment {
     pub radius: f64,
     pub clockwise: bool,
@@ -277,6 +311,14 @@ impl Element {
 
     pub fn kind(&self) -> &'static str {
         match self.shape {
+            Shape::VoidOpening { .. } => "Void Opening",
+            Shape::WallEnd { .. } => "Wall End",
+            Shape::CornerWindow { .. } => "Corner-Window",
+            Shape::Skylight { .. } => "Skylight",
+            Shape::Mesh { .. } => "Mesh",
+            Shape::Shell { .. } => "Shell",
+            Shape::CurtainWall { .. } => "Curtain Wall",
+            Shape::Lamp { .. } => "Lamp",
             Shape::Morph { .. } => "Morph",
             Shape::GsmObject { .. } => "GSM object",
             Shape::Railing { .. } => "Railing",
@@ -288,6 +330,7 @@ impl Element {
             Shape::Wall { .. } => "Wall",
             Shape::Slab { .. } => "Slab",
             Shape::Stair { .. } => "Stair",
+            Shape::Ramp { .. } => "Ramp",
             Shape::Drafting { ref spec } => match &spec.geometry {
                 crate::drafting::DraftingGeometry::Annotation { spec } => spec.kind_name(),
                 crate::drafting::DraftingGeometry::Spline { .. } => "Spline",
@@ -300,6 +343,18 @@ impl Element {
     }
     pub fn thickness(&self) -> f64 {
         match self.shape {
+            Shape::VoidOpening { ref spec } => spec.extrusion_length_m,
+            Shape::WallEnd { ref spec } => spec.width_m,
+            Shape::CornerWindow { ref spec } => spec.frame_depth_m,
+            Shape::Skylight { ref spec } => spec.frame_depth_m,
+            Shape::Mesh { ref spec } => spec.skirt_depth_m,
+            Shape::Shell { ref spec } => spec.thickness_m,
+            Shape::CurtainWall { ref spec } => spec
+                .boundary_frame
+                .depth_m
+                .max(spec.mullion.depth_m)
+                .max(spec.transom.depth_m),
+            Shape::Lamp { .. } => 0.,
             Shape::Morph { .. } => 0.,
             Shape::Railing { ref spec } => spec.post_width.max(spec.rail_width),
             Shape::GsmObject { .. } => 0.,
@@ -313,11 +368,24 @@ impl Element {
             },
             Shape::Wall { thickness, .. } | Shape::Slab { thickness, .. } => thickness,
             Shape::Stair { ref spec } => spec.slab_thickness,
+            Shape::Ramp { ref spec } => spec.slab_thickness,
             Shape::Drafting { .. } | Shape::Polyline { .. } | Shape::Opening { .. } => 0.,
         }
     }
     pub fn area(&self) -> f64 {
         match self.shape {
+            Shape::VoidOpening { ref spec } => {
+                spec.snapshot(0.).map(|s| s.nominal_area_m2).unwrap_or(0.)
+            }
+            Shape::WallEnd { ref spec } => spec.extension_m * spec.width_m,
+            Shape::CornerWindow { ref spec } => {
+                (spec.wing1_length_m + spec.wing2_length_m) * spec.height_m
+            }
+            Shape::Skylight { ref spec } => spec.width_m * spec.length_m,
+            Shape::Mesh { ref spec } => spec.snapshot(0.).map(|s| s.plan_area_m2).unwrap_or(0.),
+            Shape::Shell { ref spec } => spec.snapshot(0.).map(|s| s.surface_area_m2).unwrap_or(0.),
+            Shape::CurtainWall { ref spec } => spec.plan_length_m() * spec.height,
+            Shape::Lamp { .. } => 0.,
             // Total triangle surface area, not projected area or a hull.
             Shape::Morph { ref spec } => spec.surface_area_m2().unwrap_or(0.),
             // Length is the nominal railing measure; no area union is claimed.
@@ -337,6 +405,7 @@ impl Element {
             Shape::Wall { height, .. } => crate::wall_geometry::reference_length(self) * height,
             Shape::Slab { .. } => crate::slab_geometry::actual_area(self),
             Shape::Stair { ref spec } => spec.plan_area_m2(),
+            Shape::Ramp { ref spec } => spec.plan_area_m2(),
             Shape::Polyline {
                 ref points,
                 ref arcs,
@@ -352,6 +421,14 @@ impl Element {
             return;
         }
         match &mut self.shape {
+            Shape::VoidOpening { spec } => spec.translate_unchecked(d),
+            Shape::WallEnd { spec } => spec.translate_unchecked(d),
+            Shape::CornerWindow { spec } => spec.translate_unchecked(d),
+            Shape::Skylight { spec } => spec.translate_unchecked(d),
+            Shape::Mesh { spec } => spec.translate_unchecked(d),
+            Shape::Shell { spec } => spec.translate_unchecked(d),
+            Shape::CurtainWall { spec } => spec.translate_unchecked(d),
+            Shape::Lamp { spec } => spec.translate_unchecked(d),
             Shape::Morph { spec } => spec.translate_unchecked(d),
             Shape::GsmObject { spec } => spec.moved(d),
             Shape::Railing { spec } => {
@@ -379,6 +456,12 @@ impl Element {
                 max.y += d.y;
             }
             Shape::Stair { spec } => {
+                spec.start.x += d.x;
+                spec.start.y += d.y;
+                spec.end.x += d.x;
+                spec.end.y += d.y;
+            }
+            Shape::Ramp { spec } => {
                 spec.start.x += d.x;
                 spec.start.y += d.y;
                 spec.end.x += d.x;
@@ -457,6 +540,11 @@ pub struct Project {
     /// project like the AC29 Element Transfer Settings dialog.
     #[serde(default)]
     pub transfer_settings: crate::transfer::TransferSettings,
+    /// Saved interactive schedule definitions; rows are always recomputed
+    /// queries over the authoritative model, never stored copies. Skipped when
+    /// empty so canonical project hashes of pre-schedule artifacts stay stable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schedules: Vec<crate::schedule::ScheduleDefinition>,
 }
 impl Default for Project {
     fn default() -> Self {
@@ -483,6 +571,7 @@ impl Default for Project {
             name: "Courtyard House".into(),
             next_id: 1,
             transfer_settings: crate::transfer::TransferSettings::default(),
+            schedules: Vec::new(),
             stories: vec![
                 Story {
                     id: 0,
@@ -565,6 +654,14 @@ impl Project {
         let id = self.next_id;
         self.next_id += 1;
         let kind = match shape {
+            Shape::VoidOpening { .. } => "Void Opening",
+            Shape::WallEnd { .. } => "Wall End",
+            Shape::CornerWindow { .. } => "Corner-Window",
+            Shape::Skylight { .. } => "Skylight",
+            Shape::Mesh { .. } => "Mesh",
+            Shape::Shell { .. } => "Shell",
+            Shape::CurtainWall { .. } => "Curtain Wall",
+            Shape::Lamp { .. } => "Lamp",
             Shape::Morph { .. } => "Morph",
             Shape::GsmObject { .. } => "GSM object",
             Shape::Railing { .. } => "Railing",
@@ -576,6 +673,7 @@ impl Project {
             Shape::Wall { .. } => "Wall",
             Shape::Slab { .. } => "Slab",
             Shape::Stair { .. } => "Stair",
+            Shape::Ramp { .. } => "Ramp",
             Shape::Drafting { .. } => "Drafting primitive",
             Shape::Polyline { .. } => "Polyline",
             Shape::Opening { kind, .. } => kind.name(),
@@ -936,6 +1034,38 @@ impl Project {
                 }
                 let point_ok = crate::precision::GeometryContext::point_in_range;
                 let valid = match e.shape {
+                    Shape::VoidOpening { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::WallEnd { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::CornerWindow { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::Skylight { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::Mesh { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::Shell { ref spec } => {
+                        spec.validate()?;
+                        true
+                    }
+                    Shape::CurtainWall { ref spec } => {
+                        spec.validate_input()?;
+                        true
+                    }
+                    Shape::Lamp { ref spec } => {
+                        spec.validate_at_elevation(self.elevation(e.story))?;
+                        true
+                    }
                     Shape::Morph { ref spec } => {
                         // Closed-shell/self-intersection checks run once in
                         // the shared derived-geometry assessment below.
@@ -1024,6 +1154,9 @@ impl Project {
                             && (0.01..=5.).contains(&thickness)
                     }
                     Shape::Stair { ref spec } => {
+                        point_ok(spec.start) && point_ok(spec.end) && spec.validate().is_ok()
+                    }
+                    Shape::Ramp { ref spec } => {
                         point_ok(spec.start) && point_ok(spec.end) && spec.validate().is_ok()
                     }
                     Shape::Polyline {
@@ -1147,7 +1280,15 @@ impl Project {
                 let low = offset - width * 0.5;
                 let high = offset + width * 0.5;
                 if length < 1e-6 || low < -1e-4 || high > length + 1e-4 {
-                    return Err(format!("Opening {} is outside its host wall", element.name));
+                    return Err(format!(
+                        "Opening {} is outside its host wall (host wall length L={:.3} m, center offset={:.3} m, opening width w={:.3} m, valid center offset range [w/2, L-w/2]=[{:.3}, {:.3}] m)",
+                        element.name,
+                        length,
+                        offset,
+                        width,
+                        width * 0.5,
+                        length - width * 0.5
+                    ));
                 }
                 if sill < bottom_offset - 1e-4 {
                     return Err(format!("Opening {} is below its host wall", element.name));

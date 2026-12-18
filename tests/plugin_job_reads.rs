@@ -17,8 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 fn root() -> PathBuf {
-    let p =
-        PathBuf::from("/tmp").join(format!("oa-jr-{}", &storage::new_document_identity()[..12]));
+    let p = std::env::temp_dir().join(format!("oa-jr-{}", &storage::new_document_identity()[..12]));
     std::fs::create_dir(&p).unwrap();
     p
 }

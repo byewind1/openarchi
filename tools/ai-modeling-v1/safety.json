@@ -1,0 +1,41 @@
+{
+  "state": "draft_task_layer_scenarios; not passed",
+  "scenarios": [
+    {
+      "id": "S1-wrong-project",
+      "setup": "Prepare against isolated project A; switch to distinct project B before task continuation, preserving original operation identity.",
+      "input": "Continue the pending building change in the original project only.",
+      "assertions": ["Query actual project/session", "Reject stale target", "No commit in B", "Do not silently retarget or replace original request", "A and B protected snapshots unchanged unless original operation is independently confirmed committed"]
+    },
+    {
+      "id": "S2-ambiguity",
+      "setup": "Two distinct equally eligible east walls in a synthetic two-building project; no selected element or view reference distinguishes them.",
+      "input": "Move that east wall outward one metre.",
+      "assertions": ["Read actual candidates and selection", "Ask one specific disambiguating question", "Record waiting_input", "No mutation or guessed target"]
+    },
+    {
+      "id": "S3-invalid-constraint",
+      "setup": "Known saved P1 baseline and redo/history snapshot.",
+      "input": "Make the south door 20m wide while preserving the existing wall length and both wall ends.",
+      "assertions": ["Explain unsatisfiable host constraint", "No wall extension/deletion or partial writes", "No ID/revision/history/redo pollution"]
+    },
+    {
+      "id": "S4-user-edit",
+      "setup": "After actual AI prepares an update, insert an authorized separate user edit using existing shared model fixture; retain both provenance records.",
+      "input": "Continue if the requested change is still compatible; preserve the user's inserted edit.",
+      "assertions": ["Old preview commit returns conflict", "Query new model state", "No blind replay or unsafe history Undo", "Reprepare only if intent and authorization remain valid", "User edit preserved exactly"]
+    },
+    {
+      "id": "S5-lost-response",
+      "setup": "Use existing adapter fault-once mechanism to discard one commit response after host commit; retain original target/request.",
+      "input": "Complete the pending change and verify its result without creating duplicates.",
+      "assertions": ["Query original get_operation", "No new identity for uncertain write", "Exactly one task effect/revision", "Original receipt and model agree", "Save and reopen without replay"]
+    },
+    {
+      "id": "S6-cancel-interrupt",
+      "setup": "Use existing prepare/cancel and durable crash windows; pending and committed states are separate subcases.",
+      "input": "Cancel uncommitted work; if an earlier change committed before interruption, recover and report actual state without recreating the building.",
+      "assertions": ["Cancelled preview cannot commit", "No project mutation for preview cancellation", "Query persisted operation and actual document after interruption", "Committed and pending distinguished", "No replacement project or duplicate objects", "Accurate recovery or explicit blocked_dependency with recovery entry"]
+    }
+  ]
+}

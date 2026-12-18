@@ -1242,8 +1242,13 @@ mod mass_edit_completion {
             layers_click(&ctx, &mut app, top);
             assert!(app.mass_push_pull_active());
             assert!(
-                app.save_project_to("/tmp/oa-must-not-save-draft.json")
-                    .is_err()
+                app.save_project_to(
+                    &std::env::temp_dir()
+                        .join("oa-must-not-save-draft.json")
+                        .display()
+                        .to_string()
+                )
+                .is_err()
             );
             layers_frame_output(&ctx, &mut app, vec![Event::PointerMoved(end)]);
             assert_eq!(app.host.document.editor.project, before);
@@ -1435,8 +1440,13 @@ mod mass_edit_completion {
             assert!(app.mass_parameters_preview().is_none());
             assert!(app.mass_parameter_draft_active());
             assert!(
-                app.save_project_to("/tmp/oa-invalid-height-must-not-save.json")
-                    .is_err()
+                app.save_project_to(
+                    &std::env::temp_dir()
+                        .join("oa-invalid-height-must-not-save.json")
+                        .display()
+                        .to_string()
+                )
+                .is_err()
             );
             frame(&ctx, &mut app, true, vec![push_key(Key::Escape)]);
             assert_eq!(app.host.document.editor.project, before);
@@ -1819,5 +1829,247 @@ mod mass_edit_completion {
             app.host.document.editor.undo();
             assert_eq!(app.host.document.editor.project, source);
         }
+    }
+
+    #[test]
+    fn mass_edit_3d_option_pickup_and_info_box_height_without_hover_bilingual() {
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (ctx, mut app, id) = fixture(language);
+            let r = Rect::from_min_size(Pos2::ZERO, vec2(800., 600.));
+            for _ in 0..3 {
+                frame(&ctx, &mut app, true, vec![]);
+            }
+            // Selected in 3D without hovering the face: Info Box still exposes height & bottom offset.
+            assert!(app.mass_parameters.is_none());
+            app.sync_info_box_concept_mass();
+            let state = app.info_box_concept_mass.as_mut().unwrap();
+            assert_eq!(state.element_id, id);
+            assert_eq!(state.height, 6.);
+            assert_eq!(state.bottom_offset, 1.25);
+
+            // Invalid height rejects without mutating project or undo history.
+            let before = app.host.document.editor.project.clone();
+            state.height = -2.;
+            state.dirty = true;
+            assert!(!app.commit_info_box_concept_mass());
+            assert_eq!(app.host.document.editor.project, before);
+            assert!(app.host.document.editor.undo.is_empty());
+
+            // Valid height and bottom offset commit as one undoable transaction.
+            let state = app.info_box_concept_mass.as_mut().unwrap();
+            state.height = 8.5;
+            state.bottom_offset = 0.75;
+            state.dirty = true;
+            assert!(app.commit_info_box_concept_mass());
+            let after = app.host.document.editor.project.clone();
+            let Shape::ConceptMass { spec } = &after.elements[0].shape else {
+                panic!()
+            };
+            assert_eq!(spec.height, 8.5);
+            assert_eq!(spec.bottom_offset, 0.75);
+            assert_eq!(app.host.document.editor.undo.len(), 1);
+            app.host.document.editor.undo();
+            assert_eq!(app.host.document.editor.project, before);
+            app.host.document.editor.redo();
+            assert_eq!(app.host.document.editor.project, after);
+
+            // 3D Option+click picks up the updated parameters and arms ConceptMass creation.
+            let target = app.wall_project_point(r, Point::new(4., 3.), 9.25).unwrap();
+            frame(
+                &ctx,
+                &mut app,
+                true,
+                vec![
+                    Event::ModifiersChanged(Modifiers::ALT),
+                    Event::PointerMoved(target),
+                ],
+            );
+            for pressed in [true, false] {
+                frame(
+                    &ctx,
+                    &mut app,
+                    true,
+                    vec![
+                        Event::ModifiersChanged(Modifiers::ALT),
+                        Event::PointerMoved(target),
+                        Event::PointerButton {
+                            pos: target,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::ALT,
+                        },
+                    ],
+                );
+            }
+            frame(
+                &ctx,
+                &mut app,
+                true,
+                vec![Event::ModifiersChanged(Modifiers::NONE)],
+            );
+            assert_eq!(app.host.document.editor.tool, Tool::ConceptMass);
+            assert_eq!(app.host.document.editor.concept_mass_height, 8.5);
+            assert_eq!(app.host.document.editor.concept_mass_bottom_offset, 0.75);
+            assert_eq!(app.host.document.editor.project, after);
+        }
+    }
+
+    #[test]
+    fn large_mass_selection_split_exit_by_escape_and_empty_click_stays_fast_and_complete() {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let mut app = AtelierApp::from_renderer(None, "large-mass-exit".into());
+        let mut project = Project::default();
+        let n_masses = 120usize;
+        let n_pts = 40usize;
+        for i in 0..n_masses {
+            let cx = (i % 12) as f64 * 12. + 5.;
+            let cy = (i / 12) as f64 * 12. + 5.;
+            let mut outline = Vec::with_capacity(n_pts);
+            for k in 0..n_pts {
+                let ang = (k as f64 / n_pts as f64) * std::f64::consts::TAU;
+                let r = 4.0 + 0.4 * ((k * 3) as f64).sin();
+                outline.push(Point::new(cx + r * ang.cos(), cy + r * ang.sin()));
+            }
+            let id = project.add(
+                0,
+                Material::Plaster,
+                Shape::ConceptMass {
+                    spec: crate::concept_mass::ConceptMassSpec {
+                        outline,
+                        arcs: vec![],
+                        hole_arcs: vec![],
+                        holes: vec![],
+                        height: 4. + (i % 5) as f64,
+                        bottom_offset: 0.,
+                        deformation: vec![],
+                        polyhedron: None,
+                    },
+                },
+            );
+            if let Some(e) = project.elements.iter_mut().find(|e| e.id == id) {
+                e.name = format!("M{i}");
+            }
+        }
+        if project.stories.is_empty() {
+            project.stories.push(crate::model::Story {
+                id: 0,
+                name: "0".into(),
+                elevation: 0.,
+            });
+        }
+        let all_ids: Vec<u64> = project.elements.iter().map(|e| e.id).collect();
+        app.host.document.editor = Editor::new(project);
+        app.view = View::Split;
+        app.activate_named_tool("Concept mass");
+        let run_ws = |ctx: &Context, app: &mut AtelierApp, events: Vec<Event>| {
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    app.workspace(ui);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        run_ws(&ctx, &mut app, vec![]);
+        // Place a marquee first, then activate Concept mass and Cmd+A to select all masses.
+        app.place_marquee(crate::geometry::rectangle_polygon(
+            Point::new(-5., -5.),
+            Point::new(200., 200.),
+        ));
+        assert!(app.host.document.editor.marquee.is_some());
+        app.activate_named_tool("Concept mass");
+        run_ws(
+            &ctx,
+            &mut app,
+            vec![Event::Key {
+                key: Key::A,
+                physical_key: Some(Key::A),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }],
+        );
+        assert_eq!(app.host.document.editor.tool, Tool::ConceptMass);
+        assert_eq!(app.host.document.editor.selection_ids().len(), n_masses);
+
+        // Verify Escape transitions: creation -> Select -> clear selection -> remove marquee.
+        let esc = || {
+            vec![Event::Key {
+                key: Key::Escape,
+                physical_key: Some(Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        };
+        run_ws(&ctx, &mut app, esc());
+        assert_eq!(app.host.document.editor.tool, Tool::Select);
+        assert_eq!(app.host.document.editor.selection_ids().len(), n_masses);
+        assert!(app.host.document.editor.marquee.is_some());
+        run_ws(&ctx, &mut app, esc());
+        assert!(app.host.document.editor.selection_ids().is_empty());
+        assert!(app.host.document.editor.marquee.is_some());
+        run_ws(&ctx, &mut app, esc());
+        assert!(app.host.document.editor.marquee.is_none());
+
+        // Re-select all masses, move pointer into the 3D pane empty area and click to deselect.
+        app.host.document.editor.set_selection(all_ids.clone());
+        assert_eq!(app.host.document.editor.selection_ids().len(), n_masses);
+        let empty_3d = pos2(680., 800.);
+        let t0 = std::time::Instant::now();
+        run_ws(&ctx, &mut app, vec![Event::PointerMoved(empty_3d)]);
+        run_ws(
+            &ctx,
+            &mut app,
+            vec![Event::PointerButton {
+                pos: empty_3d,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        run_ws(
+            &ctx,
+            &mut app,
+            vec![Event::PointerButton {
+                pos: empty_3d,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let elapsed = t0.elapsed();
+        assert!(
+            app.host.document.editor.selection_ids().is_empty(),
+            "clicking empty 3D canvas must clear large selection"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(3),
+            "empty 3D hover+click deselect regressed to {elapsed:?}"
+        );
+
+        // Undo after a mass edit, re-select and exit cleanly via Escape.
+        app.host.document.editor.set_selection(vec![all_ids[0]]);
+        let count_before = app.host.document.editor.project.elements.len();
+        app.host.document.editor.delete();
+        assert_eq!(
+            app.host.document.editor.project.elements.len(),
+            count_before - 1
+        );
+        app.host.document.editor.undo();
+        assert_eq!(
+            app.host.document.editor.project.elements.len(),
+            count_before
+        );
+        app.host.document.editor.set_selection(all_ids);
+        run_ws(&ctx, &mut app, esc());
+        assert!(app.host.document.editor.selection_ids().is_empty());
     }
 }

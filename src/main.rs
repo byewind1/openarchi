@@ -1,10 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() -> eframe::Result {
-    if std::env::args().any(|arg| arg == "--version") {
-        println!("OpenArchi {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
-    }
     if let Some(code) = atelier_bim::plugins::worker::main_if_requested() {
         std::process::exit(code);
     }

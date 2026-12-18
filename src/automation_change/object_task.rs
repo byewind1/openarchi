@@ -266,7 +266,7 @@ impl ChangeService {
         }
     }
     pub fn unrestricted_write_authorization(&self, editor: &Editor) -> Result<(), Value> {
-        self.write_authorization(editor)?;
+        self.write_attempt_authorization(editor)?;
         if self.object_task_scope.is_some() {
             return Err(error("OBJECT_TASK_SCOPE_MISMATCH"));
         }

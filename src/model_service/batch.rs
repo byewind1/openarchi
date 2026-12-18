@@ -40,6 +40,11 @@ pub enum ReferencedCommand {
     ImportSurfaces {
         candidate_ids: Vec<String>,
     },
+    UpsertSurface {
+        name: String,
+        color: [u8; 3],
+        transparency: u8,
+    },
     SetGsmLibraries {
         sources: Vec<crate::gsm::catalog::Registration>,
     },
@@ -61,6 +66,15 @@ pub enum ReferencedCommand {
     },
     Publication {
         edit: crate::publication::Edit,
+    },
+    Camera {
+        edit: crate::viewpoints::CameraEdit,
+    },
+    ViewpointExt {
+        edit: crate::viewpoint_projections::ViewpointEdit,
+    },
+    PlacedDrawing {
+        edit: crate::drawing_instance::DrawingEdit,
     },
     Rules {
         edit: crate::rules::RuleEdit,
@@ -87,6 +101,9 @@ pub enum ReferencedCommand {
     },
     Set3dStyle {
         style: crate::view_settings::Model3dStyle,
+    },
+    SetSchedules {
+        schedules: Vec<crate::schedule::ScheduleDefinition>,
     },
     Cutaway {
         edit: crate::cutaway::CutawayEdit,
@@ -291,18 +308,21 @@ impl Editor {
         // would overwrite earlier settings in this same atomic batch.
         let mut plan = self.project.plan_options.clone();
         let mut surface_library = self.project.surfaces.clone();
-        let mut worksheet_document = None;
+        let mut surface_library_changed = false;
+        // Apply surface-table edits first in request order. One SetSurfaces is
+        // placed before AddElements below so a create can reference a surface
+        // allocated by an UpsertSurface in the same atomic batch.
         for edit in &request.edits {
-            commands.push(match edit {
-                ReferencedCommand::Worksheet { edit } => {
-                    let baseline = worksheet_document
-                        .as_ref()
-                        .unwrap_or(&self.project.drawings);
-                    let (document, _) =
-                        crate::worksheet::plan_document(&self.project, baseline, edit)
-                            .map_err(|message| error("INVALID_WORKSHEET", message))?;
-                    worksheet_document = Some(document.clone());
-                    ModelCommand::SetDrawings { document }
+            match edit {
+                ReferencedCommand::UpsertSurface {
+                    name,
+                    color,
+                    transparency,
+                } => {
+                    surface_library
+                        .upsert_named(name, *color, *transparency)
+                        .map_err(|message| error("VALIDATION_FAILED", message))?;
+                    surface_library_changed = true;
                 }
                 ReferencedCommand::ImportSurfaces { candidate_ids } => {
                     if candidate_ids.is_empty() || candidate_ids.len() > 32 {
@@ -314,9 +334,25 @@ impl Editor {
                             .add_to(&mut surface_library)
                             .map_err(|e| error("VALIDATION_FAILED", e))?;
                     }
-                    ModelCommand::SetSurfaces {
-                        library: surface_library.clone(),
-                    }
+                    surface_library_changed = true;
+                }
+                _ => {}
+            }
+        }
+        let mut worksheet_document = None;
+        for edit in &request.edits {
+            commands.push(match edit {
+                ReferencedCommand::UpsertSurface { .. }
+                | ReferencedCommand::ImportSurfaces { .. } => continue,
+                ReferencedCommand::Worksheet { edit } => {
+                    let baseline = worksheet_document
+                        .as_ref()
+                        .unwrap_or(&self.project.drawings);
+                    let (document, _) =
+                        crate::worksheet::plan_document(&self.project, baseline, edit)
+                            .map_err(|message| error("INVALID_WORKSHEET", message))?;
+                    worksheet_document = Some(document.clone());
+                    ModelCommand::SetDrawings { document }
                 }
                 ReferencedCommand::PatchSpatial { target, patch } => {
                     ModelCommand::PatchSpatialElement {
@@ -330,6 +366,13 @@ impl Editor {
                 ReferencedCommand::Diagram { edit } => ModelCommand::Diagram { edit: edit.clone() },
                 ReferencedCommand::Publication { edit } => {
                     ModelCommand::Publication { edit: edit.clone() }
+                }
+                ReferencedCommand::Camera { edit } => ModelCommand::Camera { edit: edit.clone() },
+                ReferencedCommand::ViewpointExt { edit } => {
+                    ModelCommand::ViewpointExt { edit: edit.clone() }
+                }
+                ReferencedCommand::PlacedDrawing { edit } => {
+                    ModelCommand::PlacedDrawing { edit: edit.clone() }
                 }
                 ReferencedCommand::Terrain { edit } => ModelCommand::Terrain { edit: edit.clone() },
                 ReferencedCommand::Constraint { edit } => {
@@ -370,6 +413,9 @@ impl Editor {
                         grid: None,
                     }
                 }
+                ReferencedCommand::SetSchedules { schedules } => ModelCommand::SetSchedules {
+                    schedules: schedules.clone(),
+                },
                 ReferencedCommand::Cutaway { edit } => {
                     plan.cutaway = edit
                         .apply(&plan.cutaway)
@@ -420,6 +466,14 @@ impl Editor {
                         .collect::<Result<_, _>>()?,
                 },
             });
+        }
+        if surface_library_changed {
+            commands.insert(
+                0,
+                ModelCommand::SetSurfaces {
+                    library: surface_library,
+                },
+            );
         }
         Ok((commands, names))
     }

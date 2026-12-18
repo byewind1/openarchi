@@ -15,13 +15,16 @@ READ_ONLY = frozenset('''get_target get_context get_native_schema list_instances
 search_commands describe_command query_model validate_model list_workbench_commands
 get_operation get_workbench_operation query_project_rules query_source_evidence
 query_project_sources read_project_source query_terrain_height analyze_spaces
-query_publication get_publication_result query_mass_spaces query_model_figures query_task_updates query_object_task_operations
+query_publication get_publication_result query_cameras query_viewpoints query_drawings query_figures query_mass_spaces query_model_figures query_task_updates query_design_reviews query_object_task_operations query_schedule
+render_view_snapshot audit_model_geometry highlight_elements export_ifc
 list_plugin_commands list_plugin_jobs read_plugin_job inspect_work_environment
 get_environment_proposal inspect_script get_object_tool list_installed_gsm_libraries inspect_surface_catalog detect_gsm_libraries inspect_gsm_library query_gsm_library evaluate_gsm_object'''.split())
 ALIASES = dict(target='get_target', context='get_context', schema='get_native_schema',
                commands='search_commands', describe='describe_command', query='query_model',
                prepare='prepare_native_change', commit='commit_change',
-               operation='get_operation', undo='undo_operation', cancel='cancel_operation')
+               operation='get_operation', undo='undo_operation', cancel='cancel_operation',
+               snapshot='render_view_snapshot', audit='audit_model_geometry', highlight='highlight_elements',
+               export_ifc='export_ifc')
 
 
 def encode(value):
@@ -50,8 +53,9 @@ def call(endpoint, method, params, receipt=None, timeout=10):
     elif params:
         raise ValueError('This method requires empty parameters')
     wire = encode(frame)
-    if len(wire) > 65536:
-        raise ValueError('Request exceeds the host 65536-byte limit')
+    limit = 262144 if method == 'prepare_script' else 65536
+    if len(wire) > limit:
+        raise ValueError(f'Request exceeds the host {limit}-byte limit')
     mutation = method not in READ_ONLY or (method == 'inspect_surface_catalog' and params.get('action',{}).get('kind') in {'install','update'})
     if mutation and not receipt:
         raise ValueError('Stateful commands require --receipt: a new, unused record path')
@@ -106,6 +110,11 @@ def main():
     parser.add_argument('--params', default='-', help='JSON object file, or - for stdin; empty stdin means {}')
     for name in ['run-dir','source','input','parameters','output']:
         parser.add_argument('--'+name)
+    parser.add_argument('--base-run', help='Committed script run_id used for a controlled re-run')
+    parser.add_argument('--preserve-user-modified', action='store_true',
+                        help='Keep user-modified outputs instead of rejecting the re-run')
+    parser.add_argument('--remove-obsolete', action='store_true',
+                        help='Remove unchanged outputs that disappeared from the script')
     args = parser.parse_args()
     try:
         if not 0 < args.timeout <= 600:
@@ -131,6 +140,13 @@ def main():
         params = json.loads(raw or '{}')
         if not isinstance(params, dict):
             raise ValueError('Parameters must be a JSON object')
+        if method == 'render_view_snapshot' and args.timeout == 10:
+            # HLR + resvg snapshots can exceed ordinary query latency.
+            args.timeout = 60
+        if method == 'audit_model_geometry' and args.timeout == 10:
+            args.timeout = 60
+        if method == 'export_ifc' and args.timeout == 10:
+            args.timeout = 120
         response = call(args.socket, method, params, args.receipt, args.timeout)
     except (OSError, ValueError) as error:
         response = {'error': {'code': 'CLI_INPUT_ERROR', 'message': str(error)}}

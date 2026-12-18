@@ -243,6 +243,14 @@ pub(crate) fn transform(
             *min = Point::new(a.x.min(b.x), a.y.min(b.y));
             *max = Point::new(a.x.max(b.x), a.y.max(b.y));
         }
+        Shape::VoidOpening { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::WallEnd { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::CornerWindow { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::Skylight { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::Mesh { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::Shell { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::CurtainWall { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
+        Shape::Lamp { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
         Shape::Morph { spec } => spec.transform(origin, angle, scale, mirror, offset)?,
         Shape::Railing { spec } => {
             spec.start = f(spec.start);
@@ -257,6 +265,16 @@ pub(crate) fn transform(
             spec.start = f(spec.start);
             spec.end = f(spec.end);
             spec.width *= scale;
+        }
+        Shape::Ramp { spec } => {
+            spec.start = f(spec.start);
+            spec.end = f(spec.end);
+            spec.width *= scale;
+            spec.slab_thickness *= scale;
+            spec.total_rise *= scale;
+            spec.side_wall_height *= scale;
+            spec.side_wall_thickness *= scale;
+            spec.validate()?;
         }
         Shape::Polyline { points, arcs } => {
             for p in points {
