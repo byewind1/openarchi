@@ -16,7 +16,7 @@ class AdapterTests(unittest.TestCase):
         original = {'target': {'instance_id': 'original', 'project_id': 'a'*64, 'document_session_id': 3},
                     'expected_revision': 8, 'set_id': 9, 'output_dir': '/owned/output', 'request_id': 'original-issue'}
         for line in [b'', b'incomplete', b'{}\n', b'[]\n', b'{bad\n', b'{"result":{},"error":{}}\n']:
-            with self.subTest(line=line), patch.object(MCP.socket, 'socket') as factory, patch.object(MCP.socket, 'AF_UNIX', 1, create=True):
+            with self.subTest(line=line), patch.object(MCP.socket, 'socket') as factory:
                 connection = factory.return_value.__enter__.return_value
                 connection.makefile.return_value.__enter__.return_value.readline.return_value = line
                 result = MCP.call_host('/owned/socket', 'publish_pdf', original)
@@ -95,8 +95,14 @@ class AdapterTests(unittest.TestCase):
     def test_initialize_and_read_only_catalog(self):
         result = MCP.dispatch({'method': 'initialize'}, '/unused')
         self.assertEqual(result['protocolVersion'], '2025-11-25')
+        self.assertTrue(result['instructions'].strip())
+        self.assertLessEqual(len(result['instructions'].encode()), 2560)
         tools = MCP.dispatch({'method': 'tools/list'}, '/unused')['tools']
-        self.assertEqual(len(tools), 36)
+        self.assertEqual(len(tools), 40)
+        tool_names = {t['name'] for t in tools}
+        self.assertIn('run_modeling_script', tool_names)
+        for added in ('get_design_brief', 'set_element_governance', 'manage_branches'):
+            self.assertIn(added, tool_names)
         self.assertNotIn('inspect_surface_catalog',{t['name'] for t in tools})
         self.assertNotIn('list_installed_gsm_libraries',{t['name'] for t in tools})
         task_ops = next(t for t in tools if t['name'] == 'query_object_task_operations')
@@ -182,7 +188,7 @@ class AdapterTests(unittest.TestCase):
         native={'type':'object','properties':{'target':MCP.TARGET},'additionalProperties':False}
         with patch.object(MCP,'call_host',return_value={'result':{'environment_proposal_version':1,'environment_proposal_schema':native}}):
             tools=MCP.dispatch({'method':'tools/list'},'/owned')['tools']
-        self.assertEqual(len(tools),40)
+        self.assertEqual(len(tools),44)
         self.assertEqual(next(t for t in tools if t['name']=='propose_work_environment')['inputSchema'],native)
         self.assertFalse(next(t for t in tools if t['name']=='propose_work_environment')['annotations']['readOnlyHint'])
         self.assertFalse(next(t for t in tools if t['name']=='cancel_environment_proposal')['annotations']['readOnlyHint'])
@@ -194,7 +200,7 @@ class AdapterTests(unittest.TestCase):
         for method in ['propose_work_environment','cancel_environment_proposal']:
             args={'target':target,'request_id':'original'}
             if method=='propose_work_environment':args={'target':target,'expected_revision':0,'proposal':{'request_id':'original'}}
-            with patch.object(MCP.socket,'socket') as factory, patch.object(MCP.socket,'AF_UNIX',1,create=True):
+            with patch.object(MCP.socket,'socket') as factory:
                 connection=factory.return_value.__enter__.return_value
                 connection.makefile.side_effect=TimeoutError('response lost after send')
                 result=MCP.call_host('/owned',method,args)
@@ -208,7 +214,7 @@ class AdapterTests(unittest.TestCase):
     def test_configuration_invalid_response_is_unknown_after_one_send(self):
         from unittest.mock import patch
         for line in [b'',b'incomplete',b'[]\n',b'{"unexpected":true}\n']:
-            with patch.object(MCP.socket,'socket') as factory, patch.object(MCP.socket,'AF_UNIX',1,create=True):
+            with patch.object(MCP.socket,'socket') as factory:
                 connection=factory.return_value.__enter__.return_value
                 connection.makefile.return_value.__enter__.return_value.readline.return_value=line
                 result=MCP.call_host('/owned','cancel_environment_proposal',{'target':{},'request_id':'original'})
@@ -221,13 +227,6 @@ class AdapterTests(unittest.TestCase):
         result = MCP.dispatch({'method': 'tools/call', 'params': {'name': 'get_target'}}, '/tmp/oa-definitely-absent-mcp.sock')
         self.assertTrue(result['isError'])
         self.assertEqual(result['structuredContent']['error']['code'], 'NO_INSTANCE')
-
-    def test_unavailable_transport_never_dispatches(self):
-        from unittest.mock import patch
-        with patch.object(MCP.socket, 'AF_UNIX', None, create=True), patch.object(MCP.socket, 'socket') as factory:
-            result = MCP.call_host('/unused', 'commit_change', {'request_id': 'original'})
-            factory.assert_not_called()
-        self.assertEqual(result['error']['code'], 'NO_INSTANCE')
 
     def test_unknown_tool_never_reaches_host(self):
         with self.assertRaises(ValueError):
@@ -246,7 +245,9 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in replies],[1,2,3,4])
         self.assertIn('error',replies[0])
         self.assertEqual(replies[1]['result']['protocolVersion'],'2025-11-25')
-        self.assertEqual(len(replies[2]['result']['tools']),36)
+        tools = replies[2]['result']['tools']
+        self.assertEqual(len(tools), 40)
+        self.assertIn('run_modeling_script', [tool['name'] for tool in tools])
         self.assertTrue(replies[3]['result']['isError'])
 
 

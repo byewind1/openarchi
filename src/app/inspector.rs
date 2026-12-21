@@ -91,11 +91,12 @@ impl AtelierApp {
         } else if self.compact_concept_inspector() {
             100.
         } else {
-            ((ui.available_height() + layout_header_height) * 0.45).clamp(100., 300.)
+            ((ui.available_height() + layout_header_height) * 0.38).clamp(160., 240.)
         };
         let tree_scroll = ScrollArea::vertical()
             .id_salt("navigator_tree_scroll")
-            .max_height(tree_height);
+            .max_height(tree_height)
+            .auto_shrink([false, true]);
         let tree_scroll = if self.tab == Tab::Assistant {
             tree_scroll.min_scrolled_height(0.)
         } else {
@@ -200,71 +201,80 @@ impl AtelierApp {
                             self.drawings_ui.open = true;
                         }
                     });
-                for node in [
-                    "Sections",
-                    "Elevations",
-                    "Interior Elevations",
-                    "Details",
-                    "3D Documents",
-                    "3D",
-                    "Schedules",
-                    "Project Indexes",
-                    "Lists",
-                    "Info",
-                    "Help",
-                ] {
-                    CollapsingHeader::new(Self::t(self.language, node)).show(ui, |ui| {
-                        if node == "Schedules" {
-                            // Saved interactive schedules are real project
-                            // state; the navigator reflects them instead of
-                            // placeholder names.
-                            let schedules: Vec<String> = self
-                                .host
-                                .document
-                                .editor
-                                .project
-                                .schedules
-                                .iter()
-                                .map(|d| d.name.clone())
-                                .collect();
-                            if schedules.is_empty() {
-                                ui.label(Self::t(self.language, "No schedules yet"));
-                            }
-                            for name in &schedules {
-                                if Self::navigator_item(ui, "Schedule", name) {
-                                    self.schedule_ui.selected = Some(name.clone());
-                                    self.schedule_ui.open = true;
-                                }
-                            }
-                            return;
-                        }
-                        let entries: &[&str] = match node {
-                            "Elevations" => &[
-                                "East Elevation (Auto-rebuild Model)",
-                                "North Elevation (Auto-rebuild Model)",
-                                "South Elevation (Auto-rebuild Model)",
-                                "West Elevation (Auto-rebuild Model)",
-                            ],
-                            "3D" => &["Generic Perspective", "Generic Axonometry"],
-                            "Project Indexes" => &["Change List", "Drawing List", "Sheet Index"],
-                            _ => &["No saved views"],
-                        };
-                        for entry in entries {
-                            if Self::navigator_item(
-                                ui,
-                                if node == "3D" {
-                                    "Perspective"
-                                } else {
-                                    "Elevation View"
-                                },
-                                &Self::t(self.language, entry),
-                            ) {
-                                self.host.document.editor.status =
-                                    format!("Navigator item · {entry}");
+                let has_schedules = !self.host.document.editor.project.schedules.is_empty();
+                if has_schedules {
+                    CollapsingHeader::new(Self::t(self.language, "Schedules")).show(ui, |ui| {
+                        let schedules: Vec<String> = self
+                            .host
+                            .document
+                            .editor
+                            .project
+                            .schedules
+                            .iter()
+                            .map(|d| d.name.clone())
+                            .collect();
+                        for name in &schedules {
+                            if Self::navigator_item(ui, "Schedule", name) {
+                                self.schedule_ui.selected = Some(name.clone());
+                                self.schedule_ui.open = true;
                             }
                         }
                     });
                 }
+                CollapsingHeader::new(Self::t(self.language, "More views"))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for node in [
+                            "Sections",
+                            "Elevations",
+                            "Interior Elevations",
+                            "Details",
+                            "3D Documents",
+                            "3D",
+                            "Schedules",
+                            "Project Indexes",
+                            "Lists",
+                            "Info",
+                            "Help",
+                        ] {
+                            if node == "Schedules" && has_schedules {
+                                continue;
+                            }
+                            CollapsingHeader::new(Self::t(self.language, node)).show(ui, |ui| {
+                                if node == "Schedules" {
+                                    ui.label(Self::t(self.language, "No schedules yet"));
+                                    return;
+                                }
+                                let entries: &[&str] = match node {
+                                    "Elevations" => &[
+                                        "East Elevation (Auto-rebuild Model)",
+                                        "North Elevation (Auto-rebuild Model)",
+                                        "South Elevation (Auto-rebuild Model)",
+                                        "West Elevation (Auto-rebuild Model)",
+                                    ],
+                                    "3D" => &["Generic Perspective", "Generic Axonometry"],
+                                    "Project Indexes" => {
+                                        &["Change List", "Drawing List", "Sheet Index"]
+                                    }
+                                    _ => &["No saved views"],
+                                };
+                                for entry in entries {
+                                    if Self::navigator_item(
+                                        ui,
+                                        if node == "3D" {
+                                            "Perspective"
+                                        } else {
+                                            "Elevation View"
+                                        },
+                                        &Self::t(self.language, entry),
+                                    ) {
+                                        self.host.document.editor.status =
+                                            format!("Navigator item · {entry}");
+                                    }
+                                }
+                            });
+                        }
+                    });
             }
             NavigatorView::ViewMap => {
                 ui.strong(Self::t(self.language, "View Map"));
@@ -464,7 +474,92 @@ impl AtelierApp {
         )
         .clicked()
     }
-    fn apply_property_element(&mut self, element: Element) {
+    /// Commit guarded governance metadata fields via `set_element_governance`
+    /// while keeping `draft_source` and `selection_settings` in sync so unapplied
+    /// inspector or dialog edits are never discarded on the next frame.
+    pub(super) fn apply_element_governance_fields(
+        &mut self,
+        element: &mut Element,
+        update: openarchi_core::governance::ElementGovernanceUpdate,
+    ) -> Result<(), String> {
+        let policy = openarchi_core::governance::MutationPolicy::human_default();
+        self.host
+            .document
+            .editor
+            .set_element_governance(&policy, element.id, update)
+            .map_err(|err| err.to_string())?;
+        if let Some(committed) = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            .cloned()
+        {
+            element.semantic_key = committed.semantic_key.clone();
+            element.manual_lock = committed.manual_lock;
+            element.scope = committed.scope.clone();
+            if let Some(source) = self.draft_source.as_mut()
+                && source.id == element.id
+            {
+                source.semantic_key = committed.semantic_key.clone();
+                source.manual_lock = committed.manual_lock;
+                source.scope = committed.scope.clone();
+            }
+            // A Cmd+T governance commit normally happens while the right-hand
+            // inspector already holds the same element draft. Refresh that
+            // live draft too, otherwise the next inspector "Apply" would write
+            // the stale governance fields back over this commit.
+            if let Some(draft) = self.draft.as_mut()
+                && draft.id == element.id
+            {
+                draft.semantic_key = committed.semantic_key;
+                draft.manual_lock = committed.manual_lock;
+                draft.scope = committed.scope;
+            }
+        }
+        if self.selection_settings.is_some() {
+            let selected = self.host.document.editor.ordered_selection_ids();
+            if selected.contains(&element.id) {
+                self.selection_settings = crate::element_settings::SelectionSettings::new(
+                    &self.host.document.editor,
+                    element.id,
+                    &selected,
+                )
+                .ok();
+            }
+        }
+        Ok(())
+    }
+
+    /// Commit a human Manual lock toggle and keep the inspector draft baseline
+    /// in step with the committed element. Without re-basing `draft_source`,
+    /// the next frame sees `draft_source != source` and silently overwrites the
+    /// unsaved name/size edits the user has not applied yet.
+    pub(super) fn apply_manual_lock(&mut self, element: &mut Element, locked: bool) {
+        match self.apply_element_governance_fields(
+            element,
+            openarchi_core::governance::ElementGovernanceUpdate {
+                manual_lock: Some(locked),
+                ..Default::default()
+            },
+        ) {
+            Ok(()) => {
+                self.host.document.editor.status = if locked {
+                    Self::t(self.language, "Element manually locked").to_owned()
+                } else {
+                    Self::t(self.language, "Element manual lock cleared").to_owned()
+                };
+            }
+            // A rejected commit leaves both the model and the draft baseline
+            // untouched; only the status line reports the failure.
+            Err(err) => self.host.document.editor.status = err,
+        }
+    }
+
+    pub(super) fn apply_property_element(&mut self, element: Element) {
         match self.host.document.editor.replace_element(element) {
             Ok(()) => {
                 self.host.document.editor.status =
@@ -569,6 +664,74 @@ impl AtelierApp {
                 &self.host.document.editor.project.surfaces,
                 mass_metrics,
                 Some(&self.host.document.editor.project),
+            );
+            ui.add_space(6.);
+            // Paint card background directly on the current Ui's painter so
+            // widget/AccessKit tree order stays identical to prior releases.
+            let card_bg_idx = ui.painter().add(egui::Shape::Noop);
+            let card_top = ui.cursor().top();
+            let card_left = ui.available_rect_before_wrap().left();
+            let card_right = ui.available_rect_before_wrap().right();
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                Self::label(ui, &Self::t(self.language, "GOVERNANCE"));
+                if e.manual_lock {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(8.);
+                        ui.label(
+                            RichText::new(Self::t(self.language, "Locked"))
+                                .small()
+                                .strong()
+                                .color(theme::LOCK),
+                        );
+                    });
+                }
+            });
+            if let Some(key) = e.semantic_key.as_deref() {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.);
+                    Self::label(ui, &Self::t(self.language, "Semantic key"));
+                    ui.label(theme::mono_text(key, theme::SIZE_SMALL, theme::INK));
+                });
+            }
+            if let Some(scope) = e.scope.as_deref() {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.);
+                    Self::label(ui, &Self::t(self.language, "Scope"));
+                    ui.label(theme::mono_text(scope, theme::SIZE_SMALL, theme::MUTED));
+                });
+            }
+            let mut locked = e.manual_lock;
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                if ui
+                    .checkbox(&mut locked, Self::t(self.language, "Manual lock"))
+                    .changed()
+                {
+                    self.apply_manual_lock(&mut e, locked);
+                }
+            });
+            ui.add_space(6.);
+            let card_rect = Rect::from_min_max(
+                pos2(card_left, card_top),
+                pos2(card_right, ui.cursor().top()),
+            );
+            ui.painter().set(
+                card_bg_idx,
+                egui::Shape::rect_stroke(
+                    card_rect,
+                    theme::RADIUS_MD,
+                    Stroke::new(
+                        1.0,
+                        if e.manual_lock {
+                            theme::LOCK
+                        } else {
+                            theme::BORDER_SUBTLE
+                        },
+                    ),
+                    StrokeKind::Inside,
+                ),
             );
             if let Shape::Wall {
                 thickness, height, ..
@@ -686,43 +849,151 @@ impl AtelierApp {
             });
             self.draft = Some(e);
         } else {
-            ui.add_space(12.);
-            ui.heading(self.language.translate("Build with precision."));
-            ui.label(
-                RichText::new(self.language.translate(
-                    "Select an element in either view to inspect and edit its properties.",
-                ))
-                .color(MUTED),
-            );
-            ui.add_space(20.);
-            Self::label(ui, self.language.translate("PROJECT QUANTITIES"));
-            let p = &self.host.document.editor.project;
-            let walls = p
-                .elements
-                .iter()
-                .filter(|e| matches!(e.shape, crate::model::Shape::Wall { .. }))
-                .count();
-            let stairs = p
-                .elements
-                .iter()
-                .filter(|e| matches!(e.shape, crate::model::Shape::Stair { .. }))
-                .count();
-            let area: f64 = p
-                .elements
-                .iter()
-                .filter(|e| matches!(e.shape, crate::model::Shape::Slab { .. }))
-                .map(Element::area)
-                .sum();
-            ui.add_space(8.);
-            ui.heading(format!("{}", p.elements.len()));
-            ui.label(if self.language == UiLanguage::SimplifiedChinese {
-                format!("构件 / {walls} 面墙 / {stairs} 座楼梯")
+            let empty_project = self.host.document.editor.project.elements.is_empty();
+            if empty_project {
+                Frame::new()
+                    .fill(theme::PANEL_ALT)
+                    .stroke(Stroke::new(1.0, theme::BORDER))
+                    .corner_radius(theme::RADIUS_MD)
+                    .inner_margin(10)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        Self::label(ui, self.language.translate("GETTING STARTED"));
+                        ui.add_space(4.);
+                        ui.label(
+                            RichText::new(self.language.translate(
+                                "1. Create walls, slabs, or import CAD/reference drawings",
+                            ))
+                            .small(),
+                        );
+                        ui.label(
+                            RichText::new(
+                                self.language
+                                    .translate("2. Lock key skeleton elements with Manual lock"),
+                            )
+                            .small()
+                            .color(theme::MUTED),
+                        );
+                        ui.label(
+                            RichText::new(
+                                self.language
+                                    .translate("3. Connect AI / MCP or switch to AI collaboration"),
+                            )
+                            .small()
+                            .color(theme::MUTED),
+                        );
+                        ui.add_space(6.);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .small_button(self.language.translate("Drawing Manager"))
+                                .clicked()
+                            {
+                                self.dispatch_workbench(
+                                    crate::workbench::WorkbenchCommand::Drawings,
+                                );
+                            }
+                            if ui
+                                .small_button(self.language.translate("MCP Settings…"))
+                                .clicked()
+                            {
+                                self.mcp_settings.open = true;
+                            }
+                            if ui
+                                .small_button(self.language.translate("AI collaboration"))
+                                .clicked()
+                            {
+                                self.set_ai_workspace(true);
+                            }
+                        });
+                    });
+                ui.add_space(10.);
             } else {
-                format!("elements / {walls} walls / {stairs} stairs")
+                ui.add_space(6.);
+                ui.heading(self.language.translate("Build with precision."));
+                ui.label(
+                    RichText::new(self.language.translate(
+                        "Select an element in either view to inspect and edit its properties.",
+                    ))
+                    .small()
+                    .color(MUTED),
+                );
+                ui.add_space(10.);
+            }
+            let brief = self.cached_design_brief();
+            Self::label(ui, self.language.translate("DESIGN BRIEF LEDGER"));
+            ui.add_space(6.);
+            let coverage_text = brief
+                .metrics
+                .building_coverage
+                .map(theme::fmt_percent)
+                .unwrap_or_else(|| "—".to_owned());
+            let far_text = brief
+                .metrics
+                .floor_area_ratio
+                .map(theme::fmt_ratio)
+                .unwrap_or_else(|| "—".to_owned());
+            let audit_color = if brief.audit.error_count > 0 {
+                theme::ERROR
+            } else if brief.audit.warning_count > 0 {
+                theme::WARNING
+            } else {
+                theme::SUCCESS
+            };
+            ui.columns(2, |cols| {
+                Self::ledger_tile(
+                    &mut cols[0],
+                    self.language.translate("Gross Floor Area"),
+                    &theme::fmt_area_m2(brief.metrics.gross_floor_area_m2),
+                    theme::INK,
+                );
+                Self::ledger_tile(
+                    &mut cols[1],
+                    self.language.translate("Building Coverage"),
+                    &coverage_text,
+                    theme::INK,
+                );
             });
-            ui.add_space(12.);
-            ui.heading(format!("{area:.1} m²"));
-            ui.label(self.language.translate("total slab footprint"));
+            ui.add_space(6.);
+            ui.columns(2, |cols| {
+                Self::ledger_tile(
+                    &mut cols[0],
+                    self.language.translate("FAR"),
+                    &far_text,
+                    theme::INK,
+                );
+                Frame::new()
+                    .fill(theme::PANEL_ALT)
+                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .corner_radius(theme::RADIUS_MD)
+                    .inner_margin(8)
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.label(
+                            RichText::new(self.language.translate("Audit & Locks"))
+                                .size(theme::SIZE_MICRO)
+                                .color(theme::MUTED),
+                        );
+                        ui.horizontal(|ui| {
+                            let (dot_rect, _) =
+                                ui.allocate_exact_size(vec2(8., 8.), Sense::hover());
+                            ui.painter()
+                                .circle_filled(dot_rect.center(), 4., audit_color);
+                            ui.label(theme::mono_text(
+                                format!(
+                                    "{}E/{}W",
+                                    brief.audit.error_count, brief.audit.warning_count
+                                ),
+                                theme::SIZE_SMALL,
+                                audit_color,
+                            ));
+                            ui.label(theme::mono_text(
+                                format!("L:{}", brief.governance.manual_lock_count),
+                                theme::SIZE_SMALL,
+                                theme::LOCK,
+                            ));
+                        });
+                    });
+            });
         }
         ui.add_space(20.);
         ui.separator();
@@ -1047,11 +1318,16 @@ impl AtelierApp {
                             &mut spec.max,
                             spec.contour.is_none(),
                         );
-                        ui.label(language.translate("Slope side: left"));
-                        ui.checkbox(&mut spec.rise_left, language.translate("Slope side: left"));
+                        let label = ui.label(language.translate("Slope side: left"));
+                        ui.checkbox(&mut spec.rise_left, "").labelled_by(label.id);
                         ui.end_row();
                         ui.label(language.translate("Roof pitch"));
-                        ui.add(DragValue::new(&mut spec.pitch).speed(0.1).suffix("°"));
+                        ui.add(
+                            DragValue::new(&mut spec.pitch)
+                                .speed(0.1)
+                                .fixed_decimals(1)
+                                .suffix("°"),
+                        );
                         ui.end_row();
                         Self::number(ui, language, "Vertical thickness", &mut spec.thickness);
                         Self::number(ui, language, "Pivot offset", &mut spec.pivot_offset);
@@ -1500,6 +1776,774 @@ impl AtelierApp {
             };
             self.messages.push((true, q));
             self.messages.push((false, answer));
+        }
+    }
+
+    pub(super) fn cached_design_brief(&mut self) -> openarchi_core::design_brief::DesignBrief {
+        let editor = &self.host.document.editor;
+        let active_branch = self.host.active_branch_name();
+        let branch_count = self.host.list_branches().len();
+        let key = (
+            editor.document_session(),
+            editor.revision,
+            active_branch.clone(),
+            branch_count,
+        );
+        if let Some((cached_key, cached)) = &self.design_brief_cache
+            && *cached_key == key
+        {
+            return cached.clone();
+        }
+        let options = openarchi_core::design_brief::DesignBriefOptions {
+            audit_profile: None,
+            active_branch,
+            branch_count,
+            max_bytes: openarchi_core::design_brief::DEFAULT_MAX_BYTES,
+        };
+        let brief = openarchi_core::design_brief::build_design_brief(
+            &editor.project,
+            editor.revision,
+            &options,
+        );
+        #[cfg(test)]
+        {
+            self.design_brief_compute_count += 1;
+        }
+        self.design_brief_cache = Some((key, brief.clone()));
+        brief
+    }
+
+    fn ledger_tile(ui: &mut Ui, label: &str, value: &str, color: Color32) {
+        Frame::new()
+            .fill(theme::PANEL_ALT)
+            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .corner_radius(theme::RADIUS_MD)
+            .inner_margin(8)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(
+                    RichText::new(label)
+                        .size(theme::SIZE_MICRO)
+                        .color(theme::MUTED),
+                );
+                ui.label(theme::mono_text(value, theme::SIZE_BODY, color).strong());
+            });
+    }
+
+    /// Readable pitch-to-rise mapping for the roof schematic. A flat `0.0°`
+    /// roof must draw as a horizontal slab instead of a misleading minimum
+    /// slope; positive pitches use a clamped proportional rise.
+    pub(super) fn roof_schematic_rise(pitch: f64) -> f32 {
+        if pitch.abs() < 0.05 {
+            0.
+        } else {
+            (pitch.clamp(5., 55.) / 55. * 30.) as f32
+        }
+    }
+
+    pub(super) fn paint_element_schematic(ui: &mut Ui, element: &Element, language: UiLanguage) {
+        let (rect, _) = ui.allocate_exact_size(vec2(168., 116.), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, theme::RADIUS_MD, theme::CHROME);
+        painter.rect_stroke(
+            rect,
+            theme::RADIUS_MD,
+            Stroke::new(1., theme::BORDER),
+            StrokeKind::Inside,
+        );
+        let stroke = Stroke::new(1.5, theme::INK);
+        let accent = Stroke::new(1.6, theme::ACCENT_BRIGHT);
+        let datum = Stroke::new(1.0, theme::MUTED);
+        let baseline_y = rect.bottom() - 30.;
+        painter.line_segment(
+            [
+                pos2(rect.left() + 18., baseline_y),
+                pos2(rect.right() - 18., baseline_y),
+            ],
+            datum,
+        );
+        match &element.shape {
+            Shape::Roof { spec } => {
+                let (x0, x1) = (rect.left() + 30., rect.right() - 30.);
+                let rise = Self::roof_schematic_rise(spec.pitch);
+                let eaves_y = baseline_y - 16.;
+                let (left_y, right_y, pivot_x) = if spec.rise_left {
+                    (eaves_y - rise, eaves_y, x1 - 10.)
+                } else {
+                    (eaves_y, eaves_y - rise, x0 + 10.)
+                };
+                let thick = (spec.thickness.clamp(0.1, 0.8) * 18.) as f32;
+                let pts = vec![
+                    pos2(x0, left_y),
+                    pos2(x1, right_y),
+                    pos2(x1, right_y + thick),
+                    pos2(x0, left_y + thick),
+                ];
+                painter.add(egui::Shape::closed_line(pts, stroke));
+                painter.circle_filled(pos2(pivot_x, eaves_y), 3.2, theme::ACCENT_BRIGHT);
+                if rise > 0.5 {
+                    let arrow_mid = pos2((x0 + x1) * 0.5, (left_y + right_y) * 0.5 - 10.);
+                    let dir = if spec.rise_left { -14. } else { 14. };
+                    painter.line_segment(
+                        [arrow_mid, pos2(arrow_mid.x + dir, arrow_mid.y - 6.)],
+                        accent,
+                    );
+                }
+                painter.text(
+                    pos2(rect.left() + 12., rect.top() + 10.),
+                    Align2::LEFT_TOP,
+                    theme::fmt_angle_deg(spec.pitch),
+                    FontId::monospace(theme::SIZE_MICRO),
+                    theme::ACCENT_BRIGHT,
+                );
+                painter.text(
+                    pos2(rect.right() - 12., rect.bottom() - 10.),
+                    Align2::RIGHT_BOTTOM,
+                    format!("t={}", theme::fmt_length_m(spec.thickness)),
+                    FontId::monospace(theme::SIZE_MICRO),
+                    theme::MUTED,
+                );
+            }
+            Shape::Column {
+                section,
+                height,
+                bottom_offset,
+                ..
+            } => {
+                let cx = rect.center().x - 24.;
+                let col_rect = Rect::from_min_max(
+                    pos2(cx - 10., rect.top() + 20.),
+                    pos2(
+                        cx + 10.,
+                        baseline_y - (*bottom_offset as f32 * 6.).clamp(-6., 12.),
+                    ),
+                );
+                painter.rect_stroke(col_rect, 1., stroke, StrokeKind::Inside);
+                let plan_center = pos2(rect.right() - 38., rect.center().y - 4.);
+                match section {
+                    crate::column::ColumnSection::Rectangular { .. } => {
+                        painter.rect_stroke(
+                            Rect::from_center_size(plan_center, vec2(24., 18.)),
+                            1.,
+                            accent,
+                            StrokeKind::Inside,
+                        );
+                    }
+                    crate::column::ColumnSection::Circular { .. } => {
+                        painter.circle_stroke(plan_center, 11., accent);
+                    }
+                }
+                painter.text(
+                    pos2(rect.left() + 10., rect.top() + 8.),
+                    Align2::LEFT_TOP,
+                    format!("H {}", theme::fmt_length_m(*height)),
+                    FontId::monospace(theme::SIZE_MICRO),
+                    theme::ACCENT_BRIGHT,
+                );
+            }
+            Shape::Slab { thickness, .. } => {
+                let slab_h = (*thickness as f32 * 24.).clamp(8., 22.);
+                let slab_rect = Rect::from_min_max(
+                    pos2(rect.left() + 22., baseline_y - slab_h),
+                    pos2(rect.right() - 22., baseline_y),
+                );
+                painter.rect_stroke(slab_rect, 1., stroke, StrokeKind::Inside);
+                painter.line_segment(
+                    [
+                        pos2(slab_rect.left(), slab_rect.top()),
+                        pos2(slab_rect.right(), slab_rect.top()),
+                    ],
+                    accent,
+                );
+                painter.text(
+                    pos2(rect.left() + 10., rect.top() + 8.),
+                    Align2::LEFT_TOP,
+                    format!("t={}", theme::fmt_length_m(*thickness)),
+                    FontId::monospace(theme::SIZE_MICRO),
+                    theme::ACCENT_BRIGHT,
+                );
+            }
+            Shape::Beam {
+                width,
+                height,
+                slant_angle,
+                ..
+            } => {
+                let dy = (*slant_angle as f32 / 45. * 14.).clamp(-18., 18.);
+                let p0 = pos2(rect.left() + 24., rect.center().y + dy * 0.5);
+                let p1 = pos2(rect.right() - 24., rect.center().y - dy * 0.5);
+                painter.line_segment([p0, p1], accent);
+                painter.line_segment([p0 + vec2(0., 12.), p1 + vec2(0., 12.)], stroke);
+                painter.text(
+                    pos2(rect.left() + 10., rect.top() + 8.),
+                    Align2::LEFT_TOP,
+                    format!("{:.2}×{:.2} m", width, height),
+                    FontId::monospace(theme::SIZE_MICRO),
+                    theme::ACCENT_BRIGHT,
+                );
+            }
+            _ => {
+                let box_rect = Rect::from_center_size(
+                    pos2(rect.center().x, rect.center().y - 6.),
+                    vec2(56., 38.),
+                );
+                painter.rect_stroke(box_rect, 2., stroke, StrokeKind::Inside);
+                painter.text(
+                    pos2(rect.left() + 10., rect.top() + 8.),
+                    Align2::LEFT_TOP,
+                    language.translate(element.kind()),
+                    FontId::proportional(theme::SIZE_MICRO),
+                    theme::MUTED,
+                );
+            }
+        }
+        painter.text(
+            pos2(rect.left() + 12., rect.bottom() - 10.),
+            Align2::LEFT_BOTTOM,
+            language.translate("Story datum"),
+            FontId::proportional(theme::SIZE_MICRO),
+            theme::MUTED,
+        );
+    }
+
+    fn coord_pair_row(ui: &mut Ui, label: &str, x: &mut f64, y: &mut f64, id_salt: &str) {
+        ui.label(label);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("X").small().color(theme::MUTED));
+            ui.push_id((id_salt, "x"), |ui| {
+                ui.add(DragValue::new(x).speed(0.01).fixed_decimals(3).suffix(" m"));
+            });
+            ui.label(RichText::new("Y").small().color(theme::MUTED));
+            ui.push_id((id_salt, "y"), |ui| {
+                ui.add(DragValue::new(y).speed(0.01).fixed_decimals(3).suffix(" m"));
+            });
+        });
+        ui.end_row();
+    }
+
+    pub(super) fn uses_two_column_schematic(element: &Element) -> bool {
+        matches!(
+            &element.shape,
+            Shape::Roof { .. }
+                | Shape::Column { .. }
+                | Shape::Slab { .. }
+                | Shape::Beam { .. }
+                | Shape::Stair { .. }
+                | Shape::Ramp { .. }
+                | Shape::Zone { .. }
+                | Shape::ConceptMass { .. }
+                | Shape::Opening { .. }
+        )
+    }
+
+    fn readonly_bounds_summary_row(ui: &mut Ui, language: UiLanguage, min: Point, max: Point) {
+        ui.label(language.translate("Bounds"));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.label(theme::mono_text("X", theme::SIZE_MICRO, theme::MUTED));
+            ui.label(theme::mono_text(
+                format!("{:.3}", min.x),
+                theme::SIZE_MICRO,
+                theme::MUTED,
+            ));
+            ui.label(theme::mono_text("..", theme::SIZE_MICRO, theme::MUTED));
+            ui.label(theme::mono_text(
+                format!("{:.3}", max.x),
+                theme::SIZE_MICRO,
+                theme::MUTED,
+            ));
+            ui.label(theme::mono_text("m · Y", theme::SIZE_MICRO, theme::MUTED));
+            ui.label(theme::mono_text(
+                format!("{:.3}", min.y),
+                theme::SIZE_MICRO,
+                theme::MUTED,
+            ));
+            ui.label(theme::mono_text("..", theme::SIZE_MICRO, theme::MUTED));
+            ui.label(theme::mono_text(
+                format!("{:.3}", max.y),
+                theme::SIZE_MICRO,
+                theme::MUTED,
+            ));
+            ui.label(theme::mono_text("m", theme::SIZE_MICRO, theme::MUTED));
+        });
+        ui.end_row();
+    }
+
+    pub(super) fn dialog_geometry_fields(
+        ui: &mut Ui,
+        element: &mut Element,
+        language: UiLanguage,
+        library: &crate::surfaces::SurfaceLibrary,
+        project: &crate::model::Project,
+    ) {
+        let original_joinery = element.opening_joinery;
+        Grid::new(("dialog_geometry_grid", element.id))
+            .num_columns(2)
+            .spacing([12., 8.])
+            .show(ui, |ui| {
+                if !matches!(element.shape, Shape::Zone { .. } | Shape::Drafting { .. }) {
+                    ui.label(language.translate("Surface"));
+                    super::surfaces_ui::surface_combo(
+                        ui,
+                        language,
+                        library,
+                        &mut element.material,
+                        ("element_material", "dialog", element.id),
+                    );
+                    ui.end_row();
+                }
+                if matches!(element.shape, Shape::Slab { .. }) {
+                    let mut elevation = element
+                        .slab_contour
+                        .as_ref()
+                        .map_or(0., |contour| contour.elevation);
+                    let label = ui.label(language.translate("Top offset to story"));
+                    if ui
+                        .add(
+                            DragValue::new(&mut elevation)
+                                .speed(0.01)
+                                .fixed_decimals(3)
+                                .suffix(" m"),
+                        )
+                        .labelled_by(label.id)
+                        .changed()
+                    {
+                        let mut contour = crate::slab_geometry::contour(element);
+                        contour.elevation = elevation;
+                        element.slab_contour = Some(contour);
+                    }
+                    ui.end_row();
+                }
+                match &mut element.shape {
+                    Shape::Roof { spec } => {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Pivot start"),
+                            &mut spec.pivot_start.x,
+                            &mut spec.pivot_start.y,
+                            "roof_pivot_start",
+                        );
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Pivot end"),
+                            &mut spec.pivot_end.x,
+                            &mut spec.pivot_end.y,
+                            "roof_pivot_end",
+                        );
+                        if spec.contour.is_some() {
+                            Self::readonly_bounds_summary_row(ui, language, spec.min, spec.max);
+                        } else {
+                            Self::bounds_fields(ui, language, &mut spec.min, &mut spec.max, true);
+                        }
+                        let label = ui.label(language.translate("Slope side: left"));
+                        ui.checkbox(&mut spec.rise_left, "").labelled_by(label.id);
+                        ui.end_row();
+                        let pitch_label = ui.label(language.translate("Roof pitch"));
+                        ui.add(
+                            DragValue::new(&mut spec.pitch)
+                                .speed(0.1)
+                                .fixed_decimals(1)
+                                .suffix("°"),
+                        )
+                        .labelled_by(pitch_label.id);
+                        ui.end_row();
+                        Self::number(ui, language, "Vertical thickness", &mut spec.thickness);
+                        Self::number(ui, language, "Pivot offset", &mut spec.pivot_offset);
+                    }
+                    Shape::Slab {
+                        min,
+                        max,
+                        thickness,
+                    } => {
+                        if element.slab_contour.is_some() {
+                            Self::readonly_bounds_summary_row(ui, language, *min, *max);
+                        } else {
+                            Self::bounds_fields(ui, language, min, max, true);
+                        }
+                        Self::number(ui, language, "Thickness", thickness);
+                    }
+                    Shape::Column {
+                        center,
+                        section,
+                        height,
+                        bottom_offset,
+                        axis_rotation,
+                        inclination,
+                        ..
+                    } => {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Center"),
+                            &mut center.x,
+                            &mut center.y,
+                            "col_center",
+                        );
+                        match section {
+                            crate::column::ColumnSection::Rectangular { width, depth } => {
+                                Self::number(ui, language, "Width", width);
+                                Self::number(ui, language, "Depth", depth);
+                            }
+                            crate::column::ColumnSection::Circular { diameter } => {
+                                Self::number(ui, language, "Diameter", diameter);
+                            }
+                        }
+                        Self::number(ui, language, "Height", height);
+                        Self::number(ui, language, "Bottom offset to story", bottom_offset);
+                        let mut slanted = inclination.is_some();
+                        let label = ui.label(language.translate("Slanted column"));
+                        if ui
+                            .checkbox(&mut slanted, "")
+                            .labelled_by(label.id)
+                            .changed()
+                        {
+                            *inclination =
+                                slanted.then_some(crate::column_inclination::ColumnInclination {
+                                    slant_degrees: 90.,
+                                    direction_degrees: 0.,
+                                });
+                        }
+                        ui.end_row();
+                        if let Some(value) = inclination {
+                            for (key, angle) in [
+                                ("Column inclination", &mut value.slant_degrees),
+                                ("Column direction", &mut value.direction_degrees),
+                            ] {
+                                let l = ui.label(language.translate(key));
+                                ui.add(
+                                    DragValue::new(angle)
+                                        .speed(1.)
+                                        .fixed_decimals(1)
+                                        .suffix("°"),
+                                )
+                                .labelled_by(l.id);
+                                ui.end_row();
+                            }
+                        }
+                        if !section.is_circular() {
+                            let l = ui.label(language.translate("Axis rotation"));
+                            ui.add(
+                                DragValue::new(axis_rotation)
+                                    .speed(1.)
+                                    .fixed_decimals(1)
+                                    .suffix("°"),
+                            )
+                            .labelled_by(l.id);
+                            ui.end_row();
+                        }
+                    }
+                    Shape::Beam {
+                        start,
+                        end,
+                        width,
+                        height,
+                        top_offset,
+                        slant_angle,
+                        ..
+                    } => {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Start"),
+                            &mut start.x,
+                            &mut start.y,
+                            "beam_start",
+                        );
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("End"),
+                            &mut end.x,
+                            &mut end.y,
+                            "beam_end",
+                        );
+                        Self::number(ui, language, "Width", width);
+                        Self::number(ui, language, "Height", height);
+                        Self::number(ui, language, "Beam top offset", top_offset);
+                        let l = ui.label(language.translate("Slant angle"));
+                        ui.add(
+                            DragValue::new(slant_angle)
+                                .range(-89. ..=89.)
+                                .speed(0.5)
+                                .fixed_decimals(1)
+                                .suffix("°"),
+                        )
+                        .labelled_by(l.id);
+                        ui.end_row();
+                    }
+                    Shape::Zone { spec } => {
+                        ui.label(language.translate("3D surface"));
+                        super::surfaces_ui::zone_surface_combo(
+                            ui,
+                            language,
+                            library,
+                            &mut spec.surface,
+                            ("zone_surface", "dialog", element.id),
+                        );
+                        ui.end_row();
+                        ui.label(language.translate("Space purpose"));
+                        ui.text_edit_singleline(&mut spec.purpose);
+                        ui.end_row();
+                        Self::number(ui, language, "Clear height", &mut spec.height);
+                        ui.label(language.translate("Space area"));
+                        ui.label(theme::mono_text(
+                            theme::fmt_area_m2(spec.area()),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                        ui.label(language.translate("Space volume"));
+                        ui.label(theme::mono_text(
+                            format!("{:.2} m³", spec.area() * spec.height),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                    }
+                    Shape::ConceptMass { spec } => {
+                        let old_height = spec.envelope_height();
+                        let old_bottom = spec.envelope_bottom();
+                        let mut height = old_height;
+                        let mut bottom = old_bottom;
+                        Self::number(ui, language, "Height", &mut height);
+                        Self::number(ui, language, "Bottom offset", &mut bottom);
+                        if spec.polyhedron.is_some() {
+                            if height != old_height || bottom != old_bottom {
+                                let mut next = spec.clone();
+                                if let Ok(()) = next.set_envelope(height, bottom) {
+                                    *spec = next;
+                                }
+                            }
+                        } else {
+                            spec.height += height - old_height;
+                            spec.bottom_offset += bottom - old_bottom;
+                        }
+                        let (area, volume) = spec.derived_measurements();
+                        ui.label(language.translate("Mass footprint"));
+                        ui.label(theme::mono_text(
+                            theme::fmt_area_m2(area),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                        ui.label(language.translate("Concept volume"));
+                        ui.label(theme::mono_text(
+                            format!("{volume:.2} m³"),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                    }
+                    Shape::Stair { spec } => {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Start"),
+                            &mut spec.start.x,
+                            &mut spec.start.y,
+                            "stair_start",
+                        );
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("End"),
+                            &mut spec.end.x,
+                            &mut spec.end.y,
+                            "stair_end",
+                        );
+                        Self::number(ui, language, "Width", &mut spec.width);
+                        Self::number(ui, language, "Total rise", &mut spec.total_rise);
+                        ui.label(language.translate("Risers"));
+                        ui.add(DragValue::new(&mut spec.risers).range(2..=100));
+                        ui.end_row();
+                        Self::number(ui, language, "Slab thickness", &mut spec.slab_thickness);
+                        Self::number(ui, language, "Handrail height", &mut spec.handrail_height);
+                    }
+                    Shape::Ramp { spec } => {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Start"),
+                            &mut spec.start.x,
+                            &mut spec.start.y,
+                            "ramp_start",
+                        );
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("End"),
+                            &mut spec.end.x,
+                            &mut spec.end.y,
+                            "ramp_end",
+                        );
+                        Self::number(ui, language, "Width", &mut spec.width);
+                        Self::number(ui, language, "Total rise", &mut spec.total_rise);
+                        Self::number(ui, language, "Bottom offset", &mut spec.bottom_offset);
+                        Self::number(ui, language, "Slab thickness", &mut spec.slab_thickness);
+                    }
+                    Shape::Opening {
+                        host_wall,
+                        width,
+                        height,
+                        sill,
+                        offset,
+                        ..
+                    } => {
+                        ui.label(language.translate("Host Wall"));
+                        ui.label(theme::mono_text(
+                            format!("{host_wall:03}"),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                        Self::number(ui, language, "Width", width);
+                        Self::number(ui, language, "Height", height);
+                        Self::number(ui, language, "Sill Height", sill);
+                        Self::number(ui, language, "Offset", offset);
+                    }
+                    Shape::Polyline { points, .. } => {
+                        ui.label(language.translate("Nodes"));
+                        ui.label(theme::mono_text(
+                            points.len().to_string(),
+                            theme::SIZE_SMALL,
+                            theme::INK,
+                        ));
+                        ui.end_row();
+                    }
+                    Shape::GsmObject { spec } => {
+                        Self::gsm_instance_fields(ui, language, spec, None, library);
+                    }
+                    Shape::Drafting { spec } => {
+                        Self::drafting_fields(
+                            ui,
+                            language,
+                            spec,
+                            "dialog",
+                            element.id,
+                            Some(project),
+                        );
+                    }
+                    Shape::Wall {
+                        start,
+                        end,
+                        thickness,
+                        height,
+                    } => {
+                        Self::number(ui, language, "Start X", &mut start.x);
+                        Self::number(ui, language, "Start Y", &mut start.y);
+                        Self::number(ui, language, "End X", &mut end.x);
+                        Self::number(ui, language, "End Y", &mut end.y);
+                        Self::number(ui, language, "Thickness", thickness);
+                        Self::number(ui, language, "Height", height);
+                    }
+                    Shape::VoidOpening { spec } => {
+                        Self::void_opening_fields(ui, language, spec, "dialog", element.id)
+                    }
+                    Shape::WallEnd { spec } => {
+                        Self::wall_end_fields(ui, language, spec, "dialog", element.id)
+                    }
+                    Shape::CornerWindow { spec } => Self::corner_window_fields(ui, language, spec),
+                    Shape::Skylight { spec } => Self::skylight_fields(ui, language, spec),
+                    Shape::Mesh { spec } => Self::mesh_fields(ui, language, spec),
+                    Shape::Shell { spec } => {
+                        Self::shell_fields(ui, language, spec, "dialog", element.id)
+                    }
+                    Shape::CurtainWall { spec } => Self::curtain_wall_fields(ui, language, spec),
+                    Shape::Lamp { spec } => {
+                        Self::lamp_fields(ui, language, spec, "dialog", element.id)
+                    }
+                    Shape::Morph { spec } => {
+                        Self::morph_fields(ui, language, spec, "dialog", element.id)
+                    }
+                    Shape::Railing { spec } => Self::railing_fields(ui, language, spec),
+                }
+            });
+        if original_joinery.is_none() && element.opening_joinery == Some(Default::default()) {
+            element.opening_joinery = None;
+        }
+    }
+
+    pub(super) fn has_advanced_geometry(element: &Element) -> bool {
+        matches!(
+            &element.shape,
+            Shape::Zone { .. } | Shape::Polyline { .. } | Shape::Opening { .. }
+        ) || matches!(&element.shape, Shape::ConceptMass { spec } if spec.polyhedron.is_none())
+    }
+
+    pub(super) fn dialog_advanced_fields(
+        ui: &mut Ui,
+        element: &mut Element,
+        language: UiLanguage,
+        _project: &crate::model::Project,
+    ) {
+        let original_joinery = element.opening_joinery;
+        Grid::new(("dialog_advanced_grid", element.id))
+            .num_columns(2)
+            .spacing([12., 8.])
+            .show(ui, |ui| match &mut element.shape {
+                Shape::Zone { spec } => {
+                    Self::number(ui, language, "Bottom offset", &mut spec.bottom_offset);
+                    let mut auto = spec.label_position.is_none();
+                    ui.label(language.translate("Automatic label"));
+                    if ui.checkbox(&mut auto, "").changed() {
+                        spec.label_position = if auto { None } else { Some(spec.label_point()) };
+                    }
+                    ui.end_row();
+                    if let Some(p) = &mut spec.label_position {
+                        Self::coord_pair_row(
+                            ui,
+                            language.translate("Label"),
+                            &mut p.x,
+                            &mut p.y,
+                            "zone_label",
+                        );
+                    }
+                    for (i, p) in spec.outline.iter_mut().enumerate() {
+                        Self::coord_pair_row(
+                            ui,
+                            &format!("{} {}", language.translate("Node"), i + 1),
+                            &mut p.x,
+                            &mut p.y,
+                            &format!("zone_pt_{i}"),
+                        );
+                    }
+                }
+                Shape::ConceptMass { spec } => {
+                    for (ring, points) in std::iter::once(&mut spec.outline)
+                        .chain(spec.holes.iter_mut())
+                        .enumerate()
+                    {
+                        for (i, p) in points.iter_mut().enumerate() {
+                            Self::coord_pair_row(
+                                ui,
+                                &format!("{ring}.{}", i + 1),
+                                &mut p.x,
+                                &mut p.y,
+                                &format!("mass_pt_{ring}_{i}"),
+                            );
+                        }
+                    }
+                }
+                Shape::Polyline { points, .. } => {
+                    for (index, point) in points.iter_mut().enumerate() {
+                        Self::coord_pair_row(
+                            ui,
+                            &format!("{} {}", language.translate("Node"), index + 1),
+                            &mut point.x,
+                            &mut point.y,
+                            &format!("poly_pt_{index}"),
+                        );
+                    }
+                }
+                Shape::Opening { kind, .. } => {
+                    let joinery = element.opening_joinery.get_or_insert_with(Default::default);
+                    if *kind == OpeningKind::Door {
+                        Self::opening_joinery_controls(ui, language, joinery);
+                        ui.end_row();
+                    }
+                    Self::number(ui, language, "Frame width", &mut joinery.frame_width);
+                    Self::number(ui, language, "Frame depth", &mut joinery.frame_depth);
+                    if *kind == OpeningKind::Door {
+                        Self::number(ui, language, "Leaf thickness", &mut joinery.leaf_thickness);
+                    }
+                }
+                _ => {}
+            });
+        if original_joinery.is_none() && element.opening_joinery == Some(Default::default()) {
+            element.opening_joinery = None;
         }
     }
 }

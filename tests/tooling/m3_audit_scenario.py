@@ -64,7 +64,8 @@ def check_result(result, spec, label):
     for finding in findings:
         assert set(finding) == {
             'code', 'severity', 'element_ids', 'element_names', 'story',
-            'location_m', 'measured_value', 'threshold_or_expected', 'message'}, finding
+            'location_m', 'measured_value', 'threshold_or_expected', 'message',
+            'fix_hint'}, finding
         assert len(finding['element_ids']) == len(finding['element_names']), finding
         assert len(finding['location_m']) == 3, finding
         assert finding['severity'] in {'error', 'warning'}, finding
@@ -120,7 +121,8 @@ assert describe['requires_write_authorization'] is False, describe
 assert describe['requires_receipt'] is False, describe
 schema = describe['input_schema']
 assert set(schema.get('required', [])) == {'target', 'expected_revision'}, schema
-assert set(schema['properties']) == {'target', 'expected_revision', 'story', 'max_findings', 'highlight_findings'}, schema
+assert set(schema['properties']) == {'target', 'expected_revision', 'story', 'max_findings',
+                                      'highlight_findings', 'profile'}, schema
 assert schema.get('additionalProperties') is False, schema
 assert schema['properties']['max_findings']['minimum'] == 1, schema
 assert schema['properties']['max_findings']['maximum'] == 200, schema
@@ -130,7 +132,7 @@ for code in ['OVERLAPPING_ELEMENTS', 'CIRCULATION_WALL_CLASH', 'COLUMN_BLOCKS_OP
     assert code in describe['checks'], describe['checks']
     assert code in describe['semantics'], describe['semantics']
 
-base_params = {'target': target, 'expected_revision': revision}
+base_params = {'target': target, 'expected_revision': revision, 'profile': 'core'}
 cli_result = audit(base_params)
 check_result(cli_result, expected, 'cli')
 (root / f'audit-{prefix}-cli.json').write_text(

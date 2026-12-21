@@ -146,6 +146,44 @@ impl AtelierApp {
             },
         )
     }
+    /// Human-readable detail for a managed save scope refusal. The error code
+    /// and the security gate stay unchanged; only the message/fix_hint explains
+    /// which of the three checks refused the write.
+    #[cfg(unix)]
+    pub(super) fn mcp_scope_error(&self, code: &str) -> serde_json::Value {
+        use serde_json::json;
+        let (message, fix_hint) = match code {
+            "WRITE_NOT_AUTHORIZED" => {
+                if !self.mcp_settings.preferences.enabled {
+                    (
+                        "Save refused: the MCP service global write switch is off (write_enabled=false).",
+                        "Open MCP Settings, start the MCP service and turn on its write permission.",
+                    )
+                } else if self.mcp_settings.authorized_project.as_deref()
+                    != Some(self.host.document.editor.project_identity())
+                {
+                    (
+                        "Save refused: MCP is running but this project has not been granted AI write access.",
+                        "In MCP Settings enable AI write access for the current project; switching documents revokes it.",
+                    )
+                } else {
+                    (
+                        "Save refused: the native write gate is closed for this session.",
+                        "Re-grant AI write access from MCP Settings and retry without an intervening native edit.",
+                    )
+                }
+            }
+            "FILE_SCOPE_NOT_CONFIGURED" => (
+                "Save refused: the managed project folder is not configured or cannot be resolved.",
+                "Choose an existing absolute project folder in MCP Settings. This is a path-scope check, not the write-permission switch.",
+            ),
+            _ => (
+                "Save refused by the managed file-scope check.",
+                "Use a plain file name without folders or '..' and confirm the managed project folder.",
+            ),
+        };
+        json!({"error":{"code":code,"message":message,"fix_hint":fix_hint}})
+    }
     pub(super) fn initialize_mcp_settings(&mut self, ctx: &Context) {
         if let Some(directory) = crate::platform::config_dir() {
             if let Ok(bytes) = fs::read(directory.join("mcp-settings.json")) {
@@ -414,23 +452,34 @@ impl AtelierApp {
         #[cfg(unix)]
         {
             let writable = self.ai_write_enabled();
-            let (label, fill) = if writable {
-                ("AI writable", Color32::from_rgb(24, 112, 58))
+            let (label, ink, border, tip) = if writable {
+                (
+                    "AI writable",
+                    theme::SUCCESS,
+                    theme::SUCCESS,
+                    "External AI can edit this project (manual locks stay protected). Click to open MCP Settings.",
+                )
             } else {
-                ("AI read-only", Color32::from_rgb(126, 76, 16))
+                (
+                    "AI read-only",
+                    theme::WARNING,
+                    theme::WARNING,
+                    "External AI is read-only (human editing is unaffected). Click to open MCP Settings.",
+                )
             };
             let response = ui.add(
                 Button::new(
                     RichText::new(self.language.translate(label))
+                        .small()
                         .strong()
-                        .color(Color32::WHITE),
+                        .color(ink),
                 )
-                .fill(fill)
-                .stroke(Stroke::new(1.0, Color32::from_rgb(255, 255, 255)))
-                .corner_radius(4),
+                .fill(theme::PANEL_ALT)
+                .stroke(Stroke::new(1.0, border))
+                .corner_radius(theme::RADIUS_PILL),
             );
             if response
-                .on_hover_text(self.language.translate("Open MCP settings"))
+                .on_hover_text(self.language.translate(tip))
                 .clicked()
             {
                 self.mcp_settings.open = true;
@@ -755,5 +804,50 @@ mod tests {
         app.automation = None;
         drop(app);
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    #[cfg(unix)]
+    fn scope_refusals_distinguish_global_switch_project_grant_and_path_scope() {
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        app.mcp_settings.preferences.enabled = false;
+        app.mcp_settings.authorized_project = None;
+        let global_off = app.mcp_scope_error("WRITE_NOT_AUTHORIZED");
+        assert_eq!(global_off["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        assert!(
+            global_off["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("global write switch"),
+            "{global_off}"
+        );
+
+        app.mcp_settings.preferences.enabled = true;
+        let project_off = app.mcp_scope_error("WRITE_NOT_AUTHORIZED");
+        assert_eq!(project_off["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        assert!(
+            project_off["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("project has not been granted AI write access"),
+            "{project_off}"
+        );
+        assert_ne!(
+            global_off["error"]["message"],
+            project_off["error"]["message"]
+        );
+
+        let scope = app.mcp_scope_error("FILE_SCOPE_NOT_CONFIGURED");
+        assert_eq!(scope["error"]["code"], "FILE_SCOPE_NOT_CONFIGURED");
+        assert!(
+            scope["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("project folder"),
+            "{scope}"
+        );
+        assert!(scope["error"]["fix_hint"].as_str().is_some());
+        for value in [&global_off, &project_off, &scope] {
+            assert!(!value.to_string().contains("Bearer"));
+        }
     }
 }

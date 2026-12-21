@@ -103,7 +103,7 @@ class ScriptRunner(unittest.TestCase):
     def test_sdk_v25_gsm_place_and_turn_stairs_proposal_contract(self):
         sys.path.insert(0, str(REPO/'tools/python-sdk'))
         from openarchi import __version__, BuildContext, Proposal
-        self.assertEqual(__version__, '0.2.5')
+        self.assertEqual(__version__, '0.4.0')
         snapshot = {'context': {'active_story': 0, 'selection': [], 'revision': 0},
                     'objects': [], 'surfaces': {'next_id': 14, 'surfaces': []}}
         p = Proposal(BuildContext(snapshot, {}))

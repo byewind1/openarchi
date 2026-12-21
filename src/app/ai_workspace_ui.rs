@@ -11,7 +11,7 @@ pub(super) struct AiWorkspaceUi {
     pub enabled: bool,
     pub(super) details: bool,
     operations: bool,
-    feedback: String,
+    pub(super) feedback: String,
     document_session: Option<u64>,
 }
 
@@ -144,6 +144,72 @@ impl AtelierApp {
             self.ai_workspace.document_session = Some(session);
         }
     }
+    /// One shared action-button frame for the AI workspace top bars.
+    fn toolbar_action_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+        ui.add_enabled(
+            enabled,
+            Button::new(text)
+                .fill(theme::PANEL_ALT)
+                .stroke(Stroke::new(1.0, theme::BORDER))
+                .corner_radius(theme::RADIUS_SM),
+        )
+    }
+
+    /// One shared view/tab toggle frame: always bordered, only the fill and
+    /// accent change when selected, so a row never jumps between framed and
+    /// frameless controls.
+    fn toolbar_view_button(ui: &mut Ui, active: bool, text: &str) -> Response {
+        let (fill, border, ink) = if active {
+            (theme::SELECTED_BG, theme::ACCENT, Color32::WHITE)
+        } else {
+            (theme::PANEL_ALT, theme::BORDER_SUBTLE, theme::INK)
+        };
+        ui.add(
+            Button::new(RichText::new(text).small().color(ink))
+                .fill(fill)
+                .stroke(Stroke::new(1.0, border))
+                .corner_radius(theme::RADIUS_SM),
+        )
+    }
+
+    pub(super) fn mode_switch_segmented(&mut self, ui: &mut Ui) {
+        let idle = self.collaboration_switch_available();
+        let language = self.language;
+        Frame::new()
+            .fill(theme::CHROME)
+            .stroke(Stroke::new(1.0, theme::BORDER))
+            .corner_radius(theme::RADIUS_PILL)
+            .inner_margin(Margin::symmetric(3, 2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    for (enabled, label) in [(true, "AI collaboration"), (false, "Manual editing")]
+                    {
+                        let active = self.ai_workspace.enabled == enabled;
+                        let btn = Button::new(
+                            RichText::new(language.translate(label))
+                                .small()
+                                .color(if active { Color32::WHITE } else { theme::MUTED }),
+                        )
+                        .fill(if active {
+                            theme::SELECTED_BG
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .stroke(if active {
+                            Stroke::new(1.0, theme::ACCENT)
+                        } else {
+                            Stroke::NONE
+                        })
+                        .corner_radius(theme::RADIUS_PILL);
+                        if ui.add_enabled(idle, btn).clicked() {
+                            self.set_ai_workspace(enabled);
+                        }
+                    }
+                });
+            });
+    }
+
     pub(super) fn ai_view_bar(&mut self, ui: &mut Ui) {
         let language = self.language;
         let idle = self.collaboration_switch_available();
@@ -176,9 +242,12 @@ impl AtelierApp {
                     (View::Model, "3D Perspective"),
                     (View::Split, "Split view"),
                 ] {
-                    if ui
-                        .selectable_label(self.view == view, language.translate(label))
-                        .clicked()
+                    if Self::toolbar_view_button(
+                        ui,
+                        self.view == view,
+                        language.translate(label),
+                    )
+                    .clicked()
                     {
                         match view {
                             View::Plan => self.dispatch_workbench(WorkbenchCommand::Plan),
@@ -187,8 +256,33 @@ impl AtelierApp {
                         }
                     }
                 }
-                if ui.button(language.translate("Fit")).clicked() {
+                if Self::toolbar_action_button(ui, language.translate("Fit"), true).clicked() {
                     self.navigation_fit();
+                }
+                ui.separator();
+                let exporting = self.control_pack_job.is_some();
+                let cp_label = if exporting {
+                    language.translate("Exporting Control Pack…")
+                } else {
+                    language.translate("Export Control Pack")
+                };
+                if Self::toolbar_action_button(ui, cp_label, !exporting)
+                    .on_hover_text(language.translate(
+                        "Export 4 pixel-aligned PNG channels (shaded, line, depth, id_mask) for the current view.",
+                    ))
+                    .clicked()
+                    && let Some(dir) = rfd::FileDialog::new()
+                        .set_title(language.translate("Choose Control Pack Output Folder"))
+                        .pick_folder()
+                {
+                    self.start_control_pack_export(dir);
+                }
+                if let Some(status) = &self.control_pack_status {
+                    ui.label(
+                        RichText::new(status)
+                            .small()
+                            .color(theme::MUTED),
+                    );
                 }
             });
         });
@@ -244,7 +338,6 @@ impl AtelierApp {
             return;
         }
         let language = self.language;
-        let idle = self.collaboration_switch_available();
         egui::Panel::top("ai_project_header")
             .frame(
                 Frame::new()
@@ -258,79 +351,94 @@ impl AtelierApp {
                         ui.small(language.translate("Unsaved changes"));
                     }
                     ui.separator();
-                    for (enabled, label) in [(true, "AI collaboration"), (false, "Manual editing")]
-                    {
-                        if ui
-                            .add_enabled(
-                                idle,
-                                Button::new(language.translate(label))
-                                    .selected(self.ai_workspace.enabled == enabled),
-                            )
-                            .clicked()
-                        {
-                            self.set_ai_workspace(enabled);
-                        }
-                    }
-                    if ui.button(language.translate("Save")).clicked() {
+                    self.mode_switch_segmented(ui);
+                    if Self::toolbar_action_button(ui, language.translate("Save"), true).clicked() {
                         self.dispatch_workbench(WorkbenchCommand::Save);
                     }
-                    if ui.button(language.translate("Find command…")).clicked() {
+                    if Self::toolbar_action_button(ui, language.translate("Find command…"), true)
+                        .clicked()
+                    {
                         self.workbench.search_open = true;
                     }
-                    ui.menu_button(language.translate("Workspace"), |ui| {
-                        for command in [
-                            WorkbenchCommand::Conditions,
-                            WorkbenchCommand::Checks,
-                            WorkbenchCommand::Explore,
-                            WorkbenchCommand::Drawings,
-                            WorkbenchCommand::Reports,
-                            WorkbenchCommand::Environment,
-                        ] {
-                            if ui.button(language.translate(command.label())).clicked() {
-                                self.dispatch_workbench(command);
-                                ui.close();
-                            }
-                        }
-                        if ui.button(language.translate("AI Operations…")).clicked() {
-                            self.automation_window = true;
-                            ui.close();
-                        }
-                        if ui.button(language.translate("MCP Settings…")).clicked() {
-                            self.mcp_settings.open = true;
-                            ui.close();
-                        }
-                        ui.separator();
-                        ui.menu_button(language.translate("Language"), |ui| {
-                            for value in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-                                let label = match value {
-                                    UiLanguage::English => "English",
-                                    UiLanguage::SimplifiedChinese => "简体中文",
-                                };
-                                if ui.selectable_label(self.language == value, label).clicked() {
-                                    self.language = value;
-                                    self.language.save_preference();
+                    let workspace_button = Button::new(language.translate("Workspace"))
+                        .fill(theme::PANEL_ALT)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .corner_radius(theme::RADIUS_SM);
+                    egui::containers::menu::MenuButton::from_button(workspace_button).ui(
+                        ui,
+                        |ui| {
+                            for command in [
+                                WorkbenchCommand::Conditions,
+                                WorkbenchCommand::Checks,
+                                WorkbenchCommand::Explore,
+                                WorkbenchCommand::Drawings,
+                                WorkbenchCommand::Reports,
+                                WorkbenchCommand::Environment,
+                            ] {
+                                if ui.button(language.translate(command.label())).clicked() {
+                                    self.dispatch_workbench(command);
                                     ui.close();
                                 }
                             }
-                        });
-                    });
+                            if ui.button(language.translate("AI Operations…")).clicked() {
+                                self.automation_window = true;
+                                ui.close();
+                            }
+                            if ui.button(language.translate("MCP Settings…")).clicked() {
+                                self.mcp_settings.open = true;
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.control_pack_job.is_none(),
+                                    Button::new(language.translate("Export Control Pack")),
+                                )
+                                .clicked()
+                            {
+                                if let Some(dir) = rfd::FileDialog::new()
+                                    .set_title(
+                                        language.translate("Choose Control Pack Output Folder"),
+                                    )
+                                    .pick_folder()
+                                {
+                                    self.start_control_pack_export(dir);
+                                }
+                                ui.close();
+                            }
+                            ui.separator();
+                            ui.menu_button(language.translate("Language"), |ui| {
+                                for value in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+                                    let label = match value {
+                                        UiLanguage::English => "English",
+                                        UiLanguage::SimplifiedChinese => "简体中文",
+                                    };
+                                    if ui.selectable_label(self.language == value, label).clicked()
+                                    {
+                                        self.language = value;
+                                        self.language.save_preference();
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        },
+                    );
                     if self.ai_workspace.enabled {
-                        if ui
-                            .toggle_value(
-                                &mut self.ai_workspace.operations,
-                                language.translate("Changes"),
-                            )
-                            .clicked()
+                        if Self::toolbar_view_button(
+                            ui,
+                            self.ai_workspace.operations,
+                            language.translate("Changes"),
+                        )
+                        .clicked()
                             && self.ai_workspace.operations
                         {
                             self.ai_workspace.details = false;
                         }
-                        if ui
-                            .toggle_value(
-                                &mut self.ai_workspace.details,
-                                language.translate("Object details"),
-                            )
-                            .clicked()
+                        if Self::toolbar_view_button(
+                            ui,
+                            self.ai_workspace.details,
+                            language.translate("Object details"),
+                        )
+                        .clicked()
                             && self.ai_workspace.details
                         {
                             self.ai_workspace.operations = false;

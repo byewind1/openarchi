@@ -1133,17 +1133,17 @@ impl AtelierApp {
         if let Some(scope) = self.mcp_file_scope() {
             return match scope {
                 Ok(root) => self.automation_file_in_scope(p, reopen, &root),
-                Err(code) => error(code),
+                Err(code) => self.mcp_scope_error(code),
             };
         }
         if std::env::var("OPENARCHI_AUTOMATION_WRITE").as_deref() != Ok("1") {
-            return error("WRITE_NOT_AUTHORIZED");
+            return json!({"error":{"code":"WRITE_NOT_AUTHORIZED","message":"Write refused: automation write access is off for this process (OPENARCHI_AUTOMATION_WRITE is not 1) and no managed project grant is active.","fix_hint":"Start OpenArchi with MCP Settings write access, or set OPENARCHI_AUTOMATION_WRITE=1 together with OPENARCHI_AUTOMATION_PROJECT_DIR."}});
         }
         let Some(root) = std::env::var_os("OPENARCHI_AUTOMATION_PROJECT_DIR")
             .map(PathBuf::from)
             .and_then(|p| p.canonicalize().ok())
         else {
-            return error("FILE_SCOPE_NOT_CONFIGURED");
+            return json!({"error":{"code":"FILE_SCOPE_NOT_CONFIGURED","message":"Write refused: OPENARCHI_AUTOMATION_PROJECT_DIR is unset or is not an existing directory.","fix_hint":"Point OPENARCHI_AUTOMATION_PROJECT_DIR at an existing absolute project folder; this is a path-scope check, not the write-permission switch."}});
         };
         self.automation_file_in_scope(p, reopen, &root)
     }
@@ -1176,7 +1176,7 @@ impl AtelierApp {
             return json!({"error":{"code":"INVALID_FILENAME","message":format!(
                 "Pass only a file name, without any folder or path. Allowed: a non-empty Unicode name of at most 128 UTF-8 bytes, not starting with '.', without '/', '\\', '..' or control characters. Current allowed folder: {}",
                 root.display()
-            )}});
+            ),"fix_hint":"Retry with a plain Unicode file name such as 'project.oa'; folders, '..' and control characters are rejected by the managed file-scope check."}});
         }
         let path = root.join(&p.filename);
         if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {

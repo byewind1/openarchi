@@ -860,7 +860,9 @@ impl AtelierApp {
             }
         }
         p.text(
-            r.left_top() + vec2(18., 18.),
+            // Keep this caption clear of the floating surface capsule, which
+            // occupies canvas.left_top() + (8, 8) with ~28px height.
+            r.left_top() + vec2(18., 46.),
             Align2::LEFT_TOP,
             self.language.translate("3D  /  PERSPECTIVE"),
             FontId::proportional(12.),

@@ -3129,6 +3129,9 @@ impl AtelierApp {
                                 slab_contour: None,
                                 opening_joinery: None,
                                 wall_settings: None,
+                                semantic_key: None,
+                                manual_lock: false,
+                                scope: None,
                                 shape,
                             })
                         }

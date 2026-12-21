@@ -1,157 +1,35 @@
-pub mod annotation;
+//! OpenArchi desktop shell (egui/eframe) plus re-exports of the GUI-free kernel.
+//!
+//! The kernel lives in the `openarchi-core` crate; this package re-exports
+//! its modules at the crate root so existing desktop code keeps using
+//! `crate::<module>` paths, and adds the windowing/render/presentation layer.
+
 pub mod app;
-pub mod beam;
-pub mod beam_creation;
-pub mod beam_geometry;
-pub mod column;
-pub mod column_clip;
-pub mod column_geometry;
-pub mod column_inclination;
-pub mod column_plan;
-pub mod command;
-pub mod corner_window;
-pub mod creation_input;
 pub mod cursor;
-pub mod curtain_wall;
-pub mod cutaway;
-pub mod cutaway_display;
-pub mod cutaway_geometry;
-pub mod cutaway_view;
-pub mod derived_geometry;
-pub mod display_order;
-pub mod drawing_input;
-pub mod drawing_instance;
-pub mod editing;
-pub mod editor;
-pub mod figure;
-pub mod figure_admission;
-pub mod figure_api;
 pub mod fonts;
-pub mod geometry;
-pub mod grid_element;
-pub mod grids;
-pub mod gsm;
-pub mod ifc_export;
-pub mod lamp;
-pub mod layers;
-pub mod localization;
-pub mod measurement;
-pub mod mesh_element;
-pub mod model;
-pub mod model_audit;
-pub mod model_service;
-pub mod morph;
-pub mod opening_geometry;
-mod planar_partition;
-pub mod platform;
-pub mod precision;
-pub mod precision_input;
-pub mod railing;
-pub mod ramp;
-pub mod ramp_geometry;
-pub mod recovery;
 pub mod render;
-pub mod roof;
-pub mod roof_contour;
-pub mod roof_creation;
-pub mod roof_geometry;
-pub mod schedule;
-pub mod shell_element;
-pub mod skylight;
-pub mod slab_creation;
-pub mod slab_geometry;
-mod sloped_prism;
-pub mod spatial_edit;
-pub mod spline;
-pub mod stairs;
-pub mod storage;
-pub mod surfaces;
-pub mod trace;
-pub mod trace_document;
-pub mod transfer;
 pub mod transfer_cursor;
-pub mod view_settings;
-pub mod view_snapshot;
-pub mod viewpoint_api;
-pub mod viewpoint_projections;
-pub mod viewpoints;
-pub mod void_opening;
-pub mod wall;
-pub mod wall_end;
 pub mod wall_ui;
+pub mod workbench_shortcuts;
 
-pub mod cad_edit;
-pub mod cad_explode;
-pub mod cad_frame;
-pub mod cad_reference;
-pub mod diagrams;
-pub mod distance_guides;
-pub mod drawings;
-pub mod guides;
-pub mod publication;
-pub mod publication_api;
-pub mod worksheet;
-
-pub mod reshape;
-
-pub mod wall_geometry;
-pub mod wall_solid;
-
-pub mod polyline_edit;
-
-pub mod external;
-
-pub mod drafting;
-pub mod dxf;
-
-pub mod stair_geometry;
-
-pub mod polyline_geometry;
-
-pub mod geometry_validation;
-
-pub mod derivation_cache;
-
-mod derived_queries;
-
-pub mod automation;
-pub mod automation_change;
-pub mod automation_ipc;
-pub mod automation_journal;
-pub mod automation_registry;
-
-pub mod opening_joinery;
-
-pub mod zones;
-
-pub mod application_host;
-pub mod workbench;
-
-pub mod evidence;
-pub mod program;
-pub mod project_repository;
-mod source_archive;
-pub mod source_document;
-
-pub mod site;
-
-pub mod rules;
-
-pub mod design_process;
-
-pub mod concept_mass;
-
-pub mod plugins;
-
-pub mod mass_spaces;
-
-pub mod constraints;
-
-pub mod screen_selection;
-pub mod solar;
-
-pub mod element_settings;
-
-pub mod scripting;
-
-pub mod surface_selection;
+pub use openarchi_core::{
+    annotation, application_host, automation, automation_change, automation_ipc,
+    automation_journal, automation_registry, automation_transport, beam, beam_creation,
+    beam_geometry, branch_store, bundled_font, cad_edit, cad_explode, cad_frame, cad_reference,
+    column, column_clip, column_geometry, column_inclination, column_plan, command, concept_mass,
+    constraints, corner_window, creation_input, curtain_wall, cutaway, cutaway_display,
+    cutaway_geometry, cutaway_view, derivation_cache, derived_geometry, derived_queries,
+    design_process, diagrams, display_order, distance_guides, drafting, drawing_input,
+    drawing_instance, drawings, dxf, editing, editor, element_settings, evidence, external, figure,
+    figure_admission, figure_api, geometry, geometry_validation, grid_element, grids, gsm, guides,
+    ifc_export, lamp, layers, localization, mass_spaces, measurement, mesh_element, model,
+    model_audit, model_service, morph, opening_geometry, opening_joinery, planar_partition,
+    platform, plugins, polyline_edit, polyline_geometry, precision, precision_input, program,
+    project_repository, publication, publication_api, railing, ramp, ramp_geometry, recovery,
+    reshape, roof, roof_contour, roof_creation, roof_geometry, rules, schedule, screen_selection,
+    scripting, shell_element, site, skylight, slab_creation, slab_geometry, sloped_prism, solar,
+    source_archive, source_document, spatial_edit, spline, stair_geometry, stairs, storage,
+    surface_selection, surfaces, trace, trace_document, transfer, view_settings, view_snapshot,
+    viewpoint_api, viewpoint_projections, viewpoints, void_opening, wall, wall_end, wall_geometry,
+    wall_solid, workbench, worksheet, zones,
+};

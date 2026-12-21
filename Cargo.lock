@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-bim"
-version = "0.3.0"
+version = "0.5.0-rc.1"
 dependencies = [
  "bytemuck",
  "calamine",
@@ -421,6 +421,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "openarchi-core",
  "pdf-writer",
  "quick-xml 0.42.0",
  "resvg",
@@ -2758,6 +2759,41 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "openarchi-cli"
+version = "0.5.0-rc.1"
+dependencies = [
+ "openarchi-core",
+ "serde_json",
+]
+
+[[package]]
+name = "openarchi-core"
+version = "0.5.0-rc.1"
+dependencies = [
+ "calamine",
+ "csv",
+ "encoding_rs",
+ "geo",
+ "glam",
+ "i_float",
+ "image",
+ "libc",
+ "manifold-rust",
+ "pdf-writer",
+ "quick-xml 0.42.0",
+ "resvg",
+ "roxmltree 0.21.1",
+ "rstar",
+ "schemars",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2",
+ "svg2pdf",
+ "zip",
+]
 
 [[package]]
 name = "orbclient"

@@ -96,7 +96,11 @@ impl AtelierApp {
                             !CommandRegistry::resolve(&binding.command_id)
                                 .is_some_and(WorkbenchCommand::is_coordinate_input)
                         })
-                        .find(|b| b.keys.iter().any(|k| k.matches(key, modifiers)))
+                        .find(|b| {
+                            b.keys.iter().any(|k| {
+                                crate::workbench_shortcuts::chord_matches(k, key, modifiers)
+                            })
+                        })
                     {
                         matched = true;
                         if !repeat && command.is_none() {
@@ -154,7 +158,7 @@ impl AtelierApp {
                 };
                 if let Some((key, mods)) = key {
                     if capture.is_none() {
-                        capture = Some(Chord::from_event(key, mods));
+                        capture = Some(crate::workbench_shortcuts::chord_from_event(key, mods));
                     }
                     return false;
                 }

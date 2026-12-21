@@ -121,7 +121,33 @@ impl AtelierApp {
             self.host.document.editor.status = error;
         }
     }
+    /// Compact/menu path: keeps the capsule in normal vertical flow.
     pub(super) fn model_surfaces_ui(&mut self, ui: &mut Ui) {
+        self.model_surfaces_content(ui);
+    }
+
+    /// Desktop path: float the capsule over the canvas so no full-width dark
+    /// strip is reserved above the warm paper viewport.
+    pub(super) fn model_surfaces_overlay(&mut self, ctx: &Context, canvas: Rect) {
+        let pos = canvas.left_top() + vec2(8., 8.);
+        let area = egui::Area::new(Id::new("model_surfaces_overlay"))
+            // Middle keeps the capsule above the canvas but below modal dialogs
+            // (Cmd+T) and other Foreground overlays.
+            .order(Order::Middle)
+            .movable(false)
+            .fixed_pos(pos)
+            .constrain_to(canvas)
+            .show(ctx, |ui| {
+                ui.set_max_width((canvas.width() - 16.).max(1.));
+                self.model_surfaces_content(ui);
+            });
+        #[cfg(test)]
+        ctx.data_mut(|data| {
+            data.insert_temp(Id::new("model_surfaces_overlay_rect"), area.response.rect);
+        });
+    }
+
+    fn model_surfaces_content(&mut self, ui: &mut Ui) {
         self.sync_trace_context();
         use crate::view_settings::Model3dStyle;
         let language = self.language;
@@ -158,38 +184,81 @@ impl AtelierApp {
         let mut style = old;
         let mut random = false;
         ui.add_enabled_ui(!gated, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(language.translate("3D display"));
-                for option in [
-                    Model3dStyle::Wireframe,
-                    Model3dStyle::Shaded,
-                    Model3dStyle::ShadedWithEdges,
-                ] {
-                    ui.selectable_value(&mut style, option, language.translate(option.label()));
-                }
-                ui.separator();
-                random = ui
-                    .add_enabled(
-                        !ids.is_empty(),
-                        egui::Button::new(language.translate("Randomize space surfaces")),
-                    )
-                    .clicked();
-                ui.label(format!("{}: {}", language.translate(scope), ids.len()));
-                ui.separator();
-                if ui
-                    .button(format!(
-                        "{} · {}",
-                        language.translate("Trace Reference"),
-                        self.trace_reference_label()
-                    ))
-                    .on_hover_text(
-                        language.translate("3D CAD reference follows the model plan Trace."),
-                    )
-                    .clicked()
-                {
-                    self.open_trace_palette();
-                }
-            })
+            Frame::new()
+                .fill(theme::floating_capsule_bg())
+                .stroke(Stroke::new(1.0, theme::floating_capsule_border()))
+                .corner_radius(theme::RADIUS_PILL)
+                .inner_margin(Margin::symmetric(12, 4))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for option in [
+                            Model3dStyle::Wireframe,
+                            Model3dStyle::Shaded,
+                            Model3dStyle::ShadedWithEdges,
+                        ] {
+                            ui.selectable_value(
+                                &mut style,
+                                option,
+                                language.translate(option.label()),
+                            );
+                        }
+                        ui.separator();
+                        let previous_padding = ui.spacing().button_padding.x;
+                        ui.spacing_mut().button_padding.x = 17.;
+                        let display_btn =
+                            ui.menu_button(language.translate("Display"), |ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {}",
+                                        language.translate(scope),
+                                        ids.len()
+                                    ))
+                                    .small()
+                                    .color(theme::MUTED),
+                                );
+                                random = ui
+                                    .add_enabled(
+                                        !ids.is_empty(),
+                                        egui::Button::new(
+                                            language.translate("Randomize space surfaces"),
+                                        ),
+                                    )
+                                    .clicked();
+                                if random {
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui
+                                    .button(format!(
+                                        "{} · {}",
+                                        language.translate("Trace Reference"),
+                                        self.trace_reference_label()
+                                    ))
+                                    .on_hover_text(language.translate(
+                                        "3D CAD reference follows the model plan Trace.",
+                                    ))
+                                    .clicked()
+                                {
+                                    self.open_trace_palette();
+                                    ui.close();
+                                }
+                            });
+                        ui.spacing_mut().button_padding.x = previous_padding;
+                        let chevron_center = pos2(
+                            display_btn.response.rect.right() - 10.,
+                            display_btn.response.rect.center().y,
+                        );
+                        ui.painter().add(egui::Shape::line(
+                            vec![
+                                chevron_center + vec2(-3., -1.5),
+                                chevron_center + vec2(0., 1.5),
+                                chevron_center + vec2(3., -1.5),
+                            ],
+                            Stroke::new(1.3, theme::MUTED),
+                        ));
+                    });
+                });
         });
         if old != style {
             self.apply_3d_style(style);

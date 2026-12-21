@@ -1,78 +1,352 @@
 use super::*;
 
+#[derive(Clone, Debug)]
+pub(super) struct ElementSettingsSections {
+    pub geometry: bool,
+    pub governance: bool,
+    pub advanced: bool,
+}
+
+impl Default for ElementSettingsSections {
+    fn default() -> Self {
+        Self {
+            geometry: true,
+            governance: true,
+            advanced: false,
+        }
+    }
+}
+
 impl AtelierApp {
     pub(super) fn element_settings_dialog(&mut self, ctx: &Context) {
         let Some(mut element) = self.element_settings.clone() else {
             return;
         };
         let stories = self.host.document.editor.project.stories.clone();
+        let surfaces = self.host.document.editor.project.surfaces.clone();
+        let layer_name = self
+            .host
+            .document
+            .editor
+            .project
+            .layers
+            .layers
+            .iter()
+            .find(|l| l.id == element.layer.0)
+            .map_or_else(
+                || self.language.translate("Default layer").to_owned(),
+                |l| self.language.translate(&l.name).to_owned(),
+            );
+        let total_selected = self.host.document.editor.selection_ids().len().max(1);
+        let editable_selected = self.selection_settings.as_ref().map_or(1, |s| s.count());
+        let mut sections = self.element_settings_sections.clone();
+        let mut semantic_key_buf = self.element_settings_semantic_key.clone();
+        let mut scope_buf = self.element_settings_scope.clone();
         let mut apply = false;
         let mut accept = false;
         let mut cancel = false;
-        let modal =
-            Modal::new(Id::new("element_settings_dialog")).show(ctx, |ui| {
-                ui.set_min_width(470.);
-                ui.heading(format!(
-                    "{} {}  ·  {:03}",
-                    self.language.translate(element.kind()),
-                    self.language.translate("Settings"),
-                    element.id
-                ));
-                ui.label(
-                    RichText::new(self.language.translate(
+        let language = self.language;
+        let title = match language {
+            UiLanguage::SimplifiedChinese => format!(
+                "{}{} · {:03}",
+                language.translate(element.kind()),
+                language.translate("Settings"),
+                element.id
+            ),
+            UiLanguage::English => format!(
+                "{} {} · {:03}",
+                language.translate(element.kind()),
+                language.translate("Settings"),
+                element.id
+            ),
+        };
+        let count_badge = language
+            .translate("Selected {total} · Editable {editable}")
+            .replace("{total}", &total_selected.to_string())
+            .replace("{editable}", &editable_selected.to_string());
+        let max_body_height = (ctx.content_rect().height() - 200.).clamp(180., 680.);
+        let project_snapshot = self.host.document.editor.project.clone();
+        let error_text = self.element_settings_error.clone();
+
+        let modal = Modal::new(Id::new("element_settings_dialog")).show(ctx, |ui| {
+            ui.set_min_width(540.);
+            ui.set_max_width(640.);
+            ui.horizontal(|ui| {
+                ui.heading(&title);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if element.manual_lock {
+                        Frame::new()
+                            .fill(theme::LOCK_BG)
+                            .stroke(Stroke::new(1., theme::LOCK))
+                            .corner_radius(theme::RADIUS_PILL)
+                            .inner_margin(Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(language.translate("Locked"))
+                                        .small()
+                                        .strong()
+                                        .color(theme::LOCK),
+                                );
+                            });
+                    }
+                    ui.label(theme::mono_text(
+                        count_badge,
+                        theme::SIZE_SMALL,
+                        theme::MUTED,
+                    ));
+                });
+            });
+            ui.label(
+                RichText::new(
+                    language.translate(
                         "Changes preview after applying and synchronize across all views.",
-                    ))
-                    .color(MUTED),
-                );
-                self.selection_settings_notice(ui);
-                ui.separator();
-                Self::element_fields(
-                    ui,
-                    &mut element,
-                    &stories,
-                    "dialog",
-                    self.language,
-                    &self.host.document.editor.project.surfaces,
-                    None,
-                    Some(&self.host.document.editor.project),
-                );
-                if !self.element_settings_error.is_empty() {
-                    ui.colored_label(
-                        Color32::from_rgb(224, 125, 105),
-                        &self.element_settings_error,
+                    ),
+                )
+                .small()
+                .color(theme::MUTED),
+            );
+            self.selection_settings_notice(ui);
+            ui.separator();
+
+            ScrollArea::vertical()
+                .id_salt("element_settings_scroll")
+                .max_height(max_body_height)
+                .min_scrolled_height(max_body_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    crate::wall_ui::wall_section(
+                        ui,
+                        language,
+                        "GEOMETRY AND POSITIONING",
+                        &mut sections.geometry,
+                        |ui| {
+                            let current_story =
+                                stories.iter().find(|story| story.id == element.story);
+                            if Self::uses_two_column_schematic(&element) {
+                                ui.columns(2, |cols| {
+                                    cols[0].vertical(|ui| {
+                                        Self::paint_element_schematic(ui, &element, language);
+                                        ui.add_space(8.);
+                                        ui.label(
+                                            RichText::new(language.translate("Home Story"))
+                                                .small()
+                                                .color(theme::MUTED),
+                                        );
+                                        ComboBox::from_id_salt((
+                                            "element_story",
+                                            "dialog",
+                                            element.id,
+                                        ))
+                                        .selected_text(current_story.map_or_else(
+                                            || format!("Level {:02}", element.story),
+                                            |story| story.name.clone(),
+                                        ))
+                                        .width(160.)
+                                        .show_ui(
+                                            ui,
+                                            |ui| {
+                                                for story in &stories {
+                                                    ui.selectable_value(
+                                                        &mut element.story,
+                                                        story.id,
+                                                        &story.name,
+                                                    );
+                                                }
+                                            },
+                                        );
+                                        if let Some(story) = current_story {
+                                            ui.add_space(4.);
+                                            ui.label(theme::mono_text(
+                                                format!(
+                                                    "{}: {}",
+                                                    language.translate("Story elevation"),
+                                                    theme::fmt_length_m(story.elevation)
+                                                ),
+                                                theme::SIZE_MICRO,
+                                                theme::MUTED,
+                                            ));
+                                        }
+                                    });
+                                    cols[1].vertical(|ui| {
+                                        Self::dialog_geometry_fields(
+                                            ui,
+                                            &mut element,
+                                            language,
+                                            &surfaces,
+                                            &project_snapshot,
+                                        );
+                                    });
+                                });
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.label(language.translate("Home Story"));
+                                    ComboBox::from_id_salt(("element_story", "dialog", element.id))
+                                        .selected_text(current_story.map_or_else(
+                                            || format!("Level {:02}", element.story),
+                                            |story| story.name.clone(),
+                                        ))
+                                        .width(180.)
+                                        .show_ui(ui, |ui| {
+                                            for story in &stories {
+                                                ui.selectable_value(
+                                                    &mut element.story,
+                                                    story.id,
+                                                    &story.name,
+                                                );
+                                            }
+                                        });
+                                    if let Some(story) = current_story {
+                                        ui.label(theme::mono_text(
+                                            format!(
+                                                "{}: {}",
+                                                language.translate("Story elevation"),
+                                                theme::fmt_length_m(story.elevation)
+                                            ),
+                                            theme::SIZE_MICRO,
+                                            theme::MUTED,
+                                        ));
+                                    }
+                                });
+                                ui.add_space(6.);
+                                Self::dialog_geometry_fields(
+                                    ui,
+                                    &mut element,
+                                    language,
+                                    &surfaces,
+                                    &project_snapshot,
+                                );
+                            }
+                        },
                     );
-                }
-                ui.add_space(12.);
-                ui.separator();
+
+                    crate::wall_ui::wall_section(
+                        ui,
+                        language,
+                        "IDENTIFICATION AND GOVERNANCE",
+                        &mut sections.governance,
+                        |ui| {
+                            Grid::new(("element_dialog_governance", element.id))
+                                .num_columns(2)
+                                .spacing([14., 10.])
+                                .show(ui, |ui| {
+                                    ui.label(language.translate("Element name"));
+                                    ui.add(
+                                        TextEdit::singleline(&mut element.name).desired_width(260.),
+                                    );
+                                    ui.end_row();
+
+                                    ui.label(language.translate("Semantic key"));
+                                    ui.add(
+                                        TextEdit::singleline(&mut semantic_key_buf)
+                                            .hint_text(language.translate("e.g. roof.main.south"))
+                                            .desired_width(260.),
+                                    );
+                                    ui.end_row();
+
+                                    ui.label(language.translate("Scope"));
+                                    ui.add(
+                                        TextEdit::singleline(&mut scope_buf)
+                                            .hint_text(language.translate("e.g. envelope"))
+                                            .desired_width(260.),
+                                    );
+                                    ui.end_row();
+
+                                    let lock_label = ui.label(language.translate("Manual lock"));
+                                    let mut locked = element.manual_lock;
+                                    ui.horizontal(|ui| {
+                                        if ui
+                                            .checkbox(&mut locked, "")
+                                            .labelled_by(lock_label.id)
+                                            .changed()
+                                        {
+                                            // Draft-only: the model is touched only
+                                            // by Apply/OK, never by the checkbox.
+                                            element.manual_lock = locked;
+                                        }
+                                    });
+                                    ui.end_row();
+                                });
+                        },
+                    );
+
+                    if Self::has_advanced_geometry(&element) {
+                        crate::wall_ui::wall_section(
+                            ui,
+                            language,
+                            "ADVANCED GEOMETRY",
+                            &mut sections.advanced,
+                            |ui| {
+                                Self::dialog_advanced_fields(
+                                    ui,
+                                    &mut element,
+                                    language,
+                                    &project_snapshot,
+                                );
+                            },
+                        );
+                    }
+                });
+
+            if !error_text.is_empty() {
+                ui.add_space(4.);
+                ui.colored_label(theme::ERROR, &error_text);
+            }
+            ui.add_space(10.);
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {layer_name} · {}: {}",
+                        language.translate("Layer"),
+                        language.translate("Scope"),
+                        element.scope.as_deref().unwrap_or("—")
+                    ))
+                    .small()
+                    .color(theme::MUTED),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
                         .add_sized(
                             [94., 32.],
-                            Button::new(Self::t(self.language, "OK")).fill(ACCENT),
+                            Button::new(
+                                RichText::new(Self::t(language, "OK")).color(Color32::WHITE),
+                            )
+                            .fill(theme::ACCENT),
                         )
                         .clicked()
                     {
                         accept = true;
                     }
-                    if ui.button(Self::t(self.language, "Apply")).clicked() {
+                    if ui.button(Self::t(language, "Apply")).clicked() {
                         apply = true;
                     }
-                    if ui.button(Self::t(self.language, "Cancel")).clicked() {
+                    if ui.button(Self::t(language, "Cancel")).clicked() {
                         cancel = true;
                     }
                 });
             });
+        });
+
+        self.element_settings_sections = sections;
+        self.element_settings_semantic_key = semantic_key_buf;
+        self.element_settings_scope = scope_buf;
 
         self.element_settings = Some(element);
         if apply || accept {
             match self.apply_element_settings() {
-                Ok(()) if accept => self.element_settings = None,
+                Ok(()) if accept => {
+                    self.element_settings = None;
+                    self.element_settings_semantic_key.clear();
+                    self.element_settings_scope.clear();
+                }
                 Ok(()) => {}
                 Err(error) => self.element_settings_error = self.language.translate(&error).into(),
             }
         }
         if cancel || modal.should_close() {
             self.element_settings = None;
+            self.element_settings_semantic_key.clear();
+            self.element_settings_scope.clear();
             self.element_settings_error.clear();
         }
     }

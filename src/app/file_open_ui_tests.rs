@@ -248,7 +248,7 @@ mod native_project_open_flow {
     }
     #[test]
     #[ignore = "uses an explicitly supplied private project and evidence destination"]
-    fn open_private_project_roundtrip_preserves_project_and_assets() {
+    fn open_ganxiao_roundtrip_preserves_project_and_assets() {
         let input = PathBuf::from(std::env::var_os("OPENARCHI_OPEN_INPUT").expect("input"));
         let root = PathBuf::from(std::env::var_os("OPENARCHI_OPEN_EVIDENCE").expect("evidence"));
         std::fs::create_dir_all(&root).unwrap();
@@ -259,7 +259,7 @@ mod native_project_open_flow {
             app.language = lang;
             open_test_project(&ctx, &mut app, &input);
             assert_eq!(app.host.document.editor.project, expected);
-            let out = root.join(format!("open-roundtrip-{}.openarchi.json", lang.label()));
+            let out = root.join(format!("干校-打开链路-{}.openarchi.json", lang.label()));
             app.save_project_to(&out.to_string_lossy()).unwrap();
             let stored = Editor::from_stored_document(&out).unwrap().project;
             let mut bound_expected = expected.clone();

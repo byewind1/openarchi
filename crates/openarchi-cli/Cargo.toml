@@ -1,0 +1,15 @@
+[package]
+name = "openarchi-cli"
+version = "0.5.0-rc.1"
+edition = "2024"
+rust-version = "1.95"
+description = "Minimal headless OpenArchi kernel CLI"
+license = "Apache-2.0"
+
+[[bin]]
+name = "openarchi-cli"
+path = "src/main.rs"
+
+[dependencies]
+openarchi-core = { path = "../openarchi-core" }
+serde_json = { version = "1", features = ["float_roundtrip"] }

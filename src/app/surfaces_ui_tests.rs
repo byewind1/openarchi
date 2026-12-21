@@ -60,12 +60,14 @@ mod zone_surfaces_product_path {
                 Model3dStyle::Wireframe
             );
             press(&ctx, &mut app, "Shaded with edges");
+            press(&ctx, &mut app, "Display");
             press(&ctx, &mut app, "Randomize space surfaces");
             assert!(app.process_ui.preview.is_some());
             assert_eq!(app.host.document.editor.project, before);
             press(&ctx, &mut app, "Cancel design proposal");
             assert!(app.process_ui.preview.is_none());
             assert_eq!(app.host.document.editor.project, before);
+            press(&ctx, &mut app, "Display");
             press(&ctx, &mut app, "Randomize space surfaces");
             let ids: Vec<_> = app
                 .process_ui
@@ -97,6 +99,7 @@ mod zone_surfaces_product_path {
             assert_eq!(storage::JsonAdapter.import(&bytes).unwrap(), colored);
             // A user write after preparation invalidates the proposal rather than silently refreshing it.
             app.host.document.editor.set_selection(vec![]);
+            press(&ctx, &mut app, "Display");
             press(&ctx, &mut app, "Randomize space surfaces");
             let e = app.host.document.editor.project.elements[0].clone();
             let mut changed = e.clone();
@@ -137,6 +140,7 @@ mod zone_surfaces_product_path {
                 .locked
                 .insert(ids[0]);
             let protected = app.host.document.editor.project.clone();
+            press(&ctx, &mut app, "Display");
             press(&ctx, &mut app, "Randomize space surfaces");
             assert!(app.process_ui.preview.is_none());
             assert!(!app.process_ui.error.is_empty());

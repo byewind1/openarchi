@@ -42,7 +42,8 @@ def decode_rust_string(value: str) -> str:
 
 def literal_keys() -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
-    for path in sorted((ROOT / "src").rglob("*.rs")):
+    sources = list((ROOT / "src").rglob("*.rs")) + list((ROOT / "crates").rglob("*.rs"))
+    for path in sorted(sources):
         text = path.read_text(encoding="utf-8")
         for pattern in KEYS:
             for match in pattern.finditer(text):

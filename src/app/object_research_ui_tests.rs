@@ -1545,8 +1545,8 @@ mod object_research_product_path {
             std::fs::write(root.join("canvas-result.json"),serde_json::to_vec_pretty(&serde_json::json!({"output":file,"task":task.id,"option":option,"origin_before_mm":parameters.origin_mm,"origin_after_mm":[parameters.origin_mm[0]+2000,parameters.origin_mm[1]],"entry":"normal pointer/AccessKit egui events","cancel_escape_focus_leave_tiny_click":true,"undo_redo_save_reopen":true,"native_os":"not_run","AI":"not_run"})).unwrap()).unwrap();
         }
     }
-    #[test]
     #[cfg(target_os = "macos")]
+    #[test]
     #[ignore = "requires current protected project and unused output"]
     fn current_same_envelope_parameter_state_normal_bilingual() {
         use crate::design_process::parametric as pm;
@@ -2164,8 +2164,8 @@ mod object_research_product_path {
         }
         assert_eq!(std::fs::read(&input).unwrap(), input_bytes);
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     #[ignore = "requires actual Agent saved result and unused output"]
     fn current_saved_agent_reply_continue_normal_bilingual() {
         use crate::design_process::parametric as pm;

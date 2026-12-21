@@ -846,8 +846,8 @@ mod comparison_3d_product_path {
             }],
         );
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     fn candidate_3d_same_viewports_shared_navigation_and_no_model_or_canvas_writes_bilingual() {
         for lang in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
             let (ctx, mut app) = setup();
@@ -975,8 +975,8 @@ mod comparison_3d_product_path {
             assert!(views(&ctx).1.target.is_finite());
         }
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     fn candidate_3d_normal_compare_entry_then_canvas_preserves_project_bilingual() {
         let (editor, _, _) = object_nearby_product_path::fixture();
         let root = std::env::temp_dir().join(format!("oa-3d-{}", storage::new_document_identity()));
@@ -1073,8 +1073,8 @@ mod comparison_3d_product_path {
         }
         std::fs::remove_dir_all(root).unwrap();
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     fn candidate_selection_uses_each_displayed_option_and_shared_state() {
         let (ctx, mut app) = setup();
         let (editor, _, _) = object_nearby_product_path::fixture();
