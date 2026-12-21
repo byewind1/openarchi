@@ -40,11 +40,14 @@ def persist_new(path, value):
         output.write(data)
         output.flush()
         os.fsync(output.fileno())
-    descriptor = os.open(str(Path(path).absolute().parent), os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    # Directory fsync is POSIX-only: Windows cannot open a directory with os.open
+    # (it raises PermissionError), so the file durability above already suffices.
+    if os.name == 'posix':
+        descriptor = os.open(str(Path(path).absolute().parent), os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
 
 def call(endpoint, method, params, receipt=None, timeout=10):

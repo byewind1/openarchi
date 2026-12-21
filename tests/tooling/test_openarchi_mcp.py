@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import os
 import unittest
 import subprocess
 import sys
@@ -11,6 +12,7 @@ SPEC.loader.exec_module(MCP)
 
 
 class AdapterTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_publication_invalid_response_preserves_original_request_for_readback(self):
         from unittest.mock import patch
         original = {'target': {'instance_id': 'original', 'project_id': 'a'*64, 'document_session_id': 3},
@@ -92,6 +94,7 @@ class AdapterTests(unittest.TestCase):
             names=[t['name'] for t in MCP.dispatch({'method':'tools/list'},'/owned')['tools']]
         self.assertNotIn('evaluate_gsm_object',names)
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_initialize_and_read_only_catalog(self):
         result = MCP.dispatch({'method': 'initialize'}, '/unused')
         self.assertEqual(result['protocolVersion'], '2025-11-25')
@@ -194,6 +197,7 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(next(t for t in tools if t['name']=='cancel_environment_proposal')['annotations']['readOnlyHint'])
         self.assertTrue(next(t for t in tools if t['name']=='get_environment_proposal')['annotations']['readOnlyHint'])
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_configuration_lost_response_preserves_original_identity_without_retry(self):
         from unittest.mock import patch
         target={'instance_id':'owned','project_id':'a'*64,'document_session_id':1}
@@ -211,6 +215,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(result['error']['target'],target)
             self.assertEqual(result['error']['read_tool'],'get_environment_proposal')
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_configuration_invalid_response_is_unknown_after_one_send(self):
         from unittest.mock import patch
         for line in [b'',b'incomplete',b'[]\n',b'{"unexpected":true}\n']:
@@ -223,6 +228,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(result['error']['request_id'],'original')
             self.assertFalse(result['error']['retry_safe'])
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_missing_instance_is_tool_error_not_success(self):
         result = MCP.dispatch({'method': 'tools/call', 'params': {'name': 'get_target'}}, '/tmp/oa-definitely-absent-mcp.sock')
         self.assertTrue(result['isError'])
@@ -232,6 +238,7 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MCP.dispatch({'method': 'tools/call', 'params': {'name': 'delete_all'}}, '/unused')
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_stdio_requires_initialization_and_preserves_rpc_ids(self):
         messages = [
             {'jsonrpc':'2.0','id':1,'method':'tools/list'},
