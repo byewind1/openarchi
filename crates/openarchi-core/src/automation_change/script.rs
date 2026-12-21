@@ -570,7 +570,10 @@ impl ChangeService {
             f.write_all(value.to_string().as_bytes())?;
             f.sync_all()?;
             fs::rename(&temp, &path)?;
-            fs::File::open(path.parent().unwrap())?.sync_all()
+            // Directory fsync is Unix-only: Windows cannot open a directory as a file.
+            #[cfg(unix)]
+            fs::File::open(path.parent().unwrap())?.sync_all()?;
+            Ok(())
         })();
         if saved.is_err() {
             return error("SCRIPT_PREPARE_OUTCOME_UNKNOWN");

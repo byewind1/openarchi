@@ -611,6 +611,9 @@ impl Journal {
             file.write_all(&bytes)?;
             file.sync_all()?;
             fs::rename(&temporary, &self.path)?;
+            // Directory fsync is Unix-only: on Windows a directory cannot be
+            // opened as a file, so `File::open(parent)` returns ERROR_ACCESS_DENIED.
+            #[cfg(unix)]
             File::open(parent)?.sync_all()?;
             Ok(())
         })();

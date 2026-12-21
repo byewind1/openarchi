@@ -8,6 +8,7 @@ name: Headless core
 
 on:
   push:
+    branches: [main]
     paths:
       - "crates/**"
       - "scripts/check-workspace-invariants.py"
@@ -34,8 +35,26 @@ jobs:
   headless:
     name: headless core (ubuntu, no desktop libs)
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          # Building every kernel test binary needs headroom; drop preinstalled
+          # SDKs this job never uses before touching cargo.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /opt/az \
+            /usr/share/swift || true
+          sudo apt-get clean
+          df -h /
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
