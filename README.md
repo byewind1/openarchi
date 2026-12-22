@@ -22,21 +22,36 @@
 
 *DWG/DXF 场地底图与三维概念体量同源参照，直接在三维中推敲体量轮廓与周边关系。*
 
-## 下载与启动
+## 快速上手
 
-[OpenArchi 0.3.0 · 精确出图与 Agent 协作下载页](https://github.com/byewind1/openarchi/releases/tag/v0.3.0)
+### 下载与安装
+
+当前最新预发布为 **v0.5.0-rc.1**（预发布版本，接口与行为可能在正式 0.5.0 前调整）。前往 [Releases](https://github.com/byewind1/openarchi/releases) 下载对应安装包，并对照同名 `.sha256` 文件校验：
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows x64 | [免安装 ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-Windows-x64.zip) |
-| macOS · M 系列 | [Apple Silicon ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-macOS-arm64.zip) |
-| macOS · Intel | [Intel ZIP](https://github.com/byewind1/openarchi/releases/download/v0.3.0/OpenArchi-0.3.0-macOS-intel.zip) |
+| macOS · Apple Silicon（M 系列） | `OpenArchi-0.5.0-rc.1-macOS-arm64.zip` |
+| macOS · Intel | `OpenArchi-0.5.0-rc.1-macOS-intel.zip` |
+| Windows x64 | `OpenArchi-0.5.0-rc.1-Windows-x64.zip` |
 
-Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)）。macOS：解压后将 `OpenArchi.app` 拖到“应用程序”，需要 macOS 12 或更新版本。请选择与处理器对应的安装包。
+Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)）。包未使用发行者证书签名，SmartScreen 可能提示，请先核对下载来源与校验文件，再选择「仍要运行」。macOS：解压后将 `OpenArchi.app` 拖到「应用程序」，需要 macOS 12 或更新版本；包为本地 ad-hoc 签名、未做 Apple 公证，首次打开被拦截时可在「系统设置 → 隐私与安全性」选择「仍要打开」，或执行 `xattr -cr /Applications/OpenArchi.app` 后重开。组织设备可能有额外限制。
 
-macOS 包使用本地 ad-hoc 签名，未做 Apple 公证；Windows 包未使用发行者证书签名。系统可能提示无法验证开发者，请先核对下载来源与 [SHA-256 校验文件](https://github.com/byewind1/openarchi/releases/download/v0.3.0/SHA256SUMS.txt)，再依据系统提示决定是否允许运行。组织设备可能有额外限制。
+安装后可在「关于 OpenArchi」中确认版本显示为 `0.5.0-rc.1`。
 
-## 现在可以做什么（0.3.0）
+### 最小上手路径
+
+1. 启动后新建项目，在二维平面用墙、楼板、多段线等工具绘制基础构件，`F2` 切换平面、`F3` 切换三维透视。
+2. 需要参照时，用「图纸管理器 → 放置外部图纸…」导入 DWG/DXF（需自备 `dwg2dxf` 转换器）。
+3. 需要交付时，使用精确 HLR 矢量出图与 A3 布局导出 PDF/SVG；需要核对模型时，可运行只读几何体检与视觉回读。
+4. 需要让 AI 或脚本接入时，见 [CLI / MCP / 脚本共享命令说明](skills/openarchi-automation/SKILL.md)（当前外部适配器依赖 Unix IPC 与独立 Python 环境）。
+
+从源码构建或参与贡献见 [构建与贡献](CONTRIBUTING.md)。
+
+### 反馈
+
+这是预发布版本，完整更新与已知限制见 [0.5.0-rc.1 预发布说明](docs/更新说明-0.5.0-rc.1.md)。欢迎在 [GitHub Issues](https://github.com/byewind1/openarchi/issues) 反馈，附系统版本、处理器、复现步骤与脱敏示例，避免上传私人项目或凭据。
+
+## 能力概览
 
 ### 1. 精确 HLR 矢量出图与 A3 交付
 
@@ -79,11 +94,11 @@ macOS 包使用本地 ad-hoc 签名，未做 Apple 公证；Windows 包未使用
 ## 当前边界
 
 - 项目仍是早期软件，交互和格式支持持续完善，尚不能替代成熟 BIM 软件用于生产交付。**重要项目请保留独立备份**。
-- 0.3.0 的 IFC4 导出为只读单向导出，不提供 IFC 回读或双向同步；HLR 与 A3 出图覆盖当前支持的构件类型，复杂曲面/代理图元仍可能简化。
-- 原生项目格式随所用功能独立版本化，与软件的 `0.3.0` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
+- 0.5.0-rc.1 的 IFC4 导出为只读单向导出，不提供 IFC 回读或双向同步；HLR 与 A3 出图覆盖当前支持的构件类型，复杂曲面/代理图元仍可能简化。
+- 原生项目格式随所用功能独立版本化，与软件的 `0.5.0-rc.1` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
 - 本版不承诺各平台 Agent 接入能力完全相同。当前外部 CLI/MCP 适配器依赖 Unix IPC 和独立 Python 环境；Windows 桌面建模与该接入能力边界分别验证。
 
-[0.3.0 更新说明](docs/更新说明-0.3.0.md) · [0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[0.5.0-rc.1 预发布说明](docs/更新说明-0.5.0-rc.1.md) · [0.3.0 更新说明](docs/更新说明-0.3.0.md) · [0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 反馈与愿景
 
