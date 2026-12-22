@@ -20,7 +20,7 @@ class CurationTests(unittest.TestCase):
         seed = curator.load(SEED)
         source = curator.load(ROOT / 'assets/examples/nanting-villa.openarchi.json')
         source.update(_openarchi_document_id='private-document',
-                      job_archive={'transcript': '/Us' 'ers/private/secret.txt'},
+                      job_archive={'transcript': '/Users/private/secret.txt'},
                       design_process={'private': 'private-question'})
         source['rules']['sources'] = [{'private': 'private-source'}]
         result = json.loads(curator.curate(source, seed))
@@ -28,7 +28,7 @@ class CurationTests(unittest.TestCase):
         self.assertEqual(result['design_options'], source['design_options'])
         self.assertFalse(result['rules']['sources'])
         self.assertNotIn('private-', json.dumps(result))
-        self.assertEqual(source['job_archive']['transcript'], '/Us' 'ers/private/secret.txt')
+        self.assertEqual(source['job_archive']['transcript'], '/Users/private/secret.txt')
 
     def test_cited_current_or_historical_check_and_unreviewed_site_refuse(self):
         seed = curator.load(SEED)
@@ -49,7 +49,7 @@ class CurationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             curator.curate(seed, {**seed, 'job_archive': {}})
         source = copy.deepcopy(seed)
-        source['elements'][0]['name'] = '/Us' 'ers/private/unreviewed'
+        source['elements'][0]['name'] = '/Users/private/unreviewed'
         with self.assertRaises(ValueError):
             curator.curate(source, seed)
         with tempfile.TemporaryDirectory() as folder:

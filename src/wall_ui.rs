@@ -513,7 +513,7 @@ fn renovation_label(language: UiLanguage, status: RenovationStatus) -> String {
     language.translate(status.name()).to_owned()
 }
 
-fn wall_section(
+pub(crate) fn wall_section(
     ui: &mut Ui,
     language: UiLanguage,
     title: &str,
@@ -556,15 +556,15 @@ fn wall_section(
         *open = !*open;
     }
     if *open {
-        ui.add_space(6.);
+        ui.add_space(8.);
         body(ui);
-        ui.add_space(6.);
+        ui.add_space(8.);
         ui.separator();
     }
-    ui.add_space(4.);
+    ui.add_space(6.);
 }
 
-fn sub_section(
+pub(crate) fn sub_section(
     ui: &mut Ui,
     language: UiLanguage,
     title: &str,

@@ -1317,6 +1317,7 @@ impl AtelierApp {
                                 self.request_project_save();
                             }
                             self.ai_access_chip(ui);
+                            self.mode_switch_segmented(ui);
                         });
                     });
                 });
@@ -1333,6 +1334,11 @@ impl AtelierApp {
                 )
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        if !self.in_window_menus {
+                            self.mode_switch_segmented(ui);
+                            self.ai_access_chip(ui);
+                            ui.separator();
+                        }
                         for (icon, tip) in [
                             ("Home", "Home / fit project"),
                             ("Undo", "Undo"),
@@ -1426,9 +1432,6 @@ impl AtelierApp {
                         {
                             self.dispatch_workbench(crate::workbench::WorkbenchCommand::Model);
                         }
-                        if !self.in_window_menus {
-                            self.ai_access_chip(ui);
-                        }
                     });
                 });
         }
@@ -1485,13 +1488,6 @@ impl AtelierApp {
                             false,
                         ) {
                             self.dispatch_edit("Multiply…");
-                        }
-                        ui.separator();
-                        if ui
-                            .button(self.language.translate("AI collaboration"))
-                            .clicked()
-                        {
-                            self.set_ai_workspace(true);
                         }
                     });
                 });

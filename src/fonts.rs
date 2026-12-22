@@ -8,8 +8,10 @@
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
 
 /// Noto Sans SC Regular, licensed under the SIL Open Font License 1.1.
-/// See `assets/fonts/README.md` and `assets/fonts/OFL.txt`.
-pub const BUNDLED_CJK_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-Regular.ttf");
+/// See `assets/fonts/README.md` and `assets/fonts/OFL.txt`. The embedded
+/// bytes live in the GUI-free kernel (`openarchi_core::bundled_font`) so both
+/// headless publication and the desktop shell share a single copy.
+pub use openarchi_core::bundled_font::BUNDLED_CJK_FONT;
 
 pub const WINDOWS_CJK_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\msyh.ttc",

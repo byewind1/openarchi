@@ -3,7 +3,7 @@
 //! deliberately not installed: egui text widgets own their editing keys.
 use super::*;
 
-pub(super) use crate::workbench::shortcuts::EDIT_SHORTCUTS;
+pub(super) use crate::workbench_shortcuts::EDIT_SHORTCUTS;
 pub(super) fn shortcut_hint(command: &str) -> String {
     if command == "Delete" {
         return "⌫ / Delete".into();
@@ -42,7 +42,7 @@ impl AtelierApp {
     /// Consume a matched combination even when disabled, and dispatch once.
     /// Exact modifiers prevent Cmd+Alt+E from also invoking Cmd+E.
     pub(super) fn edit_shortcuts(&mut self, ctx: &Context) -> bool {
-        let allowed = |b: &&crate::workbench::shortcuts::EditShortcut| {
+        let allowed = |b: &&crate::workbench_shortcuts::EditShortcut| {
             !crate::workbench::WorkbenchCommand::from_edit_label(b.command)
                 .is_some_and(|c| self.shortcut_overridden(c.id()))
         };

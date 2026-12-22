@@ -184,8 +184,8 @@ mod mass_space_product_path {
             sync::mpsc,
             time::{Duration, Instant},
         };
-        let path = std::env::temp_dir().join(format!(
-            "oa-ms-gui-{}/app.sock",
+        let path = PathBuf::from(format!(
+            "/tmp/oa-ms-gui-{}/app.sock",
             &storage::new_document_identity()[..12]
         ));
         let mut endpoint = crate::automation_ipc::Endpoint::bind_for_host(
@@ -549,8 +549,8 @@ mod mass_space_product_path {
             }
         }
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     fn candidate_linked_space_quantity_normal_open_canvas_edit_stale_save_bilingual() {
         use crate::{
             command::ModelCommand,
@@ -968,8 +968,8 @@ mod mass_space_product_path {
             }
         }
     }
-    #[test]
     #[cfg(unix)]
+    #[test]
     fn canvas_mass_space_entry_without_inspector_preserves_context_and_updates_figure_bilingual() {
         use crate::{command::ModelCommand, diagrams::Status};
         fn area(points: &[Point]) -> f64 {

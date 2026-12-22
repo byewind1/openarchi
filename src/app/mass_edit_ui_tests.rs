@@ -1242,13 +1242,8 @@ mod mass_edit_completion {
             layers_click(&ctx, &mut app, top);
             assert!(app.mass_push_pull_active());
             assert!(
-                app.save_project_to(
-                    &std::env::temp_dir()
-                        .join("oa-must-not-save-draft.json")
-                        .display()
-                        .to_string()
-                )
-                .is_err()
+                app.save_project_to("/tmp/oa-must-not-save-draft.json")
+                    .is_err()
             );
             layers_frame_output(&ctx, &mut app, vec![Event::PointerMoved(end)]);
             assert_eq!(app.host.document.editor.project, before);
@@ -1440,13 +1435,8 @@ mod mass_edit_completion {
             assert!(app.mass_parameters_preview().is_none());
             assert!(app.mass_parameter_draft_active());
             assert!(
-                app.save_project_to(
-                    &std::env::temp_dir()
-                        .join("oa-invalid-height-must-not-save.json")
-                        .display()
-                        .to_string()
-                )
-                .is_err()
+                app.save_project_to("/tmp/oa-invalid-height-must-not-save.json")
+                    .is_err()
             );
             frame(&ctx, &mut app, true, vec![push_key(Key::Escape)]);
             assert_eq!(app.host.document.editor.project, before);

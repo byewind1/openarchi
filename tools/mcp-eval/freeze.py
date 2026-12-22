@@ -4,7 +4,7 @@ from pathlib import Path
 REPO=Path(__file__).resolve().parents[2]
 def sha(path):return hashlib.file_digest(path.open('rb'),'sha256').hexdigest()
 def sources():
- files=[REPO/'Cargo.toml',REPO/'Cargo.lock',REPO/'AGENTS.md',REPO/'scripts/openarchi-mcp.py',REPO/'scripts/package-macos.sh',REPO/'scripts/package-mcp-adapter.py']
+ files=[REPO/'Cargo.toml',REPO/'Cargo.lock',REPO/'AGENTS.md',REPO/'scripts/openarchi-mcp.py',REPO/'scripts/ac29-workflow.py',REPO/'scripts/package-macos.sh',REPO/'scripts/package-mcp-adapter.py']
  for folder in ['src','locales','vendor','examples','tools/mcp-adapter','tools/mcp-eval']:
   files += [p for p in (REPO/folder).rglob('*') if p.is_file() and not any(s in {'.venv','target','__pycache__'} for s in p.parts) and p.suffix not in {'.pyc','.log'} and p.name not in {'tasks-draft.json','tasks-frozen.json','freeze.json'}]
  files.append(REPO/'docs/development/mcp-native-modeling/runs/20261107-m3-sdk-ai/projects/baseline.json')

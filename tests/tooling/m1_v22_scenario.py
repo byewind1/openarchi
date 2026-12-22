@@ -40,7 +40,7 @@ def write_source(name, lines):
 
 
 capability = script('capabilities')
-assert capability['sdk_version'] == '0.2.5', capability
+assert capability['sdk_version'] == '0.4.0', capability
 assert capability['source_version'] == 2 and capability['max_outputs'] == 256
 assert {'wall', 'slab', 'railing', 'void_opening', 'corner_window'} <= set(capability['types'])
 

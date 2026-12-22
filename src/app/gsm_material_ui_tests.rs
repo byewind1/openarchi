@@ -11,7 +11,6 @@ fn material_settings_frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Even
     out.textures_delta.clear();
 }
 fn material_settings_click(ctx: &Context, app: &mut AtelierApp, point: Pos2) {
-    material_settings_frame(ctx, app, vec![Event::PointerMoved(point)]);
     for pressed in [true, false] {
         material_settings_frame(
             ctx,
@@ -72,16 +71,12 @@ fn cmd_t_material_combo_changes_real_part_and_cancel_is_noncommitting_bilingual(
                 .data(|data| data.get_temp::<Rect>(Id::new("surface_project_tab")))
                 .unwrap();
             material_settings_click(&ctx, &mut app, tab.center());
-            for _ in 0..3 {
-                material_settings_frame(&ctx, &mut app, vec![]);
-            }
+            material_settings_frame(&ctx, &mut app, vec![]);
             let choice = ctx
                 .data(|data| data.get_temp::<Rect>(Id::new(("surface_choice", Material::Timber.0))))
                 .unwrap();
             material_settings_click(&ctx, &mut app, choice.center());
-            for _ in 0..3 {
-                material_settings_frame(&ctx, &mut app, vec![]);
-            }
+            material_settings_frame(&ctx, &mut app, vec![]);
             let draft = app.host.object_tool.draft.as_ref().unwrap();
             assert_eq!(
                 draft.value.instance.material_bindings["top"],

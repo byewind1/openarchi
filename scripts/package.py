@@ -25,8 +25,16 @@ def copy(source, destination):
     destination.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(source,destination)
 
+def cargo_version():
+    manifest=tomllib.loads((ROOT/'Cargo.toml').read_text())
+    package_section=manifest.get('package', {})
+    version=package_section.get('version')
+    if isinstance(version,str):
+        return version
+    return manifest['workspace']['package']['version']
+
 def package(target=None):
-    version=tomllib.loads((ROOT/'Cargo.toml').read_text())['package']['version']
+    version=cargo_version()
     windows = (target and 'windows' in target) or os.name=='nt'
     arch='x64' if windows else ('intel' if (target and target.startswith('x86_64')) or platform.machine()=='x86_64' else 'arm64')
     system='Windows' if windows else 'macOS'

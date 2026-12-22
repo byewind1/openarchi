@@ -1,11 +1,38 @@
 #!/usr/bin/env python3
-"""Local stdio MCP adapter. Never starts OpenArchi or changes client settings."""
+"""Local stdio MCP adapter for OpenArchi.
+
+Defaults to a zero-resistance headless session (`openarchi-cli serve-stdio`): no
+desktop window, no Unix socket and no PYTHONPATH setup. Passing --socket keeps
+the original desktop collaboration mode. Never edits client settings and never
+starts the GUI application.
+"""
 import argparse
+import importlib.util
 import json
+from pathlib import Path
 import socket
 import sys
 
 PROTOCOL = '2025-11-25'
+
+INSTRUCTIONS = (
+    'OpenArchi v0.5.0 headless BIM runtime (SDK v0.4.0). Real model, not a mock.\n'
+    '1. ORIENT (<4KB): start with get_target -> get_design_brief (stories, grids, zones, '
+    'semantic_keys, manual_locks, active branch, open findings). Avoid full-model dumps.\n'
+    '2. BRANCHES: explore options on isolated branches with manage_branches(fork/switch/diff/commit/'
+    'discard). Commit blocks with BRANCH_COMMIT_CONFLICT + fix_hint on base drift or manual_lock; '
+    'save_project refuses on non-base branches.\n'
+    '3. GOVERNED MODELING: prefer run_modeling_script with wall.chain, facade.ribbon_window, '
+    'slab.parapet, column.grid, ramp.u_turn, zone.room. Assign semantic_key and scope (and '
+    'allowed_scopes on batches); never touch manual_lock=true elements. Follow fix_hint on errors.\n'
+    '4. AUDIT & CONTROL PACK: run audit_model_geometry(profile=standard) and clear every error. '
+    'Use render_view_snapshot(arch_review|cutaway_axon) or pass control_pack:{output_dir,prefix} to '
+    'export aligned shaded/line/depth/id_mask PNGs + legend JSON.\n'
+    '5. SAFETY: prepare+commit once with a saved request_id; query get_operation on lost reply, '
+    'never replay writes. SI units (m, m2, m3). Declared numbers are assumptions, not survey facts.'
+)
+
+MAX_INLINE_SCRIPT_BYTES = 16384
 TARGET = {'type': 'object', 'properties': {'instance_id': {'type': 'string'}, 'project_id': {'type':'string','minLength':64,'maxLength':64}, 'document_session_id': {'type': 'integer', 'minimum': 1}}, 'required': ['instance_id', 'project_id', 'document_session_id'], 'additionalProperties': False}
 TOOLS = [
     {'name':'list_installed_gsm_libraries','description':'List durable OA local GSM libraries; no original source, converter, project write or running Archicad required.','inputSchema':{'type':'object','additionalProperties':False}},
@@ -25,7 +52,7 @@ TOOLS = [
 
     {'name': 'get_target', 'description': 'Discover the target on this explicitly configured local application endpoint. Does not start an application.', 'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False}},
     {'name': 'get_context', 'description': 'Read current revision, SI units, stories and selection on the bound document.', 'inputSchema': TARGET},
-    {'name': 'query_model', 'description': 'Read a revision-bound page and full-filter count summary. Fields bounds/quantities/validation use shared derived sources (source-only validation). Nominal area semantics vary by type; material, void, concept-envelope and habitable-space volumes are separate. Lengths in shape are metres. For complete editable slab outline/holes/arcs/edge settings/elevation, request slab_contour with shape; null means the min/max rectangle at story elevation. wall_contour exposes optional authored wall contour parameters. opening_joinery returns effective single/double leaf, hinge/swing and frame/leaf dimensions. Native opening geometry accepts optional joinery; omit on update to preserve existing fittings. gsm_object returns a compact immutable definition reference, instance parameters/transform and source identity; use it for real GSM objects instead of repeating large embedded scripts through shape. spatial_edit returns supported partial-edit fields and current actual envelope height/bottom_offset for ConceptMass or clear height for Zone; this is not a permission grant. Bounds are derived display bounds, not editable contour data. Continue only using returned next_cursor and identical query.', 'inputSchema': {'type': 'object', 'properties': {'target': TARGET, 'expected_revision': {'type': 'integer', 'minimum': 0}, 'ids': {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}}, 'kind': {'type': ['string', 'null'], 'enum': ['GSM object', 'Wall', 'Slab', 'Column', 'Beam', 'Roof', 'Stair', 'Polyline', 'Zone', 'Concept mass', 'Door', 'Window', None]}, 'story': {'type': ['integer', 'null'], 'minimum': 0}, 'region': {'type':['object','null'],'description':'Inclusive project-space XYZ display-bounds overlap, metres; not exact solid intersection. min <= max. Source failures return diagnostics, never silent omissions.','properties':{'min':{'type':'array','items':{'type':'number'},'minItems':3,'maxItems':3},'max':{'type':'array','items':{'type':'number'},'minItems':3,'maxItems':3}},'required':['min','max'],'additionalProperties':False}, 'fields': {'type': 'array', 'minItems': 1, 'items': {'type': 'string', 'enum': ['id', 'kind', 'story', 'name', 'shape', 'slab_contour', 'wall_contour', 'opening_joinery', 'spatial_edit', 'gsm_object', 'layer', 'material', 'bounds', 'quantities', 'validation']}}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'cursor': {'type': ['string', 'null']}}, 'required': ['target', 'expected_revision', 'fields', 'limit'], 'additionalProperties': False}}
+    {'name': 'query_model', 'description': 'Read a revision-bound page and full-filter count summary. Supports optional semantic_keys lookup and governance fields semantic_key, scope, manual_lock alongside standard fields. Fields bounds/quantities/validation use shared derived sources (source-only validation). Nominal area semantics vary by type; material, void, concept-envelope and habitable-space volumes are separate. Lengths in shape are metres. Continue only using returned next_cursor and identical query.', 'inputSchema': {'type': 'object', 'properties': {'target': TARGET, 'expected_revision': {'type': 'integer', 'minimum': 0}, 'ids': {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}}, 'semantic_keys': {'type': 'array', 'items': {'type': 'string'}}, 'kind': {'type': ['string', 'null'], 'enum': ['GSM object', 'Wall', 'Slab', 'Column', 'Beam', 'Roof', 'Stair', 'Polyline', 'Zone', 'Concept mass', 'Door', 'Window', None]}, 'story': {'type': ['integer', 'null'], 'minimum': 0}, 'region': {'type':['object','null'],'description':'Inclusive project-space XYZ display-bounds overlap, metres; not exact solid intersection. min <= max. Source failures return diagnostics, never silent omissions.','properties':{'min':{'type':'array','items':{'type':'number'},'minItems':3,'maxItems':3},'max':{'type':'array','items':{'type':'number'},'minItems':3,'maxItems':3}},'required':['min','max'],'additionalProperties':False}, 'fields': {'type': 'array', 'minItems': 1, 'items': {'type': 'string', 'enum': ['id', 'kind', 'story', 'name', 'shape', 'slab_contour', 'wall_contour', 'opening_joinery', 'spatial_edit', 'gsm_object', 'layer', 'material', 'bounds', 'quantities', 'validation', 'semantic_key', 'scope', 'manual_lock']}}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100}, 'cursor': {'type': ['string', 'null']}}, 'required': ['target', 'expected_revision', 'fields', 'limit'], 'additionalProperties': False}}
 ]
 # Optional local relation filter; the host shares this definition with native navigation.
 next(t for t in TOOLS if t['name']=='query_source_evidence')['inputSchema']['properties']['object_targets'] = {
@@ -128,11 +155,62 @@ for name in DRAWING_SCHEMAS:
 for name in FIGURE_SCHEMAS:
     TOOLS.append({'name':name,'description': '2D placed raster Figure management over authoritative DrawingDocument SourcePage/DrawingPlacement and content-addressed drawing-assets. Never accepts arbitrary filesystem paths. prepare_figure_change uses the shared prepare/commit/cancel/undo service; query_figures returns metadata and corners without cache paths.', 'inputSchema':object_schema({},[])})
 for name in VIEW_SNAPSHOT_SCHEMAS:
-    TOOLS.append({'name':name,'description': 'Pure read-only PNG snapshots (plan / axon_3d / elevation / section / perspective_3d / 2x2 sheet) rendered through the shared publication capture and HLR projection pipeline plus a software perspective camera. Optional render_style defaults to line; shaded adds Z-buffered sun-lit Project.surfaces RGB/transparency fills plus Evaluation.custom_materials DEFINE MATERIAL colours for GSM objects, fine line overlay and a directional sun hard-shadow map for axon_3d/elevation/perspective_3d (plan/section explicitly return INVALID_VIEW_SNAPSHOT). perspective_3d {eye_m,target_m,fov_deg} is a true perspective camera (line is wireframe without perspective HLR). sheet takes four cells with per-cell view/style/label and composes a labelled 2x2 sheet. Optional crop [x0,y0,x1,y1] is a normalised pixel-space local zoom applied after rendering. Structural GridElements print dash-dot axes with circle labels in plan and vertical axes in elevation/section; native Ramp is supported. No write authorization, receipt, model edit, revision change, recovery write or window focus. After modeling, inspect both 3D and plan via render_view_snapshot; never use osascript or screencapture.', 'inputSchema':object_schema({},[])})
+    TOOLS.append({'name':name,'description': 'Pure read-only PNG snapshots (plan / axon_3d / elevation / section / perspective_3d / cutaway_axon / arch_review / 2x2 sheet) rendered through the shared publication capture and HLR projection pipeline plus a software perspective camera. Optional render_style defaults to line; shaded adds Z-buffered sun-lit Project.surfaces RGB/transparency fills plus Evaluation.custom_materials DEFINE MATERIAL colours for GSM objects, fine line overlay and a directional sun hard-shadow map for axon_3d/elevation/perspective_3d (plan/section explicitly return INVALID_VIEW_SNAPSHOT). perspective_3d {eye_m,target_m,fov_deg} is a true perspective camera (line is wireframe without perspective HLR). cutaway_axon clips a solid-capped horizontal band of one story (cut_offset_m default 1.2, floor_offset_m default -0.25) and renders it shaded or as an orthographic line net. arch_review is a one-shot labelled 2x2 architectural sheet: shaded SW perspective, shaded story cutaway, line story plan with Zone tints kept, and shaded south elevation. sheet takes four cells with per-cell view/style/label and composes a labelled 2x2 sheet. Optional show_zones defaults to false so 3D/cutaway/elevation/section solid Zone volumes never occlude interiors or cast shadows; Plan views always keep Zone labels and tints. Optional crop [x0,y0,x1,y1] is a normalised pixel-space local zoom applied after rendering. Structural GridElements print dash-dot axes with circle labels in plan and vertical axes in elevation/section; native straight and U/L turn Ramp are supported. No write authorization, receipt, model edit, revision change, recovery write or window focus. After modeling, inspect both 3D and plan via render_view_snapshot; never use osascript or screencapture.', 'inputSchema':object_schema({},[])})
 for name in MODEL_AUDIT_SCHEMAS:
-    TOOLS.append({'name':name,'description': 'Pure read-only deterministic BIM geometry audit. Returns sorted findings for OVERLAPPING_ELEMENTS, CIRCULATION_WALL_CLASH, COLUMN_BLOCKS_OPENING, BELOW_STORY_BASE, FLOATING_ELEMENT and FRAGMENT_WALL with exact element ids, names, story, location, measured value and threshold. Optional story filter and max_findings (1..=200, default 100). Set highlight_findings=true to asynchronously select the unique element_ids of returned findings through the existing read-only selection mechanism. No write authorization, receipt, model edit, revision change or window focus. Run after modeling and clear all error findings before visual review.', 'inputSchema':object_schema({},[])})
+    TOOLS.append({'name':name,'description': 'Pure read-only deterministic BIM geometry audit. profile=standard (default) evaluates all 12 rules and profile=core keeps the legacy six. Returns sorted findings with exact element ids, names, story, location, measured value, threshold and a human fix_hint for: OVERLAPPING_ELEMENTS, CIRCULATION_WALL_CLASH, COLUMN_BLOCKS_OPENING, BELOW_STORY_BASE, FLOATING_ELEMENT, FRAGMENT_WALL, BEAM_PROTRUDES_WALL, COLUMN_EMBEDDED_IN_WALL, RAMP_LANDING_STEP, WALL_ENDPOINT_GAP, CURTAIN_BEAM_Z_CLASH and ROOF_EDGE_UNPROTECTED. Optional story filter and max_findings (1..=200, default 100). Set highlight_findings=true to asynchronously select the unique element_ids of returned findings through the existing read-only selection mechanism. No write authorization, receipt, model edit, revision change or window focus. Run after modeling and clear all error findings before visual review.', 'inputSchema':object_schema({},[])})
 for name in HIGHLIGHT_SCHEMAS:
     TOOLS.append({'name':name,'description': 'Read-only selection helper (Tapir highlight_failures style): pass 1..=256 unique existing element ids such as the flattened element_ids of audit_model_geometry findings and the host calls the same Editor::set_selection used by the desktop pointer/marquee selection. No write authorization, receipt, model edit, revision/dirty/undo change. audit_model_geometry accepts highlight_findings=true to apply the returned finding ids automatically on the next host poll.', 'inputSchema':object_schema({},[])})
+
+TOOLS.append({
+    'name': 'get_design_brief',
+    'description': 'Pure read-only bounded <=4KB Design Brief for LLM cold-start orientation: stories, grids, zones, governance locks/scopes/semantic_keys, active branch state, and open findings.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'audit_profile': {'type': 'string', 'enum': ['core', 'standard']},
+        'max_bytes': {'type': 'integer', 'minimum': 512, 'maximum': 16384},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'set_element_governance',
+    'description': 'Attach, update, or clear semantic_key or scope on one element addressed by element_id or by_semantic_key. Enforces MutationPolicy::agent_default() and returns fix_hint on locked elements or conflicts.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'element_id': {'type': 'integer', 'minimum': 1},
+        'by_semantic_key': {'type': 'string'},
+        'semantic_key': {'type': ['string', 'null']},
+        'scope': {'type': ['string', 'null']},
+        'manual_lock': {'type': ['boolean', 'null']},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'manage_branches',
+    'description': 'Fork, switch, list, diff, commit or discard parallel design branches in ApplicationHost. Non-base branches forbid save_project; commit conflicts return fix_hint.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'action': {'type': 'string', 'enum': ['fork', 'switch', 'list', 'diff', 'commit', 'discard']},
+        'name': {'type': 'string'},
+        'to_base': {'type': 'boolean'},
+    }, ['target', 'expected_revision', 'action']),
+})
+TOOLS.append({
+    'name': 'run_modeling_script',
+    'description': 'Run one bounded OpenArchi SDK v0.4.0 modeling script and commit it atomically. '
+                   'Accepts script_path or inline script_code (exactly one). The bridge mounts the '
+                   'bundled tools/python-sdk, builds the proposal in a trusted local Python process, '
+                   'then prepares and commits it on this session (headless or socket). Prefer the '
+                   'semantic assemblies wall.chain, facade.ribbon_window, slab.parapet, column.grid, '
+                   'ramp.u_turn and zone.room with semantic_key/scope/allowed_scopes. Returns standard '
+                   'JSON with run_id, committed counts, revision and fix_hint on error; no terminal or PYTHONPATH needed.',
+    'inputSchema': object_schema({
+        'script_path': {'type': 'string', 'description': 'Existing script file (<= 16384 bytes). Relative paths resolve against the repository root, then the working directory.'},
+        'script_code': {'type': 'string', 'maxLength': MAX_INLINE_SCRIPT_BYTES, 'description': 'Inline build(ctx, proposal) source instead of a file.'},
+        'parameters': {'type': 'object', 'description': 'ctx.parameters object; numeric values are declared design assumptions.'},
+    }, []),
+})
+
 
 def publication_tools(tools, schema, path):
     groups = [
@@ -170,10 +248,46 @@ def publication_tools(tools, schema, path):
     return result
 
 for tool in TOOLS:
-    tool['annotations'] = {'readOnlyHint': tool['name'] not in {'commit_change','undo_operation','cancel_operation','save_project','reopen_project','recover_operation','recover_document','invoke_workbench_command','propose_work_environment','cancel_environment_proposal','inspect_surface_catalog','publish_pdf'}, 'destructiveHint': tool['name'] in {'commit_change','undo_operation'}, 'openWorldHint': False}
+    tool['annotations'] = {'readOnlyHint': tool['name'] not in {'run_modeling_script','commit_change','undo_operation','cancel_operation','save_project','reopen_project','recover_operation','recover_document','invoke_workbench_command','propose_work_environment','cancel_environment_proposal','inspect_surface_catalog','publish_pdf','set_element_governance','manage_branches'}, 'destructiveHint': tool['name'] in {'commit_change','undo_operation'}, 'openWorldHint': False}
+
+
+_SCRIPT_MODULE = None
+_HEADLESS_HOST = None
+
+
+def script_module():
+    """One shared implementation of the headless client and script pipeline."""
+    global _SCRIPT_MODULE
+    if _SCRIPT_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            'openarchi_script', Path(__file__).with_name('openarchi-script.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SCRIPT_MODULE = module
+    return _SCRIPT_MODULE
+
+
+def headless_host(cli=None, project=None, config_dir=None):
+    """Lazy zero-argument headless session: exact same host as the desktop kernel."""
+    global _HEADLESS_HOST
+    if _HEADLESS_HOST is None:
+        _HEADLESS_HOST = script_module().HeadlessClient(
+            cli=cli, project=project, config_dir=config_dir)
+    return _HEADLESS_HOST
+
+
+def close_headless_host():
+    global _HEADLESS_HOST
+    if _HEADLESS_HOST is not None:
+        _HEADLESS_HOST.close()
+        _HEADLESS_HOST = None
 
 
 def call_host(path, name, arguments):
+    # A headless bridge object exposes call(method, params); a plain string is a
+    # desktop Unix socket path. Both transports share this single dispatch point.
+    if not isinstance(path, (str, bytes)) and hasattr(path, 'call'):
+        return path.call(name, arguments)
     if name in {'get_target','list_instances','get_native_schema'} and arguments != {}:
         return {'error': {'code': 'INVALID_REQUEST'}}
     frame = {'method': name}
@@ -182,12 +296,8 @@ def call_host(path, name, arguments):
     data = (json.dumps(frame, separators=(',', ':')) + '\n').encode()
     if len(data) > 65536:
         return {'error': {'code': 'INVALID_FRAME'}}
-    family = getattr(socket, 'AF_UNIX', None)
-    if family is None:
-        return {'error': {'code': 'NO_INSTANCE',
-            'message': 'Local Unix transport is unavailable on this platform.'}}
     try:
-        with socket.socket(family, socket.SOCK_STREAM) as connection:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             # Match the host's bounded worker deadline. A valid independent
             # evaluation may outlive the short deadline for ordinary queries.
             connection.settimeout({'publish_pdf':120,'inspect_surface_catalog':600,'inspect_gsm_library':120, 'evaluate_gsm_object':30, 'render_view_snapshot':120, 'audit_model_geometry':120, 'export_ifc':120}.get(name,6))
@@ -279,7 +389,9 @@ def dispatch(request, path, presentation='compact'):
     method = request.get('method')
     params = request.get('params', {})
     if method == 'initialize':
-        return {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'openarchi-local', 'version': '0.1.0'}}
+        return {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'openarchi-local', 'version': '0.1.0'},
+                'instructions': INSTRUCTIONS}
     if method == 'ping':
         return {}
     if method == 'tools/list':
@@ -354,6 +466,8 @@ def dispatch(request, path, presentation='compact'):
         arguments = params.get('arguments', {})
         if not isinstance(arguments, dict):
             raise ValueError('Invalid arguments')
+        if name == 'run_modeling_script':
+            return run_modeling_script(path, arguments)
         if name == 'read_project_source':
             response, content = read_source_content(path, arguments)
         else:
@@ -363,12 +477,71 @@ def dispatch(request, path, presentation='compact'):
     raise ValueError('Unknown method')
 
 
+def resolve_script_path(script_path):
+    candidate = Path(script_path).expanduser()
+    if not candidate.is_absolute():
+        root = script_module().repo_root() / candidate
+        candidate = root if root.exists() else Path.cwd() / candidate
+    candidate = candidate.resolve()
+    if not candidate.is_file():
+        raise ValueError('script_path does not exist: %s' % candidate)
+    return candidate
+
+
+def run_modeling_script(host, arguments):
+    """Execute one SDK script through the shared session and commit it.
+
+    Argument failures are tool-level errors, never JSON-RPC transport errors, so
+    an agent always receives a structured SCRIPT_FAILED value it can react to.
+    """
+    try:
+        script_path = arguments.get('script_path')
+        script_code = arguments.get('script_code')
+        if bool(script_path) == bool(script_code):
+            raise ValueError('Provide exactly one of script_path or script_code')
+        parameters = arguments.get('parameters') or {}
+        if not isinstance(parameters, dict):
+            raise ValueError('parameters must be a JSON object')
+        if script_path is not None:
+            source = resolve_script_path(script_path).read_bytes()
+        else:
+            source = str(script_code).encode('utf-8')
+        if len(source) > MAX_INLINE_SCRIPT_BYTES:
+            raise ValueError('script source exceeds %d bytes' % MAX_INLINE_SCRIPT_BYTES)
+        headless = not isinstance(host, (str, bytes))
+        result = script_module().run_semantic_script(
+            lambda method, params=None: call_host(
+                host, method, {} if params is None else params),
+            source, parameters, persist_model=headless)
+    except (RuntimeError, ValueError, OSError) as error:
+        host_err = getattr(error, 'error', None)
+        err_body = {'code': 'SCRIPT_FAILED', 'model_changed': False, 'message': str(error)}
+        if isinstance(host_err, dict):
+            if host_err.get('code'):
+                err_body['host_code'] = host_err['code']
+            if host_err.get('fix_hint'):
+                err_body['fix_hint'] = host_err['fix_hint']
+            err_body['host_error'] = host_err
+        value = {'error': err_body}
+        return {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}],
+                'structuredContent': value, 'isError': True}
+    return {'content': [{'type': 'text', 'text': json.dumps(result, ensure_ascii=False)}],
+            'structuredContent': result, 'isError': False}
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--socket', required=True)
+    parser.add_argument('--socket', help='Existing desktop application socket; omit for headless')
+    parser.add_argument('--headless', action='store_true',
+                        help='Explicitly use the headless CLI (also the default without --socket)')
+    parser.add_argument('--cli', help='openarchi-cli binary for headless (auto-detected otherwise)')
+    parser.add_argument('--project', help='Headless project directory')
+    parser.add_argument('--config-dir', help='Headless journal/config directory')
     parser.add_argument('--presentation', choices=('compact','full'), default='compact',
                         help='compact (default): lightweight tools/list schema envelopes with describe_command guidance; full: legacy aggregate schema')
     args = parser.parse_args()
+    host = args.socket if args.socket else headless_host(
+        cli=args.cli, project=args.project, config_dir=args.config_dir)
     initialized = False
     ready = False
     while True:
@@ -393,11 +566,16 @@ def main():
                 initialized = True
             elif method != 'ping' and not ready:
                 raise ValueError('Not initialized')
-            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, args.socket, args.presentation)}
+            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, host, args.presentation)}
         except (ValueError, TypeError, AttributeError):
             response = {'jsonrpc': '2.0', 'id': request.get('id') if isinstance(request, dict) else None, 'error': {'code': -32600, 'message': 'Invalid request or unsupported method'}}
         print(json.dumps(response, ensure_ascii=False), flush=True)
+    close_headless_host()
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        sys.exit(main())
+    finally:
+        close_headless_host()

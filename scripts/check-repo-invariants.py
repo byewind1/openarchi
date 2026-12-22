@@ -5,8 +5,8 @@ Checks four classes of agent/repo invariants:
 1. Private test assets and fallback notes are never tracked or staged in git.
 2. Dropdown arrows in `src/app/` reuse `menu_ui::dropdown` instead of `▾`/`▼` glyphs
    (with an explicit allowlist for `layers_ui.rs` table sort indicators).
-3. Temp filenames with `.tmp` do not interpolate full 64-char hex hashes/digests
-   without slicing (Windows MAX_PATH guardrail).
+3. Temp filenames with `.tmp` under `src/` and `crates/` do not interpolate full
+   64-char hex hashes/digests without slicing (Windows MAX_PATH guardrail).
 4. Agent-facing markdown files (`AGENTS.md`, `CONTRIBUTING.md`, `skills/**/*.md`,
    `docs/agent-refs/*.md`) do not contain broken relative links or stale repo paths.
 """
@@ -21,9 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 PRIVATE_PATH_PATTERNS = (
-    re.compile(r"\u5e72\u6821\u4f53\u91cf"),
-    re.compile(r"^OpenArchi-\u5357\u5ead\u4e4b\u5bb6\u6301\u7eed\u6df1\u5316\u9879\u76ee/"),
-    re.compile(r"^OpenArchi-\u9636\u6bb5\u4ea7\u54c1\u8bc4\u5ba1-"),
+    re.compile(r"干校体量"),
+    re.compile(r"^OpenArchi-南庭之家持续深化项目/"),
+    re.compile(r"^OpenArchi-阶段产品评审-"),
     re.compile(r"^\.smoke-.*\.png$"),
     re.compile(r"^docs/development/intelligent-design-foundation/"),
     re.compile(r"^OpenArchi-.*\.(?:md|json)$"),
@@ -38,8 +38,26 @@ TRUNCATION_RE = re.compile(r"(?:\[\s*\.\.\s*\d+\s*\]|\.take\(|short)")
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 BACKTICK_CODE_RE = re.compile(r"`([^`\n]+)`")
 REPO_PATH_RE = re.compile(
-    r"^(?:src|scripts|tests|skills|locales|docs)/[A-Za-z0-9_./-]+\.(?:rs|py|sh|md|json|toml|yaml)$"
+    r"^(?:src|crates|scripts|tests|skills|locales|docs)/[A-Za-z0-9_./-]+\.(?:rs|py|sh|md|json|toml|yaml)$"
 )
+
+# Kernel modules and headless integration tests were physically relocated into
+# the `openarchi-core` crate. Documentation may still spell them with their
+# historical root-relative paths; accept those when the kernel copy exists.
+RELOCATED_PREFIXES = {
+    "src/": "crates/openarchi-core/src/",
+    "tests/": "crates/openarchi-core/tests/",
+}
+
+
+def repo_path_exists(root: Path, token: str) -> bool:
+    if (root / token).exists():
+        return True
+    for old, new in RELOCATED_PREFIXES.items():
+        if token.startswith(old):
+            if (root / (new + token[len(old) :])).exists():
+                return True
+    return False
 
 
 def git_paths(root: Path) -> set[str]:
@@ -98,10 +116,16 @@ def check_dropdown_glyphs(root: Path) -> list[str]:
 
 def check_max_path_temp_files(root: Path) -> list[str]:
     issues: list[str] = []
-    src_dir = root / "src"
-    if not src_dir.is_dir():
+    # Kernel sources now live under `crates/openarchi-core/src/`; scan both trees
+    # so the Windows MAX_PATH guardrail keeps covering the relocated `.tmp` sites.
+    source_files: list[Path] = []
+    for base in (root / "src", root / "crates"):
+        if not base.is_dir():
+            continue
+        source_files.extend(sorted(base.rglob("*.rs")))
+    if not source_files:
         return issues
-    for path in sorted(src_dir.rglob("*.rs")):
+    for path in source_files:
         rel = path.relative_to(root).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()
         for idx, line in enumerate(lines):
@@ -161,7 +185,7 @@ def check_markdown_links(root: Path) -> list[str]:
                     issues.append(f"{rel_md}:{lineno}: broken relative link target `{target}`")
             for match in BACKTICK_CODE_RE.finditer(line):
                 token = match.group(1).strip()
-                if REPO_PATH_RE.match(token) and not (root / token).exists():
+                if REPO_PATH_RE.match(token) and not repo_path_exists(root, token):
                     issues.append(f"{rel_md}:{lineno}: missing referenced repo path `{token}`")
     return issues
 

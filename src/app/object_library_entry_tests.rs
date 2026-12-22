@@ -335,7 +335,7 @@ fn object_tool_real_cli_subprocess_uses_app_dispatcher_and_isolated_permissions(
     let (ctx, mut app, id) = fixture();
     let (denied_ctx, mut denied, _) = fixture();
     let root =
-        std::env::temp_dir().join(format!("oa-ot-{}", &storage::new_document_identity()[..12]));
+        PathBuf::from("/tmp").join(format!("oa-ot-{}", &storage::new_document_identity()[..12]));
     std::fs::create_dir(&root).unwrap();
     let socket = root.join("write/app.sock");
     let denied_socket = root.join("read/app.sock");

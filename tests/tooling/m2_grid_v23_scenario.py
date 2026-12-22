@@ -32,7 +32,7 @@ def read(method, params):
 
 
 capability = script('capabilities')
-assert capability['sdk_version'] == '0.2.5', capability
+assert capability['sdk_version'] == '0.4.0', capability
 assert {'ramp', 'grid_element'} <= set(capability['types'])
 target = invoke(['target'])['target']
 snapshot = root / 'm2-grid-snapshot.json'

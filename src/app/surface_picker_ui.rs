@@ -179,13 +179,14 @@ pub(super) fn picker_label(
     });
     let mut changed = false;
     let mut response = ComboBox::from_id_salt(id)
+        .height(360.0)
         .selected_text(format!("■ {}", override_label.unwrap_or(&label)))
         .width(150.)
-        .height(440.)
         .truncate()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
             ui.set_width(330.);
+            ui.set_min_height(360.0);
             if let Some(label) = inherit_label {
                 if ui.selectable_label(value.0 == 0, label).clicked() {
                     *value = SurfaceId(0);
@@ -268,75 +269,71 @@ pub(super) fn picker_label(
             {
                 state.load(ui.ctx())
             }
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .min_scrolled_height(280.)
-                .max_height(280.)
-                .show(ui, |ui| {
-                    let query = state.query.to_lowercase();
-                    let mut project_rows = |ui: &mut Ui| {
-                        for s in library
-                            .surfaces
-                            .iter()
-                            .filter(|s| s.name.to_lowercase().contains(&query))
-                        {
-                            ui.horizontal(|ui| {
-                                swatch(ui, s, vec2(30., 24.));
-                                let row = ui
-                                    .selectable_label(*value == s.id, language.translate(&s.name));
-                                ui.ctx().data_mut(|d| {
-                                    d.insert_temp(Id::new(("surface_choice", s.id.0)), row.rect)
-                                });
-                                if row.clicked() {
-                                    *value = s.id;
-                                    changed = true;
-                                    ui.close()
-                                }
+            {
+                let query = state.query.to_lowercase();
+                let mut project_rows = |ui: &mut Ui| {
+                    for s in library
+                        .surfaces
+                        .iter()
+                        .filter(|s| s.name.to_lowercase().contains(&query))
+                    {
+                        ui.horizontal(|ui| {
+                            swatch(ui, s, vec2(30., 24.));
+                            let row =
+                                ui.selectable_label(*value == s.id, language.translate(&s.name));
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(Id::new(("surface_choice", s.id.0)), row.rect)
                             });
-                        }
-                    };
-                    if state.project_only || !query.is_empty() {
-                        project_rows(ui);
-                    } else {
-                        ui.collapsing(tr("本项目材质", "Project surfaces"), |ui| {
-                            project_rows(ui)
+                            if row.clicked() {
+                                *value = s.id;
+                                changed = true;
+                                ui.close()
+                            }
                         });
                     }
-                    if !state.project_only {
-                        ui.separator();
-                        for c in &state.rows {
-                            let s = Surface {
-                                id: SurfaceId(0),
-                                name: c.name.clone(),
-                                color: c.color,
-                                transparency: c.transparency,
-                                texture: None,
-                                imported: Some(c.imported.clone()),
-                            };
-                            ui.horizontal(|ui| {
-                                swatch(ui, &s, vec2(30., 24.));
-                                if ui
-                                    .selectable_label(false, &c.name)
-                                    .on_hover_text(&c.imported.source_path)
-                                    .clicked()
-                                {
-                                    if let Some(scope) = &scope {
-                                        match scope.choices.admit(c.clone(), library) {
-                                            Ok(id) => {
-                                                *value = id;
-                                                changed = true;
-                                                ui.close()
-                                            }
-                                            Err(e) => {
-                                                ui.colored_label(Color32::LIGHT_RED, e);
-                                            }
+                };
+                if state.project_only || !query.is_empty() {
+                    project_rows(ui);
+                } else {
+                    ui.collapsing(tr("本项目材质", "Project surfaces"), |ui| {
+                        project_rows(ui)
+                    });
+                }
+                if !state.project_only {
+                    ui.separator();
+                    for c in &state.rows {
+                        let s = Surface {
+                            id: SurfaceId(0),
+                            name: c.name.clone(),
+                            color: c.color,
+                            transparency: c.transparency,
+                            texture: None,
+                            imported: Some(c.imported.clone()),
+                        };
+                        ui.horizontal(|ui| {
+                            swatch(ui, &s, vec2(30., 24.));
+                            if ui
+                                .selectable_label(false, &c.name)
+                                .on_hover_text(&c.imported.source_path)
+                                .clicked()
+                            {
+                                if let Some(scope) = &scope {
+                                    match scope.choices.admit(c.clone(), library) {
+                                        Ok(id) => {
+                                            *value = id;
+                                            changed = true;
+                                            ui.close()
+                                        }
+                                        Err(e) => {
+                                            ui.colored_label(Color32::LIGHT_RED, e);
                                         }
                                     }
                                 }
-                            });
-                        }
+                            }
+                        });
                     }
-                });
+                }
+            }
             if state.worker.is_some() {
                 ui.spinner();
                 ui.ctx()

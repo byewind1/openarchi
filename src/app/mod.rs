@@ -115,6 +115,7 @@ mod surface_attributes_ui;
 mod surface_picker_ui;
 pub(crate) mod surfaces_ui;
 mod terrain_ui;
+pub(crate) mod theme;
 #[cfg(test)]
 mod ui_tests;
 mod wall_node_ui;
@@ -130,14 +131,14 @@ fn vec2(x: impl Into<f64>, y: impl Into<f64>) -> Vec2 {
     egui::vec2(x.into() as f32, y.into() as f32)
 }
 
-const INK: Color32 = Color32::from_rgb(225, 229, 230);
-const MUTED: Color32 = Color32::from_rgb(155, 164, 167);
-const ACCENT: Color32 = Color32::from_rgb(74, 160, 211);
-const PAPER: Color32 = Color32::from_rgb(250, 250, 248);
-const CHROME: Color32 = Color32::from_rgb(37, 40, 42);
-const PANEL: Color32 = Color32::from_rgb(49, 52, 54);
-const PANEL_ALT: Color32 = Color32::from_rgb(61, 65, 67);
-const LINE: Color32 = Color32::from_rgb(77, 82, 84);
+const INK: Color32 = theme::INK;
+const MUTED: Color32 = theme::MUTED;
+const ACCENT: Color32 = theme::ACCENT;
+const PAPER: Color32 = theme::PAPER;
+const CHROME: Color32 = theme::CHROME;
+const PANEL: Color32 = theme::PANEL;
+const PANEL_ALT: Color32 = theme::PANEL_ALT;
+const LINE: Color32 = theme::BORDER;
 // Archicad 29 wall-selection appearance, sampled from the running INT build:
 // pale green fill, dark green outline, a pure-blue reference line and black
 // square reference-line handles. OpenArchi paints these with its own code.
@@ -403,9 +404,33 @@ pub struct AtelierApp {
     /// element itself so unrelated document edits preserve pending fields.
     draft_source: Option<Element>,
     element_settings: Option<Element>,
+    element_settings_sections: dialogs::ElementSettingsSections,
+    element_settings_semantic_key: String,
+    element_settings_scope: String,
     selection_settings: Option<crate::element_settings::SelectionSettings>,
     select_all_window: Option<selection_settings_ui::SelectionWindow>,
     element_settings_error: String,
+    design_brief_cache: Option<(
+        (u64, u64, Option<String>, usize),
+        openarchi_core::design_brief::DesignBrief,
+    )>,
+    #[cfg(test)]
+    design_brief_compute_count: usize,
+    branch_manager_open: bool,
+    branch_confirm_switch: Option<openarchi_core::application_host::BranchTarget>,
+    branch_diff_view: Option<(String, openarchi_core::branch_store::BranchLiveDiff)>,
+    branch_new_name: String,
+    branch_error: String,
+    control_pack_job: Option<
+        std::sync::mpsc::Receiver<
+            Result<
+                openarchi_core::control_pack::ControlPackResult,
+                openarchi_core::control_pack::ControlPackError,
+            >,
+        >,
+    >,
+    control_pack_status: Option<String>,
+    last_canvas_aspect: f64,
     wall_settings_dialog: Option<WallSettingsDialog>,
     layer_settings: Option<crate::app::layers_ui::LayerSettingsState>,
     surface_attributes: Option<crate::app::surface_attributes_ui::SurfaceAttributesState>,
@@ -636,7 +661,18 @@ impl AtelierApp {
             canvas_pick: Default::default(),
             polygon_creation_length: 4., polygon_creation_angle: 0.,
             tracker_a: 4., tracker_b: 0., tracker_locked: false, drawing_ime_composing: false, user_origin_gesture: false, hover_point: Point::default(),
-            draft: None, mass_parameters: None, schedule_ui: Default::default(), mass_push_pull: Default::default(), mass_surface: Default::default(), mass_panel_input: Default::default(), draft_id: None, draft_source: None, element_settings: None, selection_settings: None, select_all_window: None, element_settings_error: String::new(),
+            draft: None, mass_parameters: None, schedule_ui: Default::default(), mass_push_pull: Default::default(), mass_surface: Default::default(), mass_panel_input: Default::default(), draft_id: None, draft_source: None, element_settings: None, element_settings_sections: Default::default(), element_settings_semantic_key: String::new(), element_settings_scope: String::new(), selection_settings: None, select_all_window: None, element_settings_error: String::new(),
+            design_brief_cache: None,
+            #[cfg(test)]
+            design_brief_compute_count: 0,
+            branch_manager_open: false,
+            branch_confirm_switch: None,
+            branch_diff_view: None,
+            branch_new_name: String::new(),
+            branch_error: String::new(),
+            control_pack_job: None,
+            control_pack_status: None,
+            last_canvas_aspect: 16.0 / 9.0,
             wall_settings_dialog: None,
             layer_settings: None,
             surface_attributes: None,
@@ -702,27 +738,48 @@ impl AtelierApp {
             visuals: Visuals::dark(),
             ..Default::default()
         };
-        s.visuals.panel_fill = PANEL;
-        s.visuals.window_fill = PANEL_ALT;
-        s.visuals.override_text_color = Some(INK);
-        s.visuals.selection.bg_fill = Color32::from_rgb(45, 92, 119);
-        s.visuals.selection.stroke = Stroke::new(1., ACCENT);
-        s.visuals.widgets.noninteractive.bg_fill = PANEL;
-        s.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1., LINE);
-        s.visuals.widgets.inactive.bg_fill = PANEL_ALT;
-        s.visuals.widgets.inactive.weak_bg_fill = PANEL;
-        s.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 82, 85);
-        s.visuals.widgets.active.bg_fill = Color32::from_rgb(50, 90, 112);
-        s.visuals.widgets.open.bg_fill = PANEL_ALT;
+        s.visuals.panel_fill = theme::PANEL;
+        s.visuals.window_fill = theme::PANEL_ALT;
+        s.visuals.window_stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::BORDER);
+        s.visuals.extreme_bg_color = theme::SURFACE_INPUT;
+        s.visuals.faint_bg_color = theme::CHROME;
+        // Keep `override_text_color = None` so disabled widgets visibly dim
+        // instead of rendering identical to active controls.
+        s.visuals.override_text_color = None;
+        s.visuals.selection.bg_fill = theme::SELECTED_BG;
+        s.visuals.selection.stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::ACCENT_BRIGHT);
+        s.visuals.widgets.noninteractive.bg_fill = theme::PANEL;
+        s.visuals.widgets.noninteractive.weak_bg_fill = theme::PANEL;
+        s.visuals.widgets.noninteractive.bg_stroke =
+            Stroke::new(theme::STROKE_HAIRLINE, theme::BORDER_SUBTLE);
+        s.visuals.widgets.noninteractive.fg_stroke =
+            Stroke::new(theme::STROKE_HAIRLINE, theme::INK);
+        s.visuals.widgets.inactive.bg_fill = theme::PANEL_ALT;
+        s.visuals.widgets.inactive.weak_bg_fill = theme::PANEL;
+        s.visuals.widgets.inactive.bg_stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::BORDER);
+        s.visuals.widgets.inactive.fg_stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::INK);
+        s.visuals.widgets.hovered.bg_fill = theme::HOVER_BG;
+        s.visuals.widgets.hovered.weak_bg_fill = theme::HOVER_BG;
+        s.visuals.widgets.hovered.bg_stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::ACCENT);
+        s.visuals.widgets.hovered.fg_stroke = Stroke::new(theme::STROKE_HAIRLINE, Color32::WHITE);
+        s.visuals.widgets.active.bg_fill = theme::ACTIVE_BG;
+        s.visuals.widgets.active.weak_bg_fill = theme::ACTIVE_BG;
+        s.visuals.widgets.active.bg_stroke =
+            Stroke::new(theme::STROKE_HAIRLINE, theme::ACCENT_BRIGHT);
+        s.visuals.widgets.active.fg_stroke = Stroke::new(theme::STROKE_HAIRLINE, Color32::WHITE);
+        s.visuals.widgets.open.bg_fill = theme::PANEL_ALT;
+        s.visuals.widgets.open.weak_bg_fill = theme::PANEL_ALT;
+        s.visuals.widgets.open.bg_stroke = Stroke::new(theme::STROKE_HAIRLINE, theme::ACCENT);
+        s.visuals.widgets.open.fg_stroke = Stroke::new(theme::STROKE_HAIRLINE, Color32::WHITE);
         s.spacing.item_spacing = vec2(6., 6.);
         s.spacing.button_padding = vec2(8., 5.);
         s.spacing.interact_size.y = 26.;
         s.text_styles
-            .insert(TextStyle::Body, FontId::proportional(12.5));
+            .insert(TextStyle::Body, FontId::proportional(theme::SIZE_BODY));
         s.text_styles
             .insert(TextStyle::Button, FontId::proportional(12.));
         s.text_styles
-            .insert(TextStyle::Small, FontId::proportional(11.));
+            .insert(TextStyle::Small, FontId::proportional(theme::SIZE_SMALL));
         ctx.set_theme(Theme::Dark);
         ctx.set_global_style(s);
     }
@@ -998,6 +1055,42 @@ impl AtelierApp {
             localized
         } else {
             status.to_owned()
+        }
+    }
+    /// True when a status line carries an error or a fresh result the user
+    /// must notice. Ordinary historical action text (for example an element
+    /// settings target left over from manual editing) does not qualify.
+    fn status_needs_attention(raw: &str) -> bool {
+        let lower = raw.to_ascii_lowercase();
+        [
+            "error",
+            "failed",
+            "failure",
+            "cannot",
+            "blocked",
+            "invalid",
+            "unavailable",
+            "control pack export",
+            "exported",
+            "warning",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+    }
+
+    pub(super) fn displayed_status_text(&self) -> String {
+        let raw = self.host.document.editor.status.trim();
+        if self.ai_workspace.enabled
+            && self.ai_workspace.feedback.is_empty()
+            && !Self::status_needs_attention(raw)
+        {
+            // AI collaboration has its own clean idle guidance. Do not keep a
+            // stale manual action target glued to the status bar on entry.
+            self.language
+                .translate("AI collaboration ready · Review model, inspect changes, or export Control Pack")
+                .to_owned()
+        } else {
+            self.status_text()
         }
     }
     fn preview_menu_items(ui: &mut Ui, language: UiLanguage, labels: &[&str]) -> Option<String> {
@@ -2043,6 +2136,9 @@ impl AtelierApp {
                     return;
                 }
                 Some(element) => {
+                    self.element_settings_semantic_key =
+                        element.semantic_key.clone().unwrap_or_default();
+                    self.element_settings_scope = element.scope.clone().unwrap_or_default();
                     self.element_settings = Some(element);
                     self.wall_settings_dialog = None;
                     self.element_settings_error.clear();
@@ -2150,15 +2246,114 @@ impl AtelierApp {
         self.tracker_locked = false;
     }
     fn apply_element_settings(&mut self) -> Result<(), String> {
-        let element = self
+        // A rejected governance/geometry commit must leave the live inspector
+        // draft and its baseline untouched, even if an unlock was already
+        // committed earlier in the same round.
+        let draft_before = self.draft.clone();
+        let draft_source_before = self.draft_source.clone();
+        let result = self.apply_element_settings_inner();
+        if result.is_err() {
+            self.draft = draft_before;
+            self.draft_source = draft_source_before;
+        }
+        result
+    }
+
+    fn apply_element_settings_inner(&mut self) -> Result<(), String> {
+        let mut element = self
             .element_settings
             .clone()
             .ok_or_else(|| "No element settings are open".to_string())?;
-        if let Some(settings) = &mut self.selection_settings {
-            settings.apply(&mut self.host.document.editor, &element)?;
-            self.element_settings = Some(settings.original.clone());
-        } else {
-            self.host.document.editor.replace_element(element)?;
+        let pending_key = {
+            let trimmed = self.element_settings_semantic_key.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        };
+        let pending_scope = {
+            let trimmed = self.element_settings_scope.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        };
+        let current = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            .cloned()
+            .ok_or_else(|| "Element no longer exists".to_string())?;
+        let was_locked = current.manual_lock;
+        let target_locked = element.manual_lock;
+        let unlocking = was_locked && !target_locked;
+        let locking = !was_locked && target_locked;
+
+        // Unlock first so the same round can edit geometry while the element
+        // is still unblocked.
+        if unlocking {
+            self.apply_element_governance_fields(
+                &mut element,
+                openarchi_core::governance::ElementGovernanceUpdate {
+                    manual_lock: Some(false),
+                    ..Default::default()
+                },
+            )?;
+            self.element_settings = Some(element.clone());
+        }
+        if pending_key != element.semantic_key || pending_scope != element.scope {
+            self.apply_element_governance_fields(
+                &mut element,
+                openarchi_core::governance::ElementGovernanceUpdate {
+                    semantic_key: Some(pending_key),
+                    manual_lock: None,
+                    scope: Some(pending_scope),
+                },
+            )?;
+            self.element_settings = Some(element.clone());
+        }
+        // Geometry commits only after any unlock, and always carries the
+        // committed lock value so an UpdateElement never toggles the lock as a
+        // side effect. A new lock is applied last, after geometry.
+        let current_lock = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            .is_some_and(|item| item.manual_lock);
+        let mut geometry = element.clone();
+        geometry.manual_lock = current_lock;
+        let committed_matches = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            == Some(&geometry);
+        if !committed_matches {
+            if let Some(settings) = &mut self.selection_settings {
+                settings.apply(&mut self.host.document.editor, &geometry)?;
+                self.element_settings = Some(settings.original.clone());
+            } else {
+                self.host.document.editor.replace_element(geometry)?;
+            }
+        }
+        if locking {
+            self.apply_element_governance_fields(
+                &mut element,
+                openarchi_core::governance::ElementGovernanceUpdate {
+                    manual_lock: Some(true),
+                    ..Default::default()
+                },
+            )?;
+            self.element_settings = Some(element.clone());
+        }
+        if let Some(updated) = &self.element_settings {
+            self.element_settings_semantic_key = updated.semantic_key.clone().unwrap_or_default();
+            self.element_settings_scope = updated.scope.clone().unwrap_or_default();
         }
         self.draft_id = None;
         self.element_settings_error.clear();
@@ -2466,6 +2661,8 @@ impl AtelierApp {
                 self.marquee_3d_cursor = None;
                 self.stair_settings_open = false;
                 self.element_settings = None;
+                self.element_settings_semantic_key.clear();
+                self.element_settings_scope.clear();
                 self.element_settings_error.clear();
                 self.wall_settings_dialog = None;
                 self.command_dialog = None;
@@ -2937,6 +3134,7 @@ impl AtelierApp {
         {
             self.trace.cancel_pointer_modes();
         }
+        self.poll_control_pack(&ctx);
         self.handle_close_request(&ctx);
         self.sync_window_title(&ctx);
         #[cfg(target_os = "macos")]
@@ -2988,13 +3186,65 @@ impl AtelierApp {
             )
             .show(ui, |ui| {
                 if Self::compact_viewport(&ctx) {
-                    ui.add(egui::Label::new(self.status_text()).truncate());
+                    ui.add(egui::Label::new(self.displayed_status_text()).truncate());
                     return;
                 }
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.language.translate("READY")).color(ACCENT));
-                    ui.label(RichText::new(self.status_text()).size(11.));
+                    let ready_label = if self.ai_workspace.enabled {
+                        self.language.translate("AI READY")
+                    } else {
+                        self.language.translate("READY")
+                    };
+                    ui.label(RichText::new(ready_label).color(ACCENT).strong());
+                    ui.add(
+                        egui::Label::new(RichText::new(self.displayed_status_text()).size(11.))
+                            .truncate(),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let active_branch = self.host.active_branch_name();
+                        // Always show one lightweight branch capsule, including
+                        // the default base branch with zero created branches.
+                        let (label, fg, bg, border, tip) = if let Some(branch) =
+                            active_branch.as_deref()
+                        {
+                            (
+                                format!("{}: {branch}", self.language.translate("Branch")),
+                                theme::BRANCH_FG,
+                                theme::BRANCH_BG,
+                                theme::BRANCH_ACCENT,
+                                self.language.translate(
+                                    "Active design branch (main save locked). Click to manage or switch branches.",
+                                ),
+                            )
+                        } else {
+                            (
+                                format!(
+                                    "{}: {}",
+                                    self.language.translate("Branch"),
+                                    self.language.translate("Base branch")
+                                ),
+                                theme::BRANCH_FG,
+                                theme::BRANCH_BG,
+                                theme::BRANCH_ACCENT,
+                                self.language
+                                    .translate("Default base branch. Click to manage branches."),
+                            )
+                        };
+                        if ui
+                            .add(
+                                Button::new(RichText::new(label).small().strong().color(fg))
+                                    .fill(bg)
+                                    .stroke(Stroke::new(1.0, border))
+                                    .corner_radius(theme::RADIUS_PILL),
+                            )
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            self.branch_manager_open = !self.branch_manager_open;
+                        }
+                        // Keep clear breathing room between the branch capsule
+                        // and the coordinate/count readout.
+                        ui.add_space(12.);
                         let dimension_style = self
                             .host
                             .document
@@ -3147,40 +3397,18 @@ impl AtelierApp {
                                 &Self::t(self.language, "South Elevation view preview"),
                                 false,
                             );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(
-                                        self.element_count_label(
-                                            self.host
-                                                .document
-                                                .editor
-                                                .project
-                                                .elements
-                                                .iter()
-                                                .filter(|e| {
-                                                    e.worksheet
-                                                        == self
-                                                            .host
-                                                            .document
-                                                            .editor
-                                                            .project
-                                                            .plan_options
-                                                            .active_worksheet
-                                                })
-                                                .count(),
-                                        ),
-                                    )
-                                    .small()
-                                    .color(MUTED),
-                                );
-                            });
                         });
                     });
             }
             if matches!(self.view, View::Model | View::Split) && !Self::compact_viewport(&ctx) {
-                self.model_surfaces_ui(ui);
+                let canvas = ui.available_rect_before_wrap();
+                let overlay_ctx = ui.ctx().clone();
+                self.model_surfaces_overlay(&overlay_ctx, canvas);
             }
             let r = ui.available_rect_before_wrap();
+            if r.width() > 1.0 && r.height() > 1.0 {
+                self.last_canvas_aspect = f64::from(r.width() / r.height()).max(0.25);
+            }
             #[cfg(test)]
             self.workbench.panel_rects.insert("view.canvas".into(), r);
             // Reset on every layout, including leaving collaboration or split
@@ -3228,6 +3456,7 @@ impl AtelierApp {
         self.drawings_window(&ctx);
         self.schedule_window(&ctx);
         self.automation_window(&ctx);
+        self.branch_manager_window(&ctx);
         self.script_preview_window(&ctx);
         self.mcp_settings_window(&ctx);
         self.recovery_dialog(&ctx);
@@ -3267,7 +3496,7 @@ impl AtelierApp {
         Window::new(Self::t(self.language, "About OpenArchi")).open(&mut self.help).default_width(460.).show(&ctx, |ui| {
             if self.language == UiLanguage::SimplifiedChinese {
                 ui.heading(self.language.translate("OpenArchi · 建筑设计工作台"));
-                ui.label(self.language.translate("版本 0.1 · 原生 Rust 桌面应用"));
+                ui.label(format!("版本 {} · 原生 Rust 桌面应用", env!("CARGO_PKG_VERSION")));
                 ui.label(self.language.translate("在平面图中绘制墙体、矩形楼板和二维多段线。可在二维与三维视图中选择并编辑构件，尺寸单位为米。"));
                 ui.separator();
                 for text in ["V 选择 · M 选区框 · W 墙 · L 楼板 · P 多段线 · S 楼梯", "多段线：逐点绘制，按 Enter 完成，Esc 取消草稿；空闲时按 Esc 返回选择", "楼梯：设置参数后在平面点击起点和终点", "Esc：绘制中取消草稿并保留工具；空闲或绘制完成后返回选择", "F2 楼层平面 · F3 三维透视", "选区框支持矩形、旋转矩形和多边形", "F5 在三维中显示选择构件或选区框裁剪体", "⌘A 选择选区框内的构件节点", "⌘Z 撤销 · ⌥⌘Z 重做 · ⌘D 拖动 · ⌥⌘D 拖动副本", "⌘S 保存 JSON · ⌘O 打开 JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
@@ -3276,7 +3505,7 @@ impl AtelierApp {
                 ui.label(self.language.translate("原型限制：暂不支持 PDF/DWG 导出和原生 BIM 文件解析。当前助手为本地规则演示。"));
             } else {
                 ui.heading(self.language.translate("OpenArchi · Architectural Design Workbench"));
-                ui.label(self.language.translate("Version 0.1 · Native Rust desktop application"));
+                ui.label(format!("Version {} · Native Rust desktop application", env!("CARGO_PKG_VERSION")));
                 ui.label(self.language.translate("Draw walls, rectangular slabs and 2D polylines in plan. Select and edit elements in plan; walls and slabs are also shown in 3D. All dimensions are metres."));
                 ui.separator();
                 for text in ["V · Select     M · Marquee     W · Wall     L · Slab     P · Polyline     S · Stair", "Polyline: left-click nodes, right-click to finish, click start to close; Esc cancels drawing input; when idle, Esc returns to Select", "Select a Polyline, then click a node or edge for the edit palette; drag to preview, release to commit", "Node palette: move, chamfer, fillet, move, rotate, mirror, multiply; edge palette: scale, move, rotate, mirror, multiply", "Esc · Cancel drawing input; when idle, return to Select", "F2 · Floor plan     F3 · Perspective 3D", "Marquee: rectangle, rotated rectangle or polygon", "F5 · Show selected elements or the clipped Marquee volume in 3D", "⌘A · Select elements with nodes inside Marquee", "Cmd/Ctrl+X/C/V · Cut / Copy / Paste selected elements", "Marquee controls: move area, stretch nodes, mirror, rotate, story", "Click start → click end, or type in Tracker → Create", "Drag selected elements in plan to move them", "Shift / Ortho · constrain walls to X or Y", "Right-drag · pan     Scroll · zoom     F · fit", "3D: Shift+middle-drag orbit, right-drag pan, click select", "⌘Z · Undo     ⌥⌘Z · Redo     ⌘D · Drag     ⌥⌘D · Drag a Copy", "Delete · Remove", "⌘S · Save JSON     ⌘O · Open JSON"] { ui.label(if text.contains("⌘D") { help_edit_keys.as_str() } else { text }); }
@@ -3289,6 +3518,326 @@ impl AtelierApp {
         self.release_unused_preview_geometry();
         Self::remember_drawing_text_focus(&ctx);
         self.autosave_recovery(&ctx);
+    }
+
+    fn has_unapplied_draft(&self) -> bool {
+        (self.draft.is_some() && self.draft != self.draft_source) || self.element_settings.is_some()
+    }
+
+    fn perform_branch_switch(&mut self, target: openarchi_core::application_host::BranchTarget) {
+        match self.host.switch_branch(target) {
+            Ok(summary) => {
+                self.draft = None;
+                self.draft_id = None;
+                self.draft_source = None;
+                self.element_settings = None;
+                self.element_settings_semantic_key.clear();
+                self.element_settings_scope.clear();
+                self.element_settings_error.clear();
+                self.selection_settings = None;
+                self.design_brief_cache = None;
+                self.branch_confirm_switch = None;
+                self.branch_diff_view = None;
+                self.branch_error.clear();
+                let label = if self.host.is_on_base_branch() {
+                    self.language.translate("Main").to_owned()
+                } else {
+                    summary.name
+                };
+                self.host.document.editor.status =
+                    format!("{}: {label}", self.language.translate("Switched to branch"));
+            }
+            Err(err) => {
+                self.branch_error = err.to_string();
+            }
+        }
+    }
+
+    fn branch_manager_window(&mut self, ctx: &Context) {
+        if !self.branch_manager_open {
+            return;
+        }
+        let mut open = self.branch_manager_open;
+        let language = self.language;
+        let on_base = self.host.is_on_base_branch();
+        let active_name = self.host.active_branch_name();
+        let branches = self.host.list_branches();
+        let mut request_switch: Option<openarchi_core::application_host::BranchTarget> = None;
+        let mut request_diff: Option<String> = None;
+        let mut request_fork = false;
+        let mut confirm_now = false;
+        let mut cancel_confirm = false;
+        Window::new(language.translate("Design Branches"))
+            .open(&mut open)
+            .default_width(420.)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if let Some(name) = active_name.as_deref() {
+                        format!("{}: {name} ({})", language.translate("Active branch"), language.translate("main save locked"))
+                    } else {
+                        language.translate("Active on Main branch").to_owned()
+                    })
+                    .small()
+                    .color(if active_name.is_some() {
+                        theme::BRANCH_ACCENT
+                    } else {
+                        theme::MUTED
+                    }),
+                );
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let prefix = if on_base { "● " } else { "" };
+                    ui.strong(format!("{prefix}{}", language.translate("Main")));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add_enabled(!on_base, Button::new(language.translate("Switch")))
+                            .clicked()
+                        {
+                            request_switch =
+                                Some(openarchi_core::application_host::BranchTarget::Base);
+                        }
+                    });
+                });
+                for branch in &branches {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let prefix = if branch.is_active { "● " } else { "" };
+                        ui.strong(format!("{prefix}{}", branch.name));
+                        ui.label(
+                            theme::mono_text(
+                                format!("Δ{}", branch.changed_element_count),
+                                theme::SIZE_MICRO,
+                                theme::MUTED,
+                            ),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .add_enabled(
+                                    !branch.is_active,
+                                    Button::new(language.translate("Switch")),
+                                )
+                                .clicked()
+                            {
+                                request_switch = Some(
+                                    openarchi_core::application_host::BranchTarget::Named(
+                                        branch.name.clone(),
+                                    ),
+                                );
+                            }
+                            if ui.button(language.translate("Diff")).clicked() {
+                                request_diff = Some(branch.name.clone());
+                            }
+                        });
+                    });
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.branch_new_name)
+                            .hint_text(language.translate("New branch name"))
+                            .desired_width(210.),
+                    );
+                    if ui
+                        .add_enabled(
+                            !self.branch_new_name.trim().is_empty(),
+                            Button::new(language.translate("Fork branch")),
+                        )
+                        .clicked()
+                    {
+                        request_fork = true;
+                    }
+                });
+                if let Some((name, diff)) = &self.branch_diff_view {
+                    ui.separator();
+                    Frame::new()
+                        .fill(theme::CHROME)
+                        .stroke(Stroke::new(1.0, theme::BORDER))
+                        .corner_radius(theme::RADIUS_SM)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.strong(format!("{} · {name}", language.translate("Branch diff")));
+                            ui.label(theme::mono_text(
+                                format!(
+                                    "+{}  ~{}  -{}  ({}: {})",
+                                    diff.created.len(),
+                                    diff.updated.len(),
+                                    diff.removed.len(),
+                                    language.translate("Conflicts"),
+                                    diff.conflict_elements.len()
+                                        + diff.conflict_domains.len()
+                                        + diff.manual_locked_elements.len()
+                                ),
+                                theme::SIZE_SMALL,
+                                if diff.would_conflict() {
+                                    theme::WARNING
+                                } else {
+                                    theme::INK
+                                },
+                            ));
+                        });
+                }
+                if self.branch_confirm_switch.is_some() {
+                    ui.separator();
+                    Frame::new()
+                        .fill(theme::WARNING_BG)
+                        .stroke(Stroke::new(1.0, theme::WARNING))
+                        .corner_radius(theme::RADIUS_SM)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(language.translate(
+                                    "Unapplied inspector or dialog draft edits will be discarded when switching branches.",
+                                ))
+                                .color(Color32::WHITE),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.button(language.translate("Discard and switch")).clicked() {
+                                    confirm_now = true;
+                                }
+                                if ui.button(language.translate("Cancel")).clicked() {
+                                    cancel_confirm = true;
+                                }
+                            });
+                        });
+                }
+                if !self.branch_error.is_empty() {
+                    ui.colored_label(theme::ERROR, &self.branch_error);
+                }
+            });
+        self.branch_manager_open = open;
+        if request_fork {
+            let name = self.branch_new_name.trim().to_owned();
+            match self.host.fork_branch(&name) {
+                Ok(_) => {
+                    self.branch_new_name.clear();
+                    self.branch_error.clear();
+                }
+                Err(err) => self.branch_error = err.to_string(),
+            }
+        }
+        if let Some(name) = request_diff {
+            match self.host.diff_branch(&name) {
+                Ok(diff) => {
+                    self.branch_diff_view = Some((name, diff));
+                    self.branch_error.clear();
+                }
+                Err(err) => self.branch_error = err.to_string(),
+            }
+        }
+        if let Some(target) = request_switch {
+            if self.has_unapplied_draft() {
+                self.branch_confirm_switch = Some(target);
+            } else {
+                self.perform_branch_switch(target);
+            }
+        } else if confirm_now {
+            if let Some(target) = self.branch_confirm_switch.take() {
+                self.perform_branch_switch(target);
+            }
+        } else if cancel_confirm {
+            self.branch_confirm_switch = None;
+        }
+    }
+
+    pub(super) fn start_control_pack_export(&mut self, output_dir: PathBuf) {
+        if self.control_pack_job.is_some() {
+            return;
+        }
+        let editor = &self.host.document.editor;
+        let project = editor.project.clone();
+        let target = self.host.operations.borrow().current_target(editor);
+        let revision = editor.revision;
+        let aspect = self.last_canvas_aspect.max(0.25);
+        let view = if matches!(self.view, View::Model | View::Split) {
+            openarchi_core::view_snapshot::View::Perspective3d {
+                eye_m: self.camera.eye(aspect).to_array(),
+                target_m: self.camera.target.to_array(),
+                fov_deg: 45.0,
+                up_m: Some([0.0, 0.0, 1.0]),
+            }
+        } else {
+            openarchi_core::view_snapshot::View::CutawayAxon {
+                story: editor.story,
+                cut_offset_m: None,
+                floor_offset_m: None,
+                view_direction: None,
+                crop_m: None,
+                scale: None,
+            }
+        };
+        let req = openarchi_core::control_pack::ControlPackRequest {
+            snapshot_request: openarchi_core::view_snapshot::Request {
+                target,
+                expected_revision: revision,
+                view,
+                output_path: output_dir.join("shaded.png").display().to_string(),
+                max_width: Some(1200),
+                render_style: openarchi_core::view_snapshot::RenderStyle::Shaded,
+                crop: None,
+                sun_direction: None,
+                shadows: Some(true),
+                show_zones: false,
+            },
+            channels: openarchi_core::control_pack::ControlChannel::ALL.to_vec(),
+            output_dir: output_dir.clone(),
+            prefix: String::new(),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.control_pack_job = Some(rx);
+        self.control_pack_status = Some(
+            self.language
+                .translate("Exporting Control Pack…")
+                .to_owned(),
+        );
+        std::thread::spawn(move || {
+            let _ = tx.send(openarchi_core::control_pack::render(&project, &req));
+        });
+    }
+
+    fn poll_control_pack(&mut self, ctx: &Context) {
+        let Some(rx) = &self.control_pack_job else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(result)) => {
+                self.control_pack_job = None;
+                let dir = result
+                    .files
+                    .values()
+                    .next()
+                    .and_then(|p| std::path::Path::new(p).parent())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                let msg = self
+                    .language
+                    .translate("Control Pack exported ({count} PNGs): {dir}")
+                    .replace("{count}", &result.files.len().to_string())
+                    .replace("{dir}", &dir);
+                self.control_pack_status = Some(msg.clone());
+                self.host.document.editor.status = msg;
+            }
+            Ok(Err(err)) => {
+                self.control_pack_job = None;
+                let msg = format!(
+                    "{}: {}",
+                    self.language.translate("Control Pack export failed"),
+                    err.message
+                );
+                self.control_pack_status = Some(msg.clone());
+                self.host.document.editor.status = msg;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.control_pack_job = None;
+                self.control_pack_status = Some(
+                    self.language
+                        .translate("Control Pack export failed")
+                        .to_owned(),
+                );
+            }
+        }
     }
 }
 

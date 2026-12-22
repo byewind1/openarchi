@@ -66,7 +66,7 @@ def ids_of(provenance):
 
 
 target = invoke(['target'])['target']
-assert script('capabilities')['sdk_version'] == '0.2.5'
+assert script('capabilities')['sdk_version'] == '0.4.0'
 
 # Module A: structural grid + column grid.
 run_a1, prov_a1 = commit_run('run-a', 'tests/tooling/m3_module_a.py', snapshot('snap-a1.json'))
@@ -93,7 +93,7 @@ a_before = read('query_model', {
     'ids': sorted(a_ids.values()), 'fields': fields, 'limit': 100})['elements']
 assert len(b_before) == len(b_ids) and len(a_before) == len(a_ids)
 assert read('audit_model_geometry', {
-    'target': target, 'expected_revision': rev_before})['status'] == 'ok'
+    'target': target, 'expected_revision': rev_before, 'profile': 'core'})['status'] == 'ok'
 
 # Controlled re-run of module A only: delete col_C3, recolour col_A1.
 run_a2, prov_a2 = commit_run(
@@ -139,7 +139,8 @@ assert all_ids == set(a2_ids.values()) | set(b_ids.values()), (
 
 # Stale revision audit conflicts; current revision audit is clean.
 stale_params = root / 'audit-stale-params.json'
-stale_params.write_text(json.dumps({'target': target, 'expected_revision': rev_before}))
+stale_params.write_text(json.dumps({'target': target, 'expected_revision': rev_before,
+                                    'profile': 'core'}))
 stale_response = json.loads(subprocess.run(
     [sys.executable, cli, '--socket', endpoint, '--timeout', '90',
      '--params', str(stale_params), 'call', 'audit_model_geometry'],
@@ -148,7 +149,7 @@ log.append({'method': 'audit_model_geometry', 'params': {'expected_revision': re
             'response': stale_response, 'exit': 1})
 assert stale_response['error']['code'] == 'REVISION_CONFLICT', stale_response
 fresh = read('audit_model_geometry', {
-    'target': target, 'expected_revision': rev_after})
+    'target': target, 'expected_revision': rev_after, 'profile': 'core'})
 assert fresh['status'] == 'ok', fresh
 assert fresh['summary']['error_count'] == 0 and fresh['summary']['warning_count'] == 0, fresh
 assert fresh['revision'] == rev_after

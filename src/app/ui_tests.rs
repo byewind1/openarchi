@@ -1285,6 +1285,26 @@ pub(super) fn collect_text(shapes: &[egui::epaint::ClippedShape], output: &mut V
         walk(&clipped.shape, output);
     }
 }
+fn text_rects(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Vec<Rect> {
+    fn walk(shape: &egui::Shape, needle: &str, out: &mut Vec<Rect>) {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text() == needle => {
+                out.push(text.galley.rect.translate(text.pos.to_vec2()));
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, needle, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, needle, &mut out);
+    }
+    out
+}
 fn text_center(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<Pos2> {
     fn walk(shape: &egui::Shape, needle: &str) -> Option<Pos2> {
         match shape {
@@ -2466,6 +2486,9 @@ fn pointer_stair_creation_persists_parametric_settings_and_undoes() {
     app.host.document.editor.set_selection(vec![id]);
     app.open_element_settings();
     if let Some(Element {
+        semantic_key: None,
+        manual_lock: false,
+        scope: None,
         shape: Shape::Stair { spec },
         ..
     }) = app.element_settings.as_mut()
@@ -3987,6 +4010,9 @@ fn quick_option_element(layer: crate::layers::ElementLayer, design_option: Optio
         slab_contour: None,
         opening_joinery: None,
         wall_settings: None,
+        semantic_key: None,
+        manual_lock: false,
+        scope: None,
         shape: Shape::Wall {
             start: Point::new(0., 0.),
             end: Point::new(4., 0.),
@@ -6786,10 +6812,7 @@ fn document_title_uses_file_name_and_untitled_before_first_save() {
     app.language = UiLanguage::SimplifiedChinese;
     assert_eq!(app.document_title(), "未命名");
     app.language = UiLanguage::English;
-    app.path = std::env::temp_dir()
-        .join("院子.openarchi.json")
-        .display()
-        .to_string();
+    app.path = "/tmp/院子.openarchi.json".into();
     assert_eq!(
         app.document_title(),
         "Untitled",
@@ -6797,20 +6820,11 @@ fn document_title_uses_file_name_and_untitled_before_first_save() {
     );
     app.path_confirmed = true;
     assert_eq!(app.document_title(), "院子");
-    app.path = std::env::temp_dir()
-        .join("plain.json")
-        .display()
-        .to_string();
+    app.path = "/tmp/plain.json".into();
     assert_eq!(app.document_title(), "plain");
-    app.path = std::env::temp_dir()
-        .join("no-extension")
-        .display()
-        .to_string();
+    app.path = "/tmp/no-extension".into();
     assert_eq!(app.document_title(), "no-extension");
-    app.path = std::env::temp_dir()
-        .join(".openarchi.json")
-        .display()
-        .to_string();
+    app.path = "/tmp/.openarchi.json".into();
     assert_eq!(app.document_title(), "Untitled");
 }
 
@@ -6972,7 +6986,7 @@ fn shortcut_test_wall(app: &mut AtelierApp) -> u64 {
 #[test]
 fn edit_shortcuts_match_installed_ac29_standard_configuration() {
     let evidence: serde_json::Value = serde_json::from_str(include_str!(
-        "../../tests/fixtures/standard-shortcuts-29.json"
+        "../../tests/fixtures/edit-menu/standard-shortcuts-29.json"
     ))
     .unwrap();
     for row in evidence["bindings"].as_array().unwrap() {
@@ -10869,15 +10883,11 @@ fn slab_full_pet_custom_surface_and_scope_apply_real_controls_both_languages() {
                 .data(|d| d.get_temp::<Rect>(Id::new(("surface_choice", Material::Timber.0))))
                 .unwrap();
             click(&ctx, &mut app, material.center());
-            plan_frame(&ctx, &mut app, vec![]);
-            plan_frame(&ctx, &mut app, vec![]);
             let scope_rect = ctx
                 .data(|d| d.get_temp::<Rect>(Id::new(("slab_edge_scope", scope as u8))))
                 .unwrap();
             click(&ctx, &mut app, scope_rect.center());
             assert_eq!(app.host.document.editor.project, before);
-            plan_frame(&ctx, &mut app, vec![]);
-            plan_frame(&ctx, &mut app, vec![]);
             let apply = ctx
                 .data(|d| d.get_temp::<Rect>(Id::new("slab_edge_apply")))
                 .unwrap();
@@ -11654,6 +11664,61 @@ fn inspector_source_preserves_pending_fields_when_selected_model_is_unchanged() 
         app.host.document.editor.project.elements[0],
         before.elements[0]
     );
+}
+
+#[test]
+fn inspector_manual_lock_toggle_preserves_unapplied_draft_edits() {
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app, id) = slab_full_pet_fixture(language);
+        layers_frame_output(&ctx, &mut app, vec![]);
+        let mut draft = app.draft.clone().expect("inspector draft");
+        assert_eq!(draft.id, id);
+        assert!(!draft.manual_lock);
+        let original_shape = draft.shape.clone();
+        let original_name = draft.name.clone();
+        draft.name = "Pending name".into();
+        app.draft = Some(draft.clone());
+        layers_frame_output(&ctx, &mut app, vec![]);
+        assert_eq!(app.draft.as_ref().unwrap().name, "Pending name");
+
+        // Toggle the lock through the same commit path the checkbox uses.
+        app.apply_manual_lock(&mut draft, true);
+        assert!(draft.manual_lock);
+        assert!(
+            app.draft_source.as_ref().unwrap().manual_lock,
+            "the draft baseline must absorb the committed lock"
+        );
+
+        // The next inspector frame refreshes against the committed element; it
+        // must not treat the lock change as an external edit and discard the
+        // pending, still-unapplied name/shape edits.
+        layers_frame_output(&ctx, &mut app, vec![]);
+        let committed = app
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == id)
+            .expect("committed element");
+        assert!(committed.manual_lock, "host element must carry the lock");
+        assert_eq!(committed.name, original_name);
+        let pending = app.draft.as_ref().expect("pending draft preserved");
+        assert_eq!(pending.name, "Pending name");
+        assert_eq!(pending.shape, original_shape);
+
+        // A rejected commit neither touches the model nor the draft baseline.
+        let mut ghost = draft.clone();
+        ghost.id = u64::MAX;
+        let ghost_lock = ghost.manual_lock;
+        let baseline = app.draft_source.clone();
+        let project = app.host.document.editor.project.clone();
+        app.apply_manual_lock(&mut ghost, !ghost_lock);
+        assert_eq!(ghost.manual_lock, ghost_lock);
+        assert_eq!(app.host.document.editor.project, project);
+        assert_eq!(app.draft_source, baseline);
+    }
 }
 
 #[test]
@@ -19804,8 +19869,8 @@ fn automation_recovered_document_runs_on_application_queue_and_keeps_old_file() 
         sync::mpsc,
         time::{Duration, Instant},
     };
-    let root =
-        std::env::temp_dir().join(format!("oa-m2-{}", &storage::new_document_identity()[..16]));
+    let root = std::path::PathBuf::from("/tmp")
+        .join(format!("oa-m2-{}", &storage::new_document_identity()[..16]));
     std::fs::create_dir(&root).unwrap();
     let file = root.join("original.json");
     let original = Editor::new(Project::default());
@@ -19909,8 +19974,8 @@ fn automation_operations_window_cancels_and_undoes_through_shared_service_biling
     use crate::automation_change::{Commit, Prepare};
     use crate::model_service::{BatchChange, ElementTemplate, NamedElement};
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-        let root =
-            std::env::temp_dir().join(format!("oa-ui-{}", &storage::new_document_identity()[..16]));
+        let root = PathBuf::from("/tmp")
+            .join(format!("oa-ui-{}", &storage::new_document_identity()[..16]));
         std::fs::create_dir(&root).unwrap();
         let (ctx, mut app) = setup();
         app.language = language;
@@ -23420,8 +23485,8 @@ fn v4_space_analysis_tracks_active_option_including_unrevised_context_bilingual(
     }
 }
 
-#[test]
 #[cfg(unix)]
+#[test]
 fn v4_l1_actual_explore_controls_preview_cancel_edit_choose_and_reopen_bilingual() {
     use crate::workbench::WorkbenchCommand;
     fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) -> egui::FullOutput {
@@ -23732,7 +23797,7 @@ fn v4_default_stdio_native_permission_control_requires_explicit_regrant_bilingua
         ctx.global_style_mut(|s| s.animation_time = 0.);
         app.language = language;
         app.host.document.editor = Editor::new(storage::startup_example());
-        let root = std::env::temp_dir().join(format!(
+        let root = PathBuf::from("/tmp").join(format!(
             "oa-grant-ui-{}",
             &storage::new_document_identity()[..12]
         ));
@@ -23836,8 +23901,8 @@ fn v4_default_stdio_native_permission_control_requires_explicit_regrant_bilingua
     }
 }
 
-#[test]
 #[cfg(unix)]
+#[test]
 fn v4_native_task_unknown_result_retains_identity_and_reconciles_without_mcp_bilingual() {
     fn frame(
         ctx: &Context,
@@ -24772,7 +24837,7 @@ mod environment_proposal_product_path {
         use crate::{automation_ipc::Endpoint, workbench::WorkMode};
         use serde_json::json;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::env::temp_dir().join(format!(
+            let root = std::path::PathBuf::from("/tmp").join(format!(
                 "oa-ec-ui-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -24967,7 +25032,7 @@ mod environment_proposal_product_path {
     fn configuration_proposal_review_preserves_unsaved_user_draft_bilingual() {
         use crate::automation_ipc::Endpoint;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::env::temp_dir().join(format!(
+            let root = std::path::PathBuf::from("/tmp").join(format!(
                 "oa-env-unsaved-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -25041,7 +25106,7 @@ mod environment_proposal_product_path {
     fn configuration_proposal_keeps_unsaved_canvas_layout_and_does_not_rebase_bilingual() {
         use crate::automation_ipc::Endpoint;
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::env::temp_dir().join(format!(
+            let root = std::path::PathBuf::from("/tmp").join(format!(
                 "oa-env-layout-handover-{}",
                 &storage::new_document_identity()[..12]
             ));
@@ -25999,4 +26064,776 @@ fn ax_s1_automation_save_accepts_unicode_filename_reports_path_and_rejects_trave
     );
     drop(app);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn p7_ui_theme_tokens_and_widget_states_meet_contrast_floor() {
+    let ctx = Context::default();
+    AtelierApp::style(&ctx);
+    let style = ctx.style_of(Theme::Dark);
+    assert!(
+        style.visuals.override_text_color.is_none(),
+        "override_text_color must be None so disabled controls visibly dim"
+    );
+    assert_eq!(style.visuals.extreme_bg_color, theme::SURFACE_INPUT);
+    assert_ne!(
+        style.visuals.extreme_bg_color,
+        Color32::from_gray(10),
+        "text input background must not fall back to pitch-black gray(10)"
+    );
+    assert_ne!(
+        style.visuals.widgets.noninteractive.bg_fill,
+        style.visuals.widgets.inactive.bg_fill
+    );
+    assert_ne!(
+        style.visuals.widgets.inactive.bg_fill,
+        style.visuals.widgets.hovered.bg_fill
+    );
+    assert_ne!(
+        style.visuals.widgets.hovered.bg_fill,
+        style.visuals.widgets.active.bg_fill
+    );
+    assert!(
+        theme::contrast_ratio(theme::INK, theme::SELECTED_BG) >= 4.5,
+        "INK on SELECTED_BG contrast must be >= 4.5"
+    );
+    assert!(
+        theme::contrast_ratio(theme::ACCENT_BRIGHT, theme::SELECTED_BG) >= 4.5,
+        "ACCENT_BRIGHT on SELECTED_BG contrast must be >= 4.5"
+    );
+    assert!(
+        theme::contrast_ratio(theme::LOCK, theme::LOCK_BG) >= 4.5,
+        "LOCK on LOCK_BG contrast must be >= 4.5"
+    );
+
+    let mut out = ctx.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 200.))),
+            ..Default::default()
+        },
+        |ui| {
+            CentralPanel::default().show(ui, |ui| {
+                let _ = ui.button("EnabledBtn");
+                let _ = ui.add_enabled(false, Button::new("DisabledBtn"));
+            });
+        },
+    );
+    out.textures_delta.clear();
+    let mut shapes = Vec::new();
+    collect_shapes(&out.shapes, &mut shapes);
+    let sig = |needle: &str| {
+        shapes.iter().find_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == needle => Some((
+                t.fallback_color,
+                t.override_text_color,
+                t.opacity_factor.to_bits(),
+                t.galley.job.sections.first().map(|sec| sec.format.color),
+            )),
+            _ => None,
+        })
+    };
+    let enabled_sig = sig("EnabledBtn").expect("enabled button text");
+    let disabled_sig = sig("DisabledBtn").expect("disabled button text");
+    assert_ne!(
+        enabled_sig, disabled_sig,
+        "disabled button must render visually distinct from enabled button"
+    );
+}
+
+#[test]
+fn p7_ui_roof_settings_dialog_layout_dedup_and_governance_preserves_draft() {
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        let roof_id = app
+            .host
+            .document
+            .editor
+            .place_roof(crate::roof::RoofSpec {
+                contour: Some(crate::roof_contour::RoofContour {
+                    outer: vec![
+                        Point::new(0., 0.),
+                        Point::new(6., 0.),
+                        Point::new(6., 4.),
+                        Point::new(0., 4.),
+                    ],
+                    holes: vec![],
+                }),
+                pivot_start: Point::new(0., 0.),
+                pivot_end: Point::new(6., 0.),
+                rise_left: true,
+                min: Point::new(0., 0.),
+                max: Point::new(6., 4.),
+                pitch: 24.0,
+                thickness: 0.25,
+                pivot_offset: 0.0,
+            })
+            .expect("add roof");
+        app.host.document.editor.set_selection(vec![roof_id]);
+        app.open_element_settings();
+        assert!(app.element_settings.is_some());
+
+        for size in [vec2(1280., 800.), vec2(900., 520.)] {
+            let mut out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    CentralPanel::default().show(ui, |_| {});
+                    app.element_settings_dialog(ui.ctx());
+                },
+            );
+            out.textures_delta.clear();
+            out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    CentralPanel::default().show(ui, |_| {});
+                    app.element_settings_dialog(ui.ctx());
+                },
+            );
+            out.textures_delta.clear();
+            let mut texts = Vec::new();
+            collect_text(&out.shapes, &mut texts);
+            let title_prefix = match language {
+                UiLanguage::English => format!("Roof Settings · {roof_id:03}"),
+                UiLanguage::SimplifiedChinese => format!("屋顶设置 · {roof_id:03}"),
+            };
+            assert!(
+                texts.iter().any(|t| t == &title_prefix),
+                "missing compact title {title_prefix:?} in {texts:?}"
+            );
+            assert!(
+                !texts.iter().any(|t| t.contains("  ·  ")),
+                "title must not contain double spaces: {texts:?}"
+            );
+            let slope_label = language.translate("Slope side: left");
+            let slope_count = texts.iter().filter(|t| t.as_str() == slope_label).count();
+            assert_eq!(
+                slope_count, 1,
+                "{slope_label:?} must appear exactly once, got {slope_count}: {texts:?}"
+            );
+            for section in [
+                language
+                    .translate("GEOMETRY AND POSITIONING")
+                    .to_uppercase(),
+                language
+                    .translate("IDENTIFICATION AND GOVERNANCE")
+                    .to_uppercase(),
+            ] {
+                assert!(
+                    texts.iter().any(|t| t == &section),
+                    "missing collapsible section {section:?}: {texts:?}"
+                );
+            }
+            assert!(texts.iter().any(|t| t == language.translate("OK")));
+            assert!(texts.iter().any(|t| t == language.translate("Apply")));
+            assert!(texts.iter().any(|t| t == language.translate("Cancel")));
+            if size.y >= 700.0 {
+                for gov_label in [
+                    language.translate("Semantic key"),
+                    language.translate("Scope"),
+                    language.translate("Manual lock"),
+                ] {
+                    assert!(
+                        texts.iter().any(|t| t == gov_label),
+                        "missing governance label {gov_label:?}: {texts:?}"
+                    );
+                }
+            }
+            if language == UiLanguage::SimplifiedChinese {
+                if size.y >= 700.0 {
+                    for placeholder in ["例如 roof.main.south", "例如 envelope"] {
+                        assert!(
+                            texts.iter().any(|t| t == placeholder),
+                            "Chinese governance placeholder {placeholder:?} missing: {texts:?}"
+                        );
+                    }
+                    assert!(
+                        !texts.iter().any(|t| t.starts_with("e.g. ")),
+                        "Chinese dialog must not show English e.g. placeholders: {texts:?}"
+                    );
+                }
+            }
+        }
+
+        // Unapplied roof draft edits must survive governance commits.
+        let mut draft = app.element_settings.clone().expect("open roof dialog");
+        let original_name = draft.name.clone();
+        draft.name = "Draft Roof".into();
+        if let Shape::Roof { spec } = &mut draft.shape {
+            spec.pitch = 35.0;
+        }
+        app.apply_element_governance_fields(
+            &mut draft,
+            openarchi_core::governance::ElementGovernanceUpdate {
+                semantic_key: Some(Some("roof.main".into())),
+                manual_lock: None,
+                scope: Some(Some("envelope".into())),
+            },
+        )
+        .expect("governance update succeeds");
+        app.apply_manual_lock(&mut draft, true);
+        app.element_settings = Some(draft.clone());
+
+        let committed = app
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == roof_id)
+            .expect("committed roof");
+        assert_eq!(committed.semantic_key.as_deref(), Some("roof.main"));
+        assert_eq!(committed.scope.as_deref(), Some("envelope"));
+        assert!(committed.manual_lock);
+        assert_eq!(committed.name, original_name);
+
+        let open_draft = app.element_settings.as_ref().expect("draft preserved");
+        assert_eq!(open_draft.name, "Draft Roof");
+        assert!(
+            matches!(open_draft.shape, Shape::Roof { ref spec } if (spec.pitch - 35.0).abs() < 1e-9)
+        );
+    }
+}
+
+#[test]
+fn p7_ui_base_branch_capsule_renders_without_any_branch() {
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        app.ai_workspace.enabled = false;
+        assert!(app.host.is_on_base_branch());
+        assert!(app.host.list_branches().is_empty());
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let mut texts = Vec::new();
+        collect_text(&out.shapes, &mut texts);
+        let capsule = format!(
+            "{}: {}",
+            language.translate("Branch"),
+            language.translate("Base branch")
+        );
+        assert!(
+            texts.iter().any(|t| t == &capsule),
+            "base-state branch capsule {capsule:?} must render: {texts:?}"
+        );
+    }
+}
+
+#[test]
+fn p7_ui_roof_schematic_is_flat_at_zero_pitch() {
+    assert_eq!(
+        AtelierApp::roof_schematic_rise(0.0),
+        0.0,
+        "0.0° roof must draw as a horizontal slab"
+    );
+    assert!(
+        AtelierApp::roof_schematic_rise(24.0) > 0.0,
+        "positive pitches still rise"
+    );
+    assert!(
+        AtelierApp::roof_schematic_rise(90.0).abs() <= 30.0 + f32::EPSILON,
+        "rise stays within the schematic box"
+    );
+}
+
+fn p7_settings_dialog_frame(
+    ctx: &Context,
+    app: &mut AtelierApp,
+    events: Vec<Event>,
+) -> eframe::egui::FullOutput {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+        events,
+        ..Default::default()
+    };
+    let warmup = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+        ..Default::default()
+    };
+    let mut warm = ctx.run_ui(warmup, |ui| {
+        CentralPanel::default().show(ui, |_| {});
+        app.element_settings_dialog(ui.ctx());
+    });
+    warm.textures_delta.clear();
+    let mut output = ctx.run_ui(input, |ui| {
+        CentralPanel::default().show(ui, |_| {});
+        app.element_settings_dialog(ui.ctx());
+    });
+    output.textures_delta.clear();
+    output
+}
+
+fn p7_settings_dialog_click(ctx: &Context, app: &mut AtelierApp, pos: Pos2) {
+    p7_settings_dialog_frame(ctx, app, vec![Event::PointerMoved(pos)]);
+    p7_settings_dialog_frame(
+        ctx,
+        app,
+        vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    p7_settings_dialog_frame(
+        ctx,
+        app,
+        vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+}
+
+fn p7_place_roof(app: &mut AtelierApp, pitch: f64) -> u64 {
+    app.host
+        .document
+        .editor
+        .place_roof(crate::roof::RoofSpec {
+            contour: Some(crate::roof_contour::RoofContour {
+                outer: vec![
+                    Point::new(0., 0.),
+                    Point::new(6., 0.),
+                    Point::new(6., 4.),
+                    Point::new(0., 4.),
+                ],
+                holes: vec![],
+            }),
+            pivot_start: Point::new(0., 0.),
+            pivot_end: Point::new(6., 0.),
+            rise_left: true,
+            min: Point::new(0., 0.),
+            max: Point::new(6., 4.),
+            pitch,
+            thickness: 0.25,
+            pivot_offset: 0.0,
+        })
+        .expect("add roof")
+}
+
+fn p7_roof_pitch(app: &AtelierApp, id: u64) -> f64 {
+    match &app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == id)
+        .expect("roof")
+        .shape
+    {
+        Shape::Roof { spec } => spec.pitch,
+        _ => panic!("not a roof"),
+    }
+}
+
+#[test]
+fn p7_ui_surface_capsule_does_not_cover_3d_caption_single_and_split() {
+    for view in [View::Model, View::Split] {
+        let (ctx, mut app) = setup();
+        app.view = view;
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        let capsule = ctx
+            .data(|data| data.get_temp::<Rect>(Id::new("model_surfaces_overlay_rect")))
+            .expect("floating surface capsule rect");
+        let captions = text_rects(&out.shapes, app.language.translate("3D  /  PERSPECTIVE"));
+        assert!(!captions.is_empty(), "3D caption must render in {view:?}");
+        for caption in captions {
+            assert!(
+                !caption.intersects(capsule),
+                "capsule {capsule:?} overlaps 3D caption {caption:?} in {view:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn p7_ui_cmd_t_manual_lock_cancel_does_not_touch_model_or_draft() {
+    let (ctx, mut app) = setup();
+    app.language = UiLanguage::English;
+    app.tab = Tab::Properties;
+    let roof_id = p7_place_roof(&mut app, 24.0);
+    app.host.document.editor.set_selection(vec![roof_id]);
+    layers_frame_output(&ctx, &mut app, vec![]);
+    let draft_before = app.draft.clone();
+    let source_before = app.draft_source.clone();
+    assert_eq!(draft_before.as_ref().map(|e| e.id), Some(roof_id));
+    assert!(!draft_before.as_ref().unwrap().manual_lock);
+
+    app.open_element_settings();
+    app.element_settings.as_mut().unwrap().manual_lock = true;
+    let out = p7_settings_dialog_frame(&ctx, &mut app, vec![]);
+    // The dialog badge follows the draft, but the model is untouched.
+    assert!(
+        app.host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == roof_id)
+            .is_some_and(|e| !e.manual_lock)
+    );
+    let at = text_center(&out.shapes, app.language.translate("Cancel")).expect("Cancel");
+    p7_settings_dialog_click(&ctx, &mut app, at);
+    assert!(app.element_settings.is_none());
+    assert!(
+        app.host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == roof_id)
+            .is_some_and(|e| !e.manual_lock)
+    );
+    assert_eq!(app.draft, draft_before);
+    assert_eq!(app.draft_source, source_before);
+}
+
+#[test]
+fn p7_ui_cmd_t_unlock_with_geometry_commits_unlock_before_edit() {
+    let (ctx, mut app) = setup();
+    app.language = UiLanguage::English;
+    app.tab = Tab::Properties;
+    let roof_id = p7_place_roof(&mut app, 24.0);
+    app.host.document.editor.set_selection(vec![roof_id]);
+    layers_frame_output(&ctx, &mut app, vec![]);
+    let mut roof = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == roof_id)
+        .cloned()
+        .unwrap();
+    app.apply_element_governance_fields(
+        &mut roof,
+        openarchi_core::governance::ElementGovernanceUpdate {
+            manual_lock: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(app.draft.as_ref().unwrap().manual_lock);
+
+    app.open_element_settings();
+    {
+        let settings = app.element_settings.as_mut().unwrap();
+        settings.manual_lock = false;
+        if let Shape::Roof { spec } = &mut settings.shape {
+            spec.pitch = 35.0;
+        }
+    }
+    let out = p7_settings_dialog_frame(&ctx, &mut app, vec![]);
+    let at = text_center(&out.shapes, app.language.translate("OK")).expect("OK");
+    p7_settings_dialog_click(&ctx, &mut app, at);
+
+    let committed = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == roof_id)
+        .expect("roof");
+    assert!(!committed.manual_lock, "unlock must commit");
+    assert!((p7_roof_pitch(&app, roof_id) - 35.0).abs() < 1e-9);
+    layers_frame_output(&ctx, &mut app, vec![]);
+    let draft = app.draft.as_ref().expect("inspector draft");
+    assert!(!draft.manual_lock);
+    assert!(matches!(&draft.shape, Shape::Roof { spec } if (spec.pitch - 35.0).abs() < 1e-9));
+}
+
+#[test]
+fn p7_ui_cmd_t_geometry_then_lock_commits_lock_after_edit() {
+    let (ctx, mut app) = setup();
+    app.language = UiLanguage::English;
+    app.tab = Tab::Properties;
+    let roof_id = p7_place_roof(&mut app, 24.0);
+    app.host.document.editor.set_selection(vec![roof_id]);
+    layers_frame_output(&ctx, &mut app, vec![]);
+
+    app.open_element_settings();
+    {
+        let settings = app.element_settings.as_mut().unwrap();
+        settings.manual_lock = true;
+        if let Shape::Roof { spec } = &mut settings.shape {
+            spec.pitch = 30.0;
+        }
+    }
+    let out = p7_settings_dialog_frame(&ctx, &mut app, vec![]);
+    let at = text_center(&out.shapes, app.language.translate("Apply")).expect("Apply");
+    p7_settings_dialog_click(&ctx, &mut app, at);
+
+    let committed = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == roof_id)
+        .expect("roof");
+    assert!(committed.manual_lock, "lock must commit after geometry");
+    assert!((p7_roof_pitch(&app, roof_id) - 30.0).abs() < 1e-9);
+    let draft = app.draft.as_ref().expect("inspector draft");
+    assert!(draft.manual_lock);
+    assert_eq!(app.draft_source.as_ref().unwrap().manual_lock, true);
+}
+
+#[test]
+fn p7_ui_ai_wording_matches_between_top_bar_and_status_bar() {
+    let chinese = UiLanguage::SimplifiedChinese;
+    assert_eq!(
+        chinese.translate("AI READY"),
+        chinese.translate("AI collaboration"),
+        "bottom status AI wording must match the top segmented switch"
+    );
+    assert!(chinese.translate("AI READY").contains("协作"));
+
+    let english = UiLanguage::English;
+    assert_eq!(english.translate("AI collaboration"), "AI collaboration");
+}
+
+#[test]
+fn p7_ui_cmd_t_governance_keeps_existing_inspector_draft_in_sync() {
+    let (ctx, mut app) = setup();
+    app.language = UiLanguage::English;
+    app.ai_workspace.enabled = false;
+    app.tab = Tab::Properties;
+    let roof_id = app
+        .host
+        .document
+        .editor
+        .place_roof(crate::roof::RoofSpec {
+            contour: Some(crate::roof_contour::RoofContour {
+                outer: vec![
+                    Point::new(0., 0.),
+                    Point::new(6., 0.),
+                    Point::new(6., 4.),
+                    Point::new(0., 4.),
+                ],
+                holes: vec![],
+            }),
+            pivot_start: Point::new(0., 0.),
+            pivot_end: Point::new(6., 0.),
+            rise_left: true,
+            min: Point::new(0., 0.),
+            max: Point::new(6., 4.),
+            pitch: 24.0,
+            thickness: 0.25,
+            pivot_offset: 0.0,
+        })
+        .expect("add roof");
+    app.host.document.editor.set_selection(vec![roof_id]);
+    // Render once so the inspector holds a live draft for this element.
+    layers_frame_output(&ctx, &mut app, vec![]);
+    assert_eq!(app.draft.as_ref().map(|e| e.id), Some(roof_id));
+
+    app.open_element_settings();
+    let mut settings = app.element_settings.clone().expect("settings open");
+    app.apply_element_governance_fields(
+        &mut settings,
+        openarchi_core::governance::ElementGovernanceUpdate {
+            semantic_key: Some(Some("roof.main.south".into())),
+            manual_lock: Some(true),
+            scope: Some(Some("envelope".into())),
+        },
+    )
+    .expect("governance commit");
+    app.element_settings = Some(settings.clone());
+
+    let draft = app.draft.as_ref().expect("draft still open");
+    assert_eq!(draft.semantic_key.as_deref(), Some("roof.main.south"));
+    assert_eq!(draft.scope.as_deref(), Some("envelope"));
+    assert!(draft.manual_lock);
+
+    // The inspector Apply path must not overwrite the Cmd+T governance commit
+    // with stale draft values.
+    let draft = app.draft.clone().expect("live inspector draft");
+    app.apply_property_element(draft);
+
+    let committed = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == roof_id)
+        .expect("roof committed");
+    assert_eq!(committed.semantic_key.as_deref(), Some("roof.main.south"));
+    assert_eq!(committed.scope.as_deref(), Some("envelope"));
+    assert!(committed.manual_lock);
+}
+
+#[test]
+fn p7_ui_empty_selection_design_brief_caches_by_revision() {
+    let (ctx, mut app) = setup();
+    app.language = UiLanguage::English;
+    app.ai_workspace.enabled = false;
+    app.tab = Tab::Properties;
+    app.host.document.editor.set_selection(Vec::new());
+    app.design_brief_compute_count = 0;
+
+    let mut last_texts = Vec::new();
+    for _ in 0..5 {
+        let out = layers_frame_output(&ctx, &mut app, vec![]);
+        last_texts.clear();
+        collect_text(&out.shapes, &mut last_texts);
+    }
+    assert_eq!(
+        app.design_brief_compute_count, 1,
+        "DesignBrief must be cached across unchanged frames"
+    );
+    assert!(
+        last_texts.iter().any(|t| t == "DESIGN BRIEF LEDGER"),
+        "expected DesignBrief ledger heading: {last_texts:?}"
+    );
+    assert!(
+        !last_texts.iter().any(|t| t.contains("gross_floor_area_m2")),
+        "DesignBrief dashboard must not render raw JSON keys"
+    );
+
+    // Mutate the project so editor.revision advances and invalidates cache.
+    app.host.document.editor.set_tool(Tool::Slab);
+    app.host.document.editor.click(Point::new(0., 0.), 0.);
+    app.host.document.editor.click(Point::new(8., 6.), 0.);
+    app.host.document.editor.set_selection(Vec::new());
+    for _ in 0..3 {
+        layers_frame_output(&ctx, &mut app, vec![]);
+    }
+    assert_eq!(
+        app.design_brief_compute_count, 2,
+        "DesignBrief must recompute once when revision changes"
+    );
+}
+
+#[test]
+fn p7_ui_branch_capsule_contrast_and_ai_status_wording() {
+    assert!(
+        theme::contrast_ratio(theme::BRANCH_FG, theme::BRANCH_BG) >= 4.5,
+        "branch capsule foreground/background contrast must be >= 4.5"
+    );
+    assert!(
+        theme::contrast_ratio(theme::BRANCH_ACCENT, theme::CHROME) >= 4.5,
+        "branch accent on chrome contrast must be >= 4.5"
+    );
+
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        app.host.fork_branch("opt-ui").expect("fork branch");
+        app.host
+            .switch_branch(openarchi_core::application_host::BranchTarget::Named(
+                "opt-ui".into(),
+            ))
+            .expect("switch branch");
+        app.ai_workspace.enabled = false;
+        let manual_out = layers_frame_output(&ctx, &mut app, vec![]);
+        let mut manual_texts = Vec::new();
+        collect_text(&manual_out.shapes, &mut manual_texts);
+        let capsule_text = format!("{}: opt-ui", language.translate("Branch"));
+        assert!(
+            manual_texts.iter().any(|t| t == &capsule_text),
+            "missing status-bar branch capsule {capsule_text:?}: {manual_texts:?}"
+        );
+        assert!(
+            !manual_texts
+                .iter()
+                .any(|t| t.contains(language.translate("main save locked"))),
+            "old inspector amber branch banner must be migrated out of inspector"
+        );
+        assert!(
+            manual_texts
+                .iter()
+                .any(|t| t == language.translate("Select an element or start drawing")),
+            "manual mode status wording must remain intact"
+        );
+
+        app.ai_workspace.enabled = true;
+        let ai_out = layers_frame_output(&ctx, &mut app, vec![]);
+        let mut ai_texts = Vec::new();
+        collect_text(&ai_out.shapes, &mut ai_texts);
+        let ai_status = language.translate(
+            "AI collaboration ready · Review model, inspect changes, or export Control Pack",
+        );
+        assert!(
+            ai_texts.iter().any(|t| t == ai_status),
+            "AI collaboration mode must render AI status wording {ai_status:?}: {ai_texts:?}"
+        );
+    }
+
+    // Verify background Control Pack export writes 4 aligned PNGs without mutating model.
+    let (ctx, mut app) = setup();
+    app.host.document.editor.set_tool(Tool::Slab);
+    app.host.document.editor.click(Point::new(0., 0.), 0.);
+    app.host.document.editor.click(Point::new(6., 4.), 0.);
+    app.view = View::Model;
+    let before_rev = app.host.document.editor.revision;
+    let cp_dir =
+        std::env::temp_dir().join(format!("oa-p7-ui-cp-{}", storage::new_document_identity()));
+    std::fs::create_dir_all(&cp_dir).unwrap();
+    app.start_control_pack_export(cp_dir.clone());
+    assert!(app.control_pack_job.is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while app.control_pack_job.is_some() && std::time::Instant::now() < deadline {
+        app.poll_control_pack(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        app.control_pack_job.is_none(),
+        "Control Pack worker must finish within timeout"
+    );
+    assert_eq!(app.host.document.editor.revision, before_rev);
+    for file in ["shaded.png", "line.png", "depth.png", "id_mask.png"] {
+        assert!(cp_dir.join(file).is_file(), "missing {file}");
+    }
+    std::fs::remove_dir_all(cp_dir).unwrap();
+}
+
+#[test]
+fn p7_ui_properties_tab_visible_without_scrolling_at_1280x800_and_1440x900() {
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        for (width, height) in [(1280.0_f32, 800.0_f32), (1440.0_f32, 900.0_f32)] {
+            let (ctx, mut app) = setup();
+            app.language = language;
+            app.ai_workspace.enabled = false;
+            app.tab = Tab::Properties;
+            let mut out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
+                    ..Default::default()
+                },
+                |ui| app.workspace(ui),
+            );
+            out.textures_delta.clear();
+            assert!(
+                text_center(&out.shapes, language.translate("NAVIGATOR")).is_some(),
+                "NAVIGATOR must remain present"
+            );
+            let props_pos = text_center(&out.shapes, language.translate("Properties"))
+                .expect("Properties tab must be visible without scrolling");
+            assert!(
+                props_pos.y < height - 120.0,
+                "Properties tab y={} too low for viewport {width}x{height}",
+                props_pos.y
+            );
+        }
+    }
 }

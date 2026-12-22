@@ -78,8 +78,8 @@ fn run(input: &Path, output: &Path) -> Result<(), String> {
     let bytes = JsonAdapter.export(&editor.project)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
     for marker in [
-        concat!("/Us", "ers/"),
-        concat!("/ho", "me/"),
+        "/Users/",
+        "/home/",
         "file://",
         "Bearer ",
         "OPENAI_API_KEY",

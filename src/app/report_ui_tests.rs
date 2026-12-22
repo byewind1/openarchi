@@ -333,7 +333,7 @@ mod report_template_product_path {
             diagrams::{Definition, Domain, Edit},
         };
         use serde_json::json;
-        let root = std::env::temp_dir().join(format!(
+        let root = PathBuf::from("/tmp").join(format!(
             "oa-rpt-{}",
             &storage::new_document_identity()[..12]
         ));

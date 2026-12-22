@@ -672,7 +672,7 @@ mod quantified_check_product_path {
         let before = app.host.document.editor.project.clone();
         #[cfg(unix)]
         {
-            let directory = std::env::temp_dir().join(format!(
+            let directory = std::path::PathBuf::from("/tmp").join(format!(
                 "oa-check-draft-{}",
                 &storage::new_document_identity()[..12]
             ));

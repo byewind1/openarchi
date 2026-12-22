@@ -23,8 +23,8 @@ class RepoInvariantsTests(unittest.TestCase):
         self.assertEqual(invariants.check_private_assets(ROOT, paths=clean), [])
 
         dirty = {
-            "\u5e72\u6821\u4f53\u91cf.openarchi.json",
-            "OpenArchi-\u5357\u5ead\u4e4b\u5bb6\u6301\u7eed\u6df1\u5316\u9879\u76ee/model.json",
+            "干校体量.openarchi.json",
+            "OpenArchi-南庭之家持续深化项目/model.json",
             ".smoke-desktop.png",
             "OpenArchi-阶段总结-20261206.md",
             "docs/development/intelligent-design-foundation/RUN.md",

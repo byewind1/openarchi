@@ -170,7 +170,7 @@ mod environment_startup_product_path {
             thread,
             time::{Duration, Instant},
         };
-        let root = std::env::temp_dir().join(format!(
+        let root = PathBuf::from("/tmp").join(format!(
             "oa-startup-diag-{}",
             &storage::new_document_identity()[..12]
         ));

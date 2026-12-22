@@ -261,7 +261,9 @@ impl DragTracker {
                     if let Some(index) = (0..count).find(|i| {
                         shortcuts::keys(overrides, FIELD_COMMANDS[*i])
                             .iter()
-                            .any(|chord| chord.matches(*key, *modifiers))
+                            .any(|chord| {
+                                crate::workbench_shortcuts::chord_matches(chord, *key, *modifiers)
+                            })
                     }) {
                         if !repeat {
                             self.activate(index, raw, scale, unit, edit, reference);

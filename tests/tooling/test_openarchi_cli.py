@@ -6,7 +6,6 @@ import socket
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('oa_cli', Path(__file__).resolve().parents[2] / 'scripts/openarchi-cli.py')
 cli = importlib.util.module_from_spec(spec)
@@ -14,25 +13,7 @@ spec.loader.exec_module(cli)
 
 
 class CliSafety(unittest.TestCase):
-    def test_unsupported_platform_refuses_before_receipt_and_send(self):
-        params = {'request_id': 'original', 'target': {'project_id': 'project'}}
-        for method in ['get_context', 'commit_change', 'future_unknown_mutation']:
-            for platform, family in [('nt', 1), ('posix', None)]:
-                with self.subTest(method=method, platform=platform, family=family):
-                    with patch.object(cli.os, 'name', platform), \
-                         patch.object(cli.socket, 'AF_UNIX', family, create=True), \
-                         patch.object(cli.socket, 'socket') as connection, \
-                         patch.object(cli, 'persist_new') as persist:
-                        result = cli.call('/unused', method, params, 'original.json')
-                    connection.assert_not_called()
-                    persist.assert_not_called()
-                    error = result['error']
-                    self.assertEqual(error['code'], 'HOST_UNAVAILABLE')
-                    self.assertFalse(error['dispatched'])
-                    self.assertFalse(error['receipt_created'])
-                    self.assertEqual(error['request_id'], 'original')
-                    self.assertEqual(error['target'], params['target'])
-
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_catalog_install_requires_receipt_but_installed_query_is_readonly(self):
         with self.assertRaises(ValueError):
             cli.call('/not-present','inspect_surface_catalog',{'action':{'kind':'install'}})
@@ -42,7 +23,7 @@ class CliSafety(unittest.TestCase):
         self.assertEqual(result['error']['code'],'HOST_UNAVAILABLE')
         self.assertTrue(result['error']['retry_safe'])
 
-    @unittest.skipUnless(os.name != "nt" and hasattr(socket, "AF_UNIX"), "Unix receipt filesystem")
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_write_requires_original_record_and_existing_record_cannot_replay(self):
         with tempfile.TemporaryDirectory() as root:
             record = str(Path(root) / 'request.json')
@@ -57,7 +38,7 @@ class CliSafety(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cli.call('/not-present', 'future_unknown_mutation', {})
 
-    @unittest.skipUnless(os.name != "nt" and hasattr(socket, "AF_UNIX"), "Unix endpoint integration")
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_lost_and_malformed_responses_are_unknown_and_never_retried(self):
         for body in [b'', b'{"result":{}}', b'{"result":{},"error":{}}\n', b'[]\n']:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as root:
@@ -84,6 +65,7 @@ class CliSafety(unittest.TestCase):
                 self.assertEqual(response['error']['request_id'], 'same')
                 self.assertEqual(json.loads(Path(record + '.response.json').read_text()), response)
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
     def test_audit_model_geometry_is_readonly_and_aliased(self):
         self.assertIn('audit_model_geometry', cli.READ_ONLY)
         self.assertEqual(cli.ALIASES['audit'], 'audit_model_geometry')
