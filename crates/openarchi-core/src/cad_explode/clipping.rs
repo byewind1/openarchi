@@ -130,7 +130,7 @@ impl ExactVertices {
         result
     }
     fn insert(&mut self, p: Point) -> Result<(), String> {
-        for other in self.nearby(p) {
+        if let Some(other) = self.nearby(p).into_iter().next() {
             if other.distance(p) <= coordinate_accuracy(other).max(coordinate_accuracy(p)) {
                 return Ok(());
             }
