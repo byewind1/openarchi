@@ -29,9 +29,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +57,16 @@ BANNED_CODE_NAMESPACES = ("eframe", "egui", "wgpu", "rfd")
 BANNED_CODE_RE = re.compile(r"\b(?:eframe|egui|wgpu|rfd)::")
 
 KERNEL_SOURCE_DIR = Path("crates/openarchi-core/src")
+
+APP_CRATES = ("openarchi-core", "openarchi-cli")
+
+# A localised About label must interpolate the package version, never embed a
+# numeric version literal. This catches the historical "Version 0.1" text.
+ABOUT_VERSION_LITERAL_RE = re.compile(r"(?:版本|Version)\s*\d+\.\d+(?:\.\d+)?")
+
+# The Python SDK is versioned independently and must stay at its own version.
+PYTHON_SDK_PATH = Path("tools/python-sdk/openarchi/__init__.py")
+PYTHON_SDK_VERSION = "0.4.0"
 
 # `dep_kinds.kind` is `null` for normal dependencies, "build" for build scripts
 # and "dev" for dev-dependencies. Only normal and build edges are shipped code.
@@ -195,6 +207,117 @@ def scan_code_references(root: Path) -> list[str]:
                     f"namespace (`{'`/`'.join(BANNED_CODE_NAMESPACES)}`); keep "
                     "the kernel GUI-free"
                 )
+    return issues
+
+
+def manifest_version(manifest: dict) -> str:
+    """Resolve a manifest version, honouring `version.workspace = true`."""
+    version = manifest.get("package", {}).get("version")
+    if isinstance(version, str):
+        return version
+    return manifest["workspace"]["package"]["version"]
+
+
+def check_version_consistency(root: Path) -> list[str]:
+    """Assert the app version has one source and every derived copy matches it.
+
+    `tools/python-sdk` is intentionally excluded: it publishes its own 0.4.0
+    version and is only checked to remain unchanged here.
+    """
+    issues: list[str] = []
+    try:
+        root_manifest = tomllib.loads(
+            (root / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        version = manifest_version(root_manifest)
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as exc:
+        return [f"Cargo.toml: cannot resolve workspace version: {exc}"]
+
+    for crate in APP_CRATES:
+        rel = Path("crates") / crate / "Cargo.toml"
+        try:
+            crate_manifest = tomllib.loads(
+                (root / rel).read_text(encoding="utf-8")
+            )
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            issues.append(f"{rel.as_posix()}: cannot read manifest: {exc}")
+            continue
+        raw = crate_manifest.get("package", {}).get("version")
+        if isinstance(raw, str) and raw != version:
+            issues.append(
+                f"{rel.as_posix()}: version {raw} != workspace version {version}"
+            )
+        elif not isinstance(raw, str) and not (
+            isinstance(raw, dict) and raw.get("workspace") is True
+        ):
+            issues.append(
+                f"{rel.as_posix()}: must use `version.workspace = true` "
+                f"or match {version}"
+            )
+
+    display = (
+        root_manifest.get("package", {})
+        .get("metadata", {})
+        .get("openarchi", {})
+        .get("version-display")
+    )
+    if display != version:
+        issues.append(
+            f"Cargo.toml: [package.metadata.openarchi] version-display "
+            f"{display!r} != version {version!r}"
+        )
+
+    plist_path = root / "packaging/Info.plist"
+    try:
+        info = plistlib.loads(plist_path.read_bytes())
+        short = info.get("CFBundleShortVersionString")
+    except (OSError, plistlib.InvalidFileException) as exc:
+        issues.append(f"packaging/Info.plist: cannot read: {exc}")
+    else:
+        if short != version:
+            issues.append(
+                f"packaging/Info.plist: CFBundleShortVersionString {short!r} "
+                f"!= version {version!r}"
+            )
+
+    app_dir = root / "src/app"
+    for path in sorted(app_dir.rglob("*.rs")) if app_dir.is_dir() else []:
+        rel = path.relative_to(root).as_posix()
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), 1
+        ):
+            if ABOUT_VERSION_LITERAL_RE.search(line):
+                issues.append(
+                    f"{rel}:{lineno}: hardcoded About version literal; "
+                    "interpolate env!(\"CARGO_PKG_VERSION\") instead"
+                )
+
+    locales = root / "locales"
+    for path in sorted(locales.glob("*.json")) if locales.is_dir() else []:
+        rel = path.relative_to(root).as_posix()
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), 1
+        ):
+            if re.search(r"\b0\.1\.0\b", line):
+                issues.append(
+                    f"{rel}:{lineno}: stale hardcoded version 0.1.0 in locale text"
+                )
+
+    try:
+        sdk_text = (root / PYTHON_SDK_PATH).read_text(encoding="utf-8")
+        match = re.search(
+            r"^__version__\s*=\s*['\"]([^'\"]+)['\"]", sdk_text, re.MULTILINE
+        )
+        sdk_version = match.group(1) if match else None
+    except OSError as exc:
+        issues.append(f"{PYTHON_SDK_PATH.as_posix()}: cannot read: {exc}")
+    else:
+        if sdk_version != PYTHON_SDK_VERSION:
+            issues.append(
+                f"{PYTHON_SDK_PATH.as_posix()}: independent SDK version "
+                f"{sdk_version!r} != expected {PYTHON_SDK_VERSION!r}"
+            )
+
     return issues
 
 
@@ -339,6 +462,18 @@ def main(argv: list[str] | None = None) -> int:
         return self_test()
 
     root = args.root.resolve()
+
+    version_issues = check_version_consistency(root)
+    if version_issues:
+        print(
+            "workspace-invariants: ERROR: version consistency check failed:",
+            file=sys.stderr,
+        )
+        for item in version_issues:
+            print(f"  {item}", file=sys.stderr)
+    else:
+        print("workspace-invariants: OK (single-source app version is consistent)")
+
     if args.metadata_json is not None:
         try:
             metadata = json.loads(args.metadata_json.read_text(encoding="utf-8"))
@@ -352,7 +487,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"workspace-invariants: ERROR: {exc}", file=sys.stderr)
             return 2
 
-    status = 0
+    status = 1 if version_issues else 0
     try:
         chains = find_banned_dependencies(metadata)
     except MetadataError as exc:

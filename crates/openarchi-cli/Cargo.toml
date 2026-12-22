@@ -1,6 +1,6 @@
 [package]
 name = "openarchi-cli"
-version = "0.5.0-rc.1"
+version.workspace = true
 edition = "2024"
 rust-version = "1.95"
 description = "Minimal headless OpenArchi kernel CLI"

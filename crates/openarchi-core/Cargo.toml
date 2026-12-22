@@ -1,6 +1,6 @@
 [package]
 name = "openarchi-core"
-version = "0.5.0-rc.1"
+version.workspace = true
 edition = "2024"
 rust-version = "1.95"
 description = "OpenArchi GUI-free modelling, automation and publication kernel"

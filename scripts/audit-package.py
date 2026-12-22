@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tomllib
 import zipfile
 
 PATTERNS={
@@ -35,7 +36,25 @@ def inspect(archive):
     if failures:raise ValueError('Package audit failed: '+str(failures))
     print(archive.name,'full-member byte scan passed; files:',len(entries))
 
+def cargo_version(root):
+    manifest=tomllib.loads((root/'Cargo.toml').read_text(encoding='utf-8'))
+    package_section=manifest.get('package', {})
+    version=package_section.get('version')
+    if isinstance(version,str):
+        return version
+    return manifest['workspace']['package']['version']
+
 if __name__=='__main__':
-    source=Path(sys.argv[1]);archives=sorted(source.glob('OpenArchi-0.5.0-rc.1-*.zip')) if source.is_dir() else [source]
-    if not archives:raise SystemExit('No release archives found')
+    root=Path(__file__).resolve().parents[1]
+    version=cargo_version(root)
+    source=Path(sys.argv[1])
+    if source.is_dir():
+        archives=sorted(source.glob('OpenArchi-*.zip'))
+        expected_prefix=f'OpenArchi-{version}-'
+        mismatched=[archive.name for archive in archives if not archive.name.startswith(expected_prefix)]
+        if mismatched:
+            raise SystemExit(f'Archive version does not match Cargo.toml {version}: {mismatched}')
+    else:
+        archives=[source]
+    if not archives:raise SystemExit(f'No release archives found for version {version}')
     for archive in archives:inspect(archive)
