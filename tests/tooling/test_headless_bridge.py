@@ -11,7 +11,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+
+READ_TIMEOUT = 120
 
 REPO = Path(__file__).resolve().parents[2]
 MCP = REPO / 'scripts' / 'openarchi-mcp.py'
@@ -52,8 +55,36 @@ class McpSession:
             [sys.executable, str(MCP), '--project', str(project)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding='utf-8', bufsize=1, env=base_environment(cli, project))
+        # Drain stderr in the background: a full stderr pipe would otherwise
+        # block the child (and deadlock this reader) on Windows.
+        self._stderr_lines = []
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr, name='mcp-stderr', daemon=True)
+        self._stderr_thread.start()
         self.next_id = 1
         self.initialize()
+
+    def _drain_stderr(self):
+        try:
+            for line in self.process.stderr:
+                self._stderr_lines.append(line)
+        except (ValueError, OSError):
+            pass
+
+    def _read_line(self, timeout=READ_TIMEOUT):
+        result = {}
+
+        def read():
+            result['line'] = self.process.stdout.readline()
+
+        reader = threading.Thread(target=read, name='mcp-stdout', daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if reader.is_alive():
+            self.process.kill()
+            raise TimeoutError(
+                'MCP stdout stalled for %ss (possible deadlock)' % timeout)
+        return result.get('line', '')
 
     def send(self, method, params=None, notification=False):
         message = {'jsonrpc': '2.0', 'method': method}
@@ -66,7 +97,7 @@ class McpSession:
         self.process.stdin.flush()
         if notification:
             return None
-        line = self.process.stdout.readline()
+        line = self._read_line()
         assert line, 'MCP process closed stdout'
         reply = json.loads(line)
         assert 'error' not in reply, reply
@@ -83,11 +114,21 @@ class McpSession:
         return self.send('tools/call', {'name': name, 'arguments': arguments})
 
     def close(self):
-        self.process.stdin.close()
-        stderr = self.process.stderr.read()
-        code = self.process.wait(timeout=60)
-        self.process.stdout.close()
-        self.process.stderr.close()
+        try:
+            self.process.stdin.close()
+        except (ValueError, OSError):
+            pass
+        try:
+            code = self.process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            code = self.process.wait(timeout=10)
+        self._stderr_thread.join(timeout=10)
+        stderr = ''.join(self._stderr_lines)
+        if not self.process.stdout.closed:
+            self.process.stdout.close()
+        if not self.process.stderr.closed:
+            self.process.stderr.close()
         return code, stderr
 
 

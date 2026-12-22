@@ -42,5 +42,6 @@ if cli is None:
     raise SystemExit('openarchi-cli build produced no runnable binary under %s' % ', '.join(str(d) for d in target_dirs))
 environment=dict(os.environ)
 environment['OPENARCHI_CLI_BIN']=str(cli)
-subprocess.run([sys.executable,'-m','unittest','discover','-s','tests/tooling','-v'],cwd=root,check=True,env=environment)
+environment['PYTHONUNBUFFERED']='1'
+subprocess.run([sys.executable,'-X','faulthandler','-m','unittest','discover','-s','tests/tooling','-v'],cwd=root,check=True,env=environment)
 print('Public-source verification passed')

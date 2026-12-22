@@ -35,6 +35,7 @@ jobs:
   headless:
     name: headless core (ubuntu, no desktop libs)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"

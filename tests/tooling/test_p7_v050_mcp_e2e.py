@@ -17,7 +17,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+
+READ_TIMEOUT = 120
 
 REPO = Path(__file__).resolve().parents[2]
 MCP = REPO / 'scripts' / 'openarchi-mcp.py'
@@ -45,11 +48,39 @@ class McpClient:
             [sys.executable, str(MCP), '--project', str(project)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding='utf-8', bufsize=1, env=env)
+        # Drain stderr concurrently so a full stderr pipe cannot deadlock the
+        # child and this stdout reader (notably on Windows).
+        self._stderr_lines = []
+        self._stderr_thread = threading.Thread(
+            target=self._drain_stderr, name='mcp-stderr', daemon=True)
+        self._stderr_thread.start()
         self.next_id = 1
         self.init_result = self.send('initialize', {
             'protocolVersion': '2025-11-25', 'capabilities': {},
             'clientInfo': {'name': 'p7-v050-e2e', 'version': '1'}})
         self.send('notifications/initialized', notification=True)
+
+    def _drain_stderr(self):
+        try:
+            for line in self.proc.stderr:
+                self._stderr_lines.append(line)
+        except (ValueError, OSError):
+            pass
+
+    def _read_line(self, timeout=READ_TIMEOUT):
+        result = {}
+
+        def read():
+            result['line'] = self.proc.stdout.readline()
+
+        reader = threading.Thread(target=read, name='mcp-stdout', daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if reader.is_alive():
+            self.proc.kill()
+            raise TimeoutError(
+                'MCP stdout stalled for %ss (possible deadlock)' % timeout)
+        return result.get('line', '')
 
     def send(self, method, params=None, notification=False):
         msg = {'jsonrpc': '2.0', 'method': method}
@@ -62,7 +93,7 @@ class McpClient:
         self.proc.stdin.flush()
         if notification:
             return None
-        line = self.proc.stdout.readline()
+        line = self._read_line()
         assert line, 'MCP process closed stdout'
         reply = json.loads(line)
         assert 'error' not in reply, reply
@@ -77,8 +108,13 @@ class McpClient:
             try:
                 if self.proc.stdin and not self.proc.stdin.closed:
                     self.proc.stdin.close()
-                self.proc.wait(timeout=10)
+                try:
+                    self.proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait(timeout=10)
             finally:
+                self._stderr_thread.join(timeout=10)
                 if self.proc.stdout and not self.proc.stdout.closed:
                     self.proc.stdout.close()
                 if self.proc.stderr and not self.proc.stderr.closed:
