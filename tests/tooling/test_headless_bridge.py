@@ -44,6 +44,10 @@ def base_environment(cli, project):
         environment.pop(name, None)
     environment['OPENARCHI_CLI_BIN'] = str(cli)
     environment['OPENARCHI_PROJECT'] = str(project)
+    # Force UTF-8 stdio in the child: on Windows the default console codec is
+    # cp1252, which would emit bytes like 0x96 that break the JSON-RPC reader.
+    environment['PYTHONUTF8'] = '1'
+    environment['PYTHONIOENCODING'] = 'utf-8'
     return environment
 
 
@@ -138,7 +142,8 @@ def run_mcp(cli, project, messages):
     payload = ''.join(json.dumps(message) + '\n' for message in messages)
     child = subprocess.run(
         [sys.executable, str(MCP), '--project', str(project)],
-        input=payload, text=True, capture_output=True, timeout=420, env=environment)
+        input=payload, text=True, encoding='utf-8', capture_output=True, timeout=420,
+        env=environment)
     assert child.returncode == 0, child.stderr
     replies = [json.loads(line) for line in child.stdout.splitlines() if line.strip()]
     return replies, child.stderr
@@ -228,7 +233,7 @@ class HeadlessBridge(unittest.TestCase):
             child = subprocess.run(
                 [sys.executable, str(thin), '--headless', '--project', str(self.project),
                  command],
-                text=True, capture_output=True, timeout=180, env=environment)
+                text=True, encoding='utf-8', capture_output=True, timeout=180, env=environment)
             self.assertEqual(child.returncode, 0, (command, child.stdout, child.stderr))
             value = json.loads(child.stdout)
             self.assertNotIn('error', value, (command, value))

@@ -44,6 +44,9 @@ class McpClient:
             env.pop(key, None)
         env['OPENARCHI_CLI_BIN'] = str(cli)
         env['OPENARCHI_PROJECT'] = str(project)
+        # Force UTF-8 stdio in the child (Windows default cp1252 emits 0x96).
+        env['PYTHONUTF8'] = '1'
+        env['PYTHONIOENCODING'] = 'utf-8'
         self.proc = subprocess.Popen(
             [sys.executable, str(MCP), '--project', str(project)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

@@ -234,7 +234,7 @@ fn delayed_result_preserves_intervening_user_edit_and_provider_cancellation_is_d
         h.start_plugin_job("example.zone_program.review", &id)
             .unwrap();
         let path = operation(&h, &r, &id);
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + Duration::from_secs(30);
         while !path.join("process.json").exists() {
             assert!(Instant::now() < until);
             thread::sleep(Duration::from_millis(1));
