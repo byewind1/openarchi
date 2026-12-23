@@ -64,9 +64,17 @@ APP_CRATES = ("openarchi-core", "openarchi-cli")
 # numeric version literal. This catches the historical "Version 0.1" text.
 ABOUT_VERSION_LITERAL_RE = re.compile(r"(?:版本|Version)\s*\d+\.\d+(?:\.\d+)?")
 
-# The Python SDK is versioned independently and must stay at its own version.
-PYTHON_SDK_PATH = Path("tools/python-sdk/openarchi/__init__.py")
-PYTHON_SDK_VERSION = "0.4.0"
+# The Python SDK is versioned independently of the app. Instead of pinning one
+# literal, require every version declaration inside tools/python-sdk to agree
+# with each other and to be valid SemVer (README/CHANGELOG wording is not a
+# version source).
+PYTHON_SDK_DIR = Path("tools/python-sdk")
+PYTHON_SDK_INIT = PYTHON_SDK_DIR / "openarchi/__init__.py"
+SEMVER_RE = re.compile(
+    r"^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
+)
 
 # `dep_kinds.kind` is `null` for normal dependencies, "build" for build scripts
 # and "dev" for dev-dependencies. Only normal and build edges are shipped code.
@@ -218,11 +226,73 @@ def manifest_version(manifest: dict) -> str:
     return manifest["workspace"]["package"]["version"]
 
 
+def check_python_sdk_version(root: Path) -> list[str]:
+    """Require every version declaration inside `tools/python-sdk` to agree and
+    to be valid SemVer, without pinning one literal. The SDK ships its own
+    independent version, so a legitimate bump must not be treated as drift.
+    """
+    issues: list[str] = []
+    declarations: list[tuple[str, str]] = []
+
+    init = root / PYTHON_SDK_INIT
+    if not init.is_file():
+        return [f"{PYTHON_SDK_INIT.as_posix()}: missing SDK version source"]
+    try:
+        init_text = init.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"{PYTHON_SDK_INIT.as_posix()}: cannot read: {exc}"]
+    match = re.search(
+        r"^__version__\s*=\s*['\"]([^'\"]+)['\"]", init_text, re.MULTILINE
+    )
+    if not match:
+        issues.append(f"{PYTHON_SDK_INIT.as_posix()}: missing `__version__`")
+    else:
+        declarations.append((PYTHON_SDK_INIT.as_posix(), match.group(1)))
+
+    pyproject = root / PYTHON_SDK_DIR / "pyproject.toml"
+    if pyproject.is_file():
+        rel = pyproject.relative_to(root).as_posix()
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            issues.append(f"{rel}: cannot read: {exc}")
+        else:
+            project = data.get("project") or {}
+            version = project.get("version") if isinstance(project, dict) else None
+            if isinstance(version, str):
+                declarations.append((rel, version))
+
+    setup_cfg = root / PYTHON_SDK_DIR / "setup.cfg"
+    if setup_cfg.is_file():
+        rel = setup_cfg.relative_to(root).as_posix()
+        try:
+            cfg_text = setup_cfg.read_text(encoding="utf-8")
+        except OSError as exc:
+            issues.append(f"{rel}: cannot read: {exc}")
+        else:
+            found = re.search(r"^version\s*=\s*(\S+)", cfg_text, re.MULTILINE)
+            if found:
+                declarations.append((rel, found.group(1)))
+
+    for rel, value in declarations:
+        if not SEMVER_RE.match(value):
+            issues.append(f"{rel}: SDK version {value!r} is not valid SemVer")
+
+    distinct = {value for _, value in declarations}
+    if len(distinct) > 1:
+        rendered = ", ".join(f"{rel}={value}" for rel, value in declarations)
+        issues.append(
+            f"tools/python-sdk: version declarations disagree ({rendered})"
+        )
+    return issues
+
+
 def check_version_consistency(root: Path) -> list[str]:
     """Assert the app version has one source and every derived copy matches it.
 
-    `tools/python-sdk` is intentionally excluded: it publishes its own 0.4.0
-    version and is only checked to remain unchanged here.
+    `tools/python-sdk` publishes its own independent version: it is not tied to
+    the app version, only required to be internally consistent and valid SemVer
+    (see `check_python_sdk_version`).
     """
     issues: list[str] = []
     try:
@@ -303,20 +373,7 @@ def check_version_consistency(root: Path) -> list[str]:
                     f"{rel}:{lineno}: stale hardcoded version 0.1.0 in locale text"
                 )
 
-    try:
-        sdk_text = (root / PYTHON_SDK_PATH).read_text(encoding="utf-8")
-        match = re.search(
-            r"^__version__\s*=\s*['\"]([^'\"]+)['\"]", sdk_text, re.MULTILINE
-        )
-        sdk_version = match.group(1) if match else None
-    except OSError as exc:
-        issues.append(f"{PYTHON_SDK_PATH.as_posix()}: cannot read: {exc}")
-    else:
-        if sdk_version != PYTHON_SDK_VERSION:
-            issues.append(
-                f"{PYTHON_SDK_PATH.as_posix()}: independent SDK version "
-                f"{sdk_version!r} != expected {PYTHON_SDK_VERSION!r}"
-            )
+    issues.extend(check_python_sdk_version(root))
 
     return issues
 

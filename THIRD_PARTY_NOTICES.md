@@ -10,3 +10,59 @@ OpenArchi source is licensed under Apache-2.0. Dependencies retain their own lic
 - DWG conversion programs, vendor CAD libraries and system fonts are not bundled. Users obtain and license any external converter themselves.
 
 The icon, synthetic sample constructors and application code are original OpenArchi material. No branded CAD application assets are distributed.
+
+## Dependency license inventory (generated)
+
+This section is derived from the actual `assets/licenses/dependencies/index.json`
+produced by `scripts/collect-licenses.py` for the current lockfile. Counts are a
+snapshot and must be regenerated at release time with `scripts/collect-licenses.py`.
+Total recorded dependency entries: 536. Every entry carries a non-empty SPDX
+`license` string and at least one bundled license text file; none is null in this
+snapshot.
+
+| Declared license (SPDX expression) | Count |
+| --- | --- |
+| MIT OR Apache-2.0 | 241 |
+| MIT | 121 |
+| Apache-2.0 OR MIT | 52 |
+| Unicode-3.0 | 18 |
+| MIT/Apache-2.0 | 16 |
+| Zlib OR Apache-2.0 OR MIT | 16 |
+| Apache-2.0 | 13 |
+| MIT OR Apache-2.0 OR Zlib | 6 |
+| Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 6 |
+| Unlicense OR MIT | 5 |
+| MPL-2.0 | 4 |
+| Unlicense/MIT | 4 |
+| ISC | 4 |
+| BSL-1.0 | 3 |
+| Zlib | 3 |
+| Apache-2.0/MIT | 3 |
+| MIT OR Zlib OR Apache-2.0 | 2 |
+| BSD-3-Clause OR Apache-2.0 | 2 |
+| BSD-3-Clause OR MIT OR Apache-2.0 | 2 |
+| MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 |
+| BSD-3-Clause | 2 |
+| (MIT OR Apache-2.0) AND Unicode-3.0 | 2 |
+| BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
+| 0BSD OR MIT OR Apache-2.0 | 1 |
+| BSD-2-Clause | 1 |
+| Apache-2.0 AND MIT | 1 |
+| (Apache-2.0 OR MIT) AND BSD-3-Clause | 1 |
+| (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0 | 1 |
+| Apache-2.0 OR BSL-1.0 | 1 |
+| Apache-2.0 OR GPL-2.0-only | 1 |
+
+## Items not automatically confirmed (unknown)
+
+The following are **not** enumerated by `scripts/collect-licenses.py` and are
+marked unknown rather than asserted:
+
+- Optional MCP adapter Python environment (`tools/mcp-adapter/`, depends on the
+  external `mcp==2.3.0`): unknown — not bundled with the desktop package, and its
+  transitive Python licenses are not collected by the cargo-based script.
+- External DWG/CAD converters and system fonts supplied by the user: unknown —
+  obtained and licensed by the user, never distributed by OpenArchi.
+- The application icon, synthetic sample constructors and first-party code are
+  original OpenArchi material, so they are not third-party and are intentionally
+  not listed above.
