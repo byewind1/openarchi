@@ -3,10 +3,12 @@
 import hashlib
 import json
 from pathlib import Path
+import plistlib
 import re
 import sys
 import tomllib
 import zipfile
+APPLE_BUNDLE_VERSION=re.compile(r'^[0-9]+(?:\.[0-9]+){0,2}$')
 
 PATTERNS={
     'personal-build-path':rb'(?:\/Users\/[^\s\x00/]+\/|\/home\/[^\s\x00/]+\/|[A-Za-z]:[\\/]Users[\\/][^\s\x00\\/]+[\\/])',
@@ -30,11 +32,32 @@ def inspect(archive):
             data=zip.read(info)
             for category,pattern in PATTERNS.items():
                 if re.search(pattern,data):failures.append((name,category))
+            if name.endswith('Contents/Info.plist'):
+                # CFBundleVersion must be 1-3 dot-separated integers (Apple), not
+                # the full semver used for CFBundleShortVersionString.
+                try:
+                    plist=plistlib.loads(data)
+                except Exception:
+                    failures.append((name,'unreadable-info-plist'))
+                else:
+                    bundle=str(plist.get('CFBundleVersion',''))
+                    if not APPLE_BUNDLE_VERSION.match(bundle):
+                        failures.append((name,'invalid-CFBundleVersion:'+bundle))
             entries.append({'path':name,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
     result={'archive':archive.name,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'files':entries,'failures':failures}
     (archive.parent/(archive.name+'.audit.json')).write_text(json.dumps(result,indent=2)+'\n')
     if failures:raise ValueError('Package audit failed: '+str(failures))
     print(archive.name,'full-member byte scan passed; files:',len(entries))
+
+def check_checksum(archive, require=True):
+    """The .sha256 sidecar must be LF-only and end with a newline."""
+    sidecar=archive.parent/(archive.name+'.sha256')
+    if not sidecar.is_file():
+        if require:raise ValueError('Package audit failed: missing checksum '+sidecar.name)
+        return
+    data=sidecar.read_bytes()
+    if b'\r' in data or not data.endswith(b'\n'):
+        raise ValueError('Package audit failed: checksum not LF '+sidecar.name)
 
 def cargo_version(root):
     manifest=tomllib.loads((root/'Cargo.toml').read_text(encoding='utf-8'))
@@ -57,4 +80,6 @@ if __name__=='__main__':
     else:
         archives=[source]
     if not archives:raise SystemExit(f'No release archives found for version {version}')
-    for archive in archives:inspect(archive)
+    for archive in archives:
+        inspect(archive)
+        check_checksum(archive, require=source.is_dir())

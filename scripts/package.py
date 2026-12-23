@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -33,6 +34,31 @@ def cargo_version():
         return version
     return manifest['workspace']['package']['version']
 
+def bundle_version(version, run_number=None):
+    """Apple-compatible CFBundleVersion: 1-3 dot-separated integers.
+
+    In CI (GITHUB_RUN_NUMBER present) emit <major>.<minor>.<run_number> so each
+    build is strictly increasing and always three segments. Locally fall back to
+    the release <major>.<minor>.<patch> core with any pre-release/build suffix
+    stripped (e.g. 0.5.0-rc.1 -> 0.5.0). A four-segment form is rejected.
+    """
+    core=re.split(r'[-+]', version, maxsplit=1)[0]
+    parts=core.split('.')
+    if len(parts)<2 or not all(p.isdigit() for p in parts):
+        raise ValueError('Unparsable version core for CFBundleVersion: '+version)
+    if len(parts)>3:
+        raise ValueError('CFBundleVersion accepts at most 3 segments, got '+version)
+    if run_number is not None:
+        if not str(run_number).isdigit():
+            raise ValueError('GITHUB_RUN_NUMBER is not numeric: '+str(run_number))
+        value=f'{parts[0]}.{parts[1]}.{int(run_number)}'
+    else:
+        patch=parts[2] if len(parts)>2 and parts[2].isdigit() else '0'
+        value=f'{parts[0]}.{parts[1]}.{patch}'
+    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+){0,2}', value):
+        raise ValueError('CFBundleVersion is not Apple compatible: '+value)
+    return value
+
 def package(target=None):
     version=cargo_version()
     windows = (target and 'windows' in target) or os.name=='nt'
@@ -58,7 +84,8 @@ def package(target=None):
             # sources. Remove debug/local symbols before signing, then scan.
             subprocess.run(['/usr/bin/strip','-S','-x',str(exe)],check=True)
             info=plistlib.loads((ROOT/'packaging/Info.plist').read_bytes())
-            info['CFBundleShortVersionString']=version;info['CFBundleVersion']=version
+            info['CFBundleShortVersionString']=version
+            info['CFBundleVersion']=bundle_version(version, os.environ.get('GITHUB_RUN_NUMBER'))
             (product/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
             iconset=stage/'OpenArchi.iconset';iconset.mkdir()
             for size in [16,32,128,256,512]:
@@ -104,7 +131,8 @@ def package(target=None):
             if saved.exists():shutil.rmtree(saved)
             shutil.copytree(product,saved)
         digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-        (output/(archive.name+'.sha256')).write_text(digest+'  '+archive.name+'\n')
+        # Force LF so the Windows build produces the same line endings as macOS.
+        (output/(archive.name+'.sha256')).write_bytes((digest+'  '+archive.name+'\n').encode('ascii'))
         print(archive.name,digest)
         return archive
 

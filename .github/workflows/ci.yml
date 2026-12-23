@@ -33,6 +33,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Cache the per-target build tree so repeat runs reuse compiled crates.
+      # The key follows matrix.target so the three platform caches stay isolated.
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      # Real-time scanning of the Cargo target and registry trees dominates the
+      # Windows build; exclude both so link/compile time is not doubled.
+      - name: Exclude Cargo directories from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $paths = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'target'),
+            (Join-Path $env:USERPROFILE '.cargo')
+          )
+          foreach ($p in $paths) {
+            if (Test-Path $p) {
+              Add-MpPreference -ExclusionPath $p
+              Write-Host "Defender exclusion added: $p"
+            }
+          }
       - name: Read Cargo version
         id: version
         shell: bash
@@ -57,16 +79,23 @@ jobs:
         run: python scripts/verify.py
       - name: Clippy diagnostics
         run: cargo clippy --locked --all-targets
+      # Packaging needs real release artifacts and always targets tag/main builds,
+      # so pull_request runs stop after verify+clippy to save runner minutes.
       - name: Build release with remapped paths
+        if: github.event_name != 'pull_request'
         run: python scripts/build-release.py --target ${{ matrix.target }}
       - name: Assemble allowlisted package
+        if: github.event_name != 'pull_request'
         run: python scripts/package.py --target ${{ matrix.target }}
       - name: Scan final package
+        if: github.event_name != 'pull_request'
         run: python scripts/audit-package.py dist
       - name: Run packaged native window
+        if: github.event_name != 'pull_request'
         shell: bash
         run: python scripts/native-smoke.py dist/OpenArchi-${{ steps.version.outputs.value }}-*.zip
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: OpenArchi-${{ matrix.target }}
           path: |
@@ -74,3 +103,30 @@ jobs:
             dist/*.sha256
             dist/native-*.json
           if-no-files-found: error
+  # Publish only for tag builds; pull_request and plain main pushes never reach
+  # here. This is a single downstream job (never inside the matrix) so the three
+  # platform artifacts are uploaded to one Release in one place.
+  release:
+    needs: platform
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach assets to the tagged release
+        uses: softprops/action-gh-release@v2
+        with:
+          # No body/body_path: keep existing release notes untouched, only add
+          # or fill in the packaged assets.
+          files: |
+            dist/*.zip
+            dist/*.sha256
+            dist/native-*.json
+          fail_on_unmatched_files: true
+          # v0.5.0-rc.1 -> prerelease; v0.5.0 -> stable.
+          prerelease: ${{ contains(github.ref_name, '-') }}
