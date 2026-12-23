@@ -7,9 +7,31 @@ use std::{
     time::Duration,
 };
 
+/// Ask the adapter to stop, give it a bounded grace period to release its
+/// listener, then force-kill. Works on every platform: the POSIX process-group
+/// signal is `cfg(unix)` and the portable `Child::kill` covers everything else,
+/// so no caller has to fall back to a POSIX-only API.
 fn terminate_adapter(child: &mut Child) {
-    // Every adapter starts in its own process group. Killing only uv leaves its
-    // Python descendant listening; never signal the application's process group.
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGTERM);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => break,
+        }
+    }
+    // Timed out (or the wait failed): force the whole adapter tree down. Every
+    // adapter starts in its own process group, so killing only uv would leave
+    // its Python descendant listening; never signal the application's group.
     #[cfg(unix)]
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
@@ -71,12 +93,25 @@ pub(super) struct McpSettings {
 }
 impl Drop for McpSettings {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            terminate_adapter(&mut child);
-        }
+        self.shutdown();
     }
 }
 impl McpSettings {
+    /// Terminate the Python MCP adapter we started and wait for it so its
+    /// loopback listener is released before the process exits. Returns a
+    /// structured, credential-free record for the exit log.
+    pub(super) fn shutdown(&mut self) -> serde_json::Value {
+        let Some(mut child) = self.child.take() else {
+            return serde_json::json!({"adapter_was_running": false});
+        };
+        let pid = child.id();
+        terminate_adapter(&mut child);
+        serde_json::json!({
+            "adapter_was_running": true,
+            "adapter_pid": pid,
+            "released_ports": [self.preferences.port],
+        })
+    }
     fn persist(&self) -> Result<(), String> {
         let directory =
             crate::platform::config_dir().ok_or("Configuration directory unavailable")?;
@@ -325,7 +360,12 @@ impl AtelierApp {
                 .arg(runtime.join("status.json"));
             command
                 .env("PYTHONDONTWRITEBYTECODE", "1")
-                .stdin(Stdio::null())
+                // A private pipe (never written) is the cross-platform parent
+                // lifeline: when this process dies the OS closes the write end,
+                // the adapter reads EOF on stdin and self-terminates instead of
+                // leaving an orphan bound to the loopback port. Never `/dev/null`,
+                // which would look like an immediate EOF and quit at startup.
+                .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(log);
             self.mcp_settings.child = Some(

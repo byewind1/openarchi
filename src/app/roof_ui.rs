@@ -1,5 +1,19 @@
 use super::*;
 
+/// Numeric roof stages keep their own display origin: the pivot/baseline start
+/// for angular modes, the first contour corner for deltas.
+fn roof_numeric_anchor(draft: crate::roof::RoofDraft) -> Option<(Point, u8)> {
+    match draft {
+        crate::roof::RoofDraft::PivotEnd { start } => Some((start, 2)),
+        crate::roof::RoofDraft::RotatedContour { rectangle, .. } => match rectangle {
+            crate::slab_creation::SlabDraft::BaselineEnd { start } => Some((start, 3)),
+            crate::slab_creation::SlabDraft::Width { start, .. } => Some((start, 4)),
+        },
+        crate::roof::RoofDraft::ContourEnd { first, .. } => Some((first, 5)),
+        _ => None,
+    }
+}
+
 impl AtelierApp {
     pub(super) fn advance_roof_input(&mut self, pointer: Point) {
         let before = self.host.document.editor.roof_draft;
@@ -46,9 +60,24 @@ impl AtelierApp {
         let angular = pivot || baseline;
         let numeric =
             angular || width || matches!(draft, Some(crate::roof::RoofDraft::ContourEnd { .. }));
+        if let Some(draft) = draft
+            && numeric
+            && let Some((anchor, stage)) = roof_numeric_anchor(draft)
+        {
+            let raw = Point::new(self.hover_point.x - anchor.x, self.hover_point.y - anchor.y);
+            let input = self.creation_tracker_buoy(ui, anchor, stage, raw, true, false, |target| {
+                draft.numeric_values(target).unwrap_or((0., 0.))
+            });
+            if input.confirm {
+                self.advance_roof_input(input.target);
+                self.reset_creation_tracker(ui);
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
         let enter =
             numeric && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers == Modifiers::NONE);
-        Frame::new()
+        let strip = Frame::new()
             .fill(PANEL_ALT)
             .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -128,5 +157,60 @@ impl AtelierApp {
                     }
                 });
             });
+        self.remember_creation_strip(ui, strip.response.rect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup() -> (Context, AtelierApp) {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        app.host.document.editor = Editor::new(Project::default());
+        app.host.document.editor.snap = false;
+        app.plan_center = Point::default();
+        app.plan_scale = 50.;
+        (ctx, app)
+    }
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+    fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))),
+                events,
+                ..Default::default()
+            },
+            |ui| app.roof_tracker(ui),
+        );
+        output.textures_delta.clear();
+    }
+    #[test]
+    fn roof_tracker_types_pivot_length_angle_with_units() {
+        let (ctx, mut app) = setup();
+        app.host.document.editor.set_tool(Tool::Roof);
+        app.host.document.editor.roof_draft = Some(crate::roof::RoofDraft::PivotEnd {
+            start: Point::new(2., 2.),
+        });
+        app.hover_point = Point::new(3., 2.);
+        frame(&ctx, &mut app, vec![]);
+        frame(&ctx, &mut app, vec![key(Key::D), Event::Text("4m".into())]);
+        frame(&ctx, &mut app, vec![key(Key::A), Event::Text("90".into())]);
+        assert!((app.tracker_a - 4.).abs() < 1e-9);
+        assert!((app.tracker_b - 90.).abs() < 1e-9);
+        frame(&ctx, &mut app, vec![key(Key::Enter)]);
+        assert!(!matches!(
+            app.host.document.editor.roof_draft,
+            Some(crate::roof::RoofDraft::PivotEnd { .. })
+        ));
     }
 }

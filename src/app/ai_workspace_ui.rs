@@ -210,6 +210,48 @@ impl AtelierApp {
             });
     }
 
+    /// Compact Simplified / Full workspace selector shown next to the
+    /// Manual/AI switch. Switching persists and safely falls back to Arrow when
+    /// the active tool is hidden by the simplified toolset.
+    pub(super) fn workspace_mode_chip(&mut self, ui: &mut Ui) {
+        let language = self.language;
+        Frame::new()
+            .fill(theme::CHROME)
+            .stroke(Stroke::new(1.0, theme::BORDER))
+            .corner_radius(theme::RADIUS_PILL)
+            .inner_margin(Margin::symmetric(3, 2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    for (mode, label) in [
+                        (crate::workbench::WorkspaceMode::Simplified, "精简模式"),
+                        (crate::workbench::WorkspaceMode::Full, "完整模式"),
+                    ] {
+                        let active = self.workspace_mode == mode;
+                        let btn = Button::new(
+                            RichText::new(language.translate(label))
+                                .small()
+                                .color(if active { Color32::WHITE } else { theme::MUTED }),
+                        )
+                        .fill(if active {
+                            theme::SELECTED_BG
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .stroke(if active {
+                            Stroke::new(1.0, theme::ACCENT)
+                        } else {
+                            Stroke::NONE
+                        })
+                        .corner_radius(theme::RADIUS_PILL);
+                        if ui.add(btn).clicked() {
+                            self.set_workspace_mode(mode);
+                        }
+                    }
+                });
+            });
+    }
+
     pub(super) fn ai_view_bar(&mut self, ui: &mut Ui) {
         let language = self.language;
         let idle = self.collaboration_switch_available();

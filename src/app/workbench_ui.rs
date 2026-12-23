@@ -50,6 +50,65 @@ pub(super) struct WorkbenchUi {
     pub(super) proposal_record: Option<crate::workbench::environment::proposal::View>,
 }
 impl AtelierApp {
+    pub(super) fn is_simplified_workspace(&self) -> bool {
+        self.workspace_mode == crate::workbench::WorkspaceMode::Simplified
+    }
+
+    /// Switch UI density, persist it, and safely fall back to Arrow when the
+    /// active tool/preview is hidden by the simplified toolset.
+    pub(super) fn set_workspace_mode(&mut self, mode: crate::workbench::WorkspaceMode) {
+        if self.workspace_mode == mode {
+            return;
+        }
+        self.workspace_mode = mode;
+        if self.is_simplified_workspace() {
+            let core_tools = [
+                Tool::Select,
+                Tool::Marquee,
+                Tool::ConceptMass,
+                Tool::Zone,
+                Tool::Wall,
+                Tool::Slab,
+                Tool::Door,
+                Tool::Window,
+                Tool::Stair,
+            ];
+            if !core_tools.contains(&self.host.document.editor.tool) {
+                self.host.document.editor.set_tool(Tool::Select);
+            }
+            let core_previews = [
+                "Opening",
+                "Section",
+                "Elevation",
+                "Grid Element",
+                "Dimension",
+                "Line",
+            ];
+            if self
+                .preview_tool
+                .as_deref()
+                .is_some_and(|name| !core_previews.contains(&name))
+            {
+                self.preview_tool = None;
+            }
+        }
+        self.persist_work_preference();
+    }
+
+    pub(super) fn persist_work_preference(&mut self) {
+        let Some(path) = self.workbench.preference_path.clone() else {
+            return;
+        };
+        let state = EnvironmentState {
+            mode: self.workbench.environment.mode,
+            workspace_mode: self.workspace_mode,
+            ai_collaboration: Some(self.ai_workspace.enabled),
+        };
+        self.workbench.preference_error = crate::workbench::preferences::save(&path, &state)
+            .err()
+            .unwrap_or_default();
+    }
+
     pub(super) fn initialize_work_mode(&mut self, directory: &std::path::Path) {
         let path = directory.join("work-mode.json");
         self.workbench.preference_error.clear();
@@ -257,12 +316,7 @@ impl AtelierApp {
             self.apply_environment_workspace(profile.workspace.clone());
             self.apply_environment_creation_presets(profile.creation_presets.clone());
         }
-        if let Some(path) = &self.workbench.preference_path {
-            self.workbench.preference_error =
-                crate::workbench::preferences::save(path, profile.base_mode)
-                    .err()
-                    .unwrap_or_default();
-        }
+        self.persist_work_preference();
     }
     pub(super) fn open_environment_configuration(&mut self) {
         self.workbench.shortcut_page = false;
@@ -438,10 +492,33 @@ impl AtelierApp {
         Ok(())
     }
 
+    /// Discard any in-flight drag preview and restore its pre-drag baseline.
+    /// Completed operations already sit in history and are left untouched;
+    /// only the transient preview that was never committed is dropped.
+    fn cancel_active_drag_preview(&mut self) {
+        if self
+            .wall_edit
+            .as_ref()
+            .is_some_and(|edit| edit.drag.is_some())
+            && let Some(edit) = self.wall_edit.take()
+            && let Some((before, _)) = edit.drag
+        {
+            self.host.document.editor.project = before;
+        }
+        if let Some((before, _, _)) = self.drag.take() {
+            self.host.document.editor.project = before;
+        }
+        self.pointer_drag = None;
+    }
+
     pub(super) fn dispatch_history(&mut self, redo: bool) {
         if self.navigation.mode != super::viewport_navigation::Mode::Edit {
             return;
         }
+        // A live drag preview mutates the working project without committing a
+        // history entry. Roll the preview back before a history step so the
+        // transient state can never be captured by the undo/redo stack.
+        self.cancel_active_drag_preview();
         let canvas_before = self.capture_task_canvas();
         let revision_before = self.host.document.editor.revision;
         let command = if redo {

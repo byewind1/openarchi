@@ -546,13 +546,43 @@ impl AtelierApp {
         self.resolve_guide_target(
             p,
             self.apply_grid_snap(p, base_target, target_kind),
-            self.host
+            self
+                .host
                 .document
                 .editor
                 .anchor
-                .or_else(|| self.host.document.editor.polyline_points.last().copied()),
+                .or_else(|| self.host.document.editor.polyline_points.last().copied())
+                .or_else(|| self.edit_session_anchor()),
             shift,
         )
+    }
+
+    /// Edit gestures keep their origin outside `editor.anchor`/`polyline_points`:
+    /// the wall reference-line drag stores the grabbed point on its own drag
+    /// state, so Shift stays orthographic without touching callers.
+    pub(super) fn edit_session_anchor(&self) -> Option<Point> {
+        // The Pet Palette node/edge drag keeps its grabbed origin on the
+        // shared WallInsert session, not on editor.anchor. Exposing it here is
+        // what lets Shift lock the axis during a Pet Palette drag.
+        if let Some(insert) = self.wall_insert.as_ref() {
+            return Some(insert.anchor);
+        }
+        let edit = self.wall_edit.as_ref()?;
+        let node = edit.node;
+        if let Some(before) = edit.drag.as_ref().map(|(before, _)| before)
+            && let Some(wall) = before
+                .elements
+                .iter()
+                .find(|element| element.id == edit.element_id)
+            && let Some((start, end)) = geometry::wall_reference_line(wall)
+        {
+            return match node {
+                Some(0) => Some(end),
+                Some(1) => Some(start),
+                _ => edit.drag.as_ref().map(|(_, origin)| *origin),
+            };
+        }
+        edit.drag.as_ref().map(|(_, origin)| *origin)
     }
 
     /// A transform uses its own edit origin, independent of creation drafts/locks.
@@ -1422,6 +1452,50 @@ mod guide_ui_tests {
         app.plan_scale = 50.;
         (ctx, app)
     }
+    fn wall_edit_session(app: &mut AtelierApp, node: Option<usize>) -> (u64, Project) {
+        let ids = app
+            .host
+            .document
+            .editor
+            .place_wall_segments(vec![(Point::new(0., 0.), Point::new(6., 0.))])
+            .unwrap();
+        let before = app.host.document.editor.project.clone();
+        app.host.document.editor.set_tool(Tool::Select);
+        app.wall_edit = Some(WallEdit {
+            element_id: ids[0],
+            model_canvas: Some(false),
+            node,
+            command: WallEditCommand::MoveNode,
+            palette_at: Pos2::ZERO,
+            insert_anchor: Point::new(3., 0.),
+            elevation: None,
+            drag: Some((before.clone(), Point::new(0., 0.))),
+            snap: None,
+            error: String::new(),
+        });
+        (ids[0], before)
+    }
+
+    #[test]
+    fn shift_axis_lock_uses_the_wall_edit_session_anchor() {
+        let (_ctx, mut app) = setup();
+        app.host.document.editor.snap = false;
+        // Grabbing the start handle keeps the end node fixed.
+        wall_edit_session(&mut app, Some(0));
+        let (target, _) = app.target(Point::new(2., 3.), true);
+        assert!((target.y - 0.).abs() < 1e-9, "{target:?}");
+        assert!((target.x - 2.).abs() < 1e-9, "{target:?}");
+        // Grabbing the end handle keeps the start node fixed.
+        app.wall_edit = None;
+        wall_edit_session(&mut app, Some(1));
+        let (target, _) = app.target(Point::new(2., 3.), true);
+        assert!((target.x - 0.).abs() < 1e-9, "{target:?}");
+        assert!((target.y - 3.).abs() < 1e-9, "{target:?}");
+        // Without Shift the raw pointer survives.
+        let (target, _) = app.target(Point::new(2., 3.), false);
+        assert!((target.y - 3.).abs() < 1e-9, "{target:?}");
+    }
+
     fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) -> egui::FullOutput {
         let mut output = ctx.run_ui(
             RawInput {

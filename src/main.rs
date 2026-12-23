@@ -72,4 +72,8 @@ impl eframe::App for NativeSmoke {
         }
         ui.ctx().request_repaint();
     }
+
+    fn on_exit(&mut self) {
+        eframe::App::on_exit(&mut self.app);
+    }
 }

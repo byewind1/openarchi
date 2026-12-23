@@ -386,7 +386,7 @@ impl AtelierApp {
                         eligible.push((e.id, points.to_vec(), arcs.to_vec(), false, 0));
                     }
                 }
-                Shape::Slab { .. } | Shape::ConceptMass { .. } => {
+                Shape::Slab { .. } | Shape::ConceptMass { .. } | Shape::Zone { .. } => {
                     let mut base = 0;
                     for ring in crate::slab_geometry::rings(e) {
                         let n = ring.points.len();
@@ -918,7 +918,11 @@ impl AtelierApp {
         (q, kind)
     }
     pub(super) fn tracker_target(&self, a: Point) -> Point {
-        if matches!(self.host.document.editor.tool, Tool::Wall | Tool::Polyline) {
+        let polygonal_zone = matches!(
+            self.host.document.editor.tool,
+            Tool::Zone | Tool::ConceptMass
+        ) && self.host.document.editor.zone_polygon;
+        if matches!(self.host.document.editor.tool, Tool::Wall | Tool::Polyline) || polygonal_zone {
             if self.host.document.editor.tool == Tool::Wall
                 && self
                     .host
@@ -3995,8 +3999,16 @@ impl AtelierApp {
                 wall_method,
                 WallGeometryMethod::Continuous | WallGeometryMethod::Polygonal
             );
+        // Zone/ConceptMass polygonal creation keeps its points on the editor's
+        // shared polyline buffer, not on `editor.anchor`. Without this fallback
+        // the tracker stayed stuck on "click a start node" after the first
+        // click even though points already existed.
+        let polygonal_zone = matches!(
+            self.host.document.editor.tool,
+            Tool::Zone | Tool::ConceptMass
+        ) && self.host.document.editor.zone_polygon;
         let tracker_anchor = self.host.document.editor.anchor.or_else(|| {
-            polyline
+            (polyline || polygonal_zone)
                 .then(|| self.host.document.editor.polyline_points.last().copied())
                 .flatten()
         });
@@ -4009,7 +4021,8 @@ impl AtelierApp {
                     ui.horizontal_wrapped(|ui| {
                         Self::label(ui, self.language.translate("TRACKER"));
                         let angular =
-                            matches!(self.host.document.editor.tool, Tool::Wall | Tool::Polyline)
+                            (matches!(self.host.document.editor.tool, Tool::Wall | Tool::Polyline)
+                                || polygonal_zone)
                                 && !rectangular;
                         let a_label = ui.label(self.language.translate(if angular {
                             if wall { "Length" } else { "Distance" }
@@ -4047,13 +4060,14 @@ impl AtelierApp {
                         }
                         ui.checkbox(&mut self.tracker_locked, self.language.translate("Lock"));
                         let enter = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-                        let action = if polyline || (chained && self.tracker_locked) {
-                            "Add point [Enter]"
-                        } else if chained {
-                            "Finish [Enter]"
-                        } else {
-                            "Create [Enter]"
-                        };
+                        let action =
+                            if polyline || polygonal_zone || (chained && self.tracker_locked) {
+                                "Add point [Enter]"
+                            } else if chained {
+                                "Finish [Enter]"
+                            } else {
+                                "Create [Enter]"
+                            };
                         if ui.button(self.language.translate(action)).clicked() || enter {
                             let target = self.tracker_target(a);
                             if polyline {

@@ -8,6 +8,7 @@ import asyncio
 import copy
 import json
 import importlib.util
+import os
 from pathlib import Path
 import anyio
 from mcp.server.lowlevel import Server
@@ -109,6 +110,24 @@ def create_server(socket_path, catalog_mode="progressive", fault_once=None, faul
     return Server('openarchi-local',version='0.4.0',on_list_tools=list_tools,on_call_tool=call_tool,get_tool_input_schema=lambda name:catalog.get(name,{}).get('inputSchema'))
 
 
+async def _watch_parent_pipe():
+    """Self-destruct when the desktop parent disconnects.
+
+    In socket/HTTP mode stdin is a private pipe the parent holds open and never
+    writes. When the parent exits or crashes the OS closes the write end, this
+    blocking read returns EOF, and we exit instead of lingering as an orphan
+    bound to the loopback port. This is never started in stdio mode, where stdin
+    is the MCP protocol channel and EOF already ends the server naturally.
+    """
+    try:
+        stream = getattr(sys.stdin, 'buffer', sys.stdin)
+        if stream is not None:
+            await anyio.to_thread.run_sync(stream.read, 1)
+    except Exception:
+        pass
+    os._exit(0)
+
+
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument('--socket',required=True);parser.add_argument('--catalog-mode',choices=['full','progressive'],default='progressive');parser.add_argument('--fault-once');parser.add_argument('--fault-request-id');parser.add_argument('--task-guard')
     parser.add_argument('--http-port', type=int)
@@ -119,6 +138,7 @@ async def main():
     if args.fault_once and (not Path(args.fault_once).is_absolute() or not Path(args.fault_once).parent.is_dir()):parser.error('absolute existing private fault directory required')
     server=create_server(args.socket,args.catalog_mode,args.fault_once,args.fault_request_id,args.task_guard)
     if args.http_port is not None:
+        asyncio.create_task(_watch_parent_pipe())
         from http_transport import serve
         await serve(server, args.http_port, args.token_file, args.status_file)
         return

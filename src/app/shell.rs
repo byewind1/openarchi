@@ -1,5 +1,13 @@
 use super::*;
 
+/// Curated plan-design toolset shown by default in production.
+pub(super) const SIMPLIFIED_SELECTION_ITEMS: usize = 2;
+pub(super) const SIMPLIFIED_DESIGN_ITEMS: usize = 8;
+pub(super) const SIMPLIFIED_VIEWPOINT_TOOLS: &[&str] = &["Section", "Elevation"];
+pub(super) const SIMPLIFIED_DOCUMENT_TOOLS: &[&str] = &["Grid Element", "Dimension", "Line"];
+/// Total entries when the Full workspace is restored (6 groups).
+pub(super) const FULL_TOOLSET_ITEM_COUNT: usize = 58;
+
 impl AtelierApp {
     pub(super) fn top(&mut self, ui: &mut Ui) {
         if Self::compact_viewport(ui.ctx()) {
@@ -627,11 +635,33 @@ impl AtelierApp {
                                     );
                                     ui.close();
                                 }
+                                if ui.button(self.language.translate("Model Audit…")).clicked() {
+                                    self.open_model_audit();
+                                    ui.close();
+                                }
+                                if ui
+                                    .button(self.language.translate("Story Elevations…"))
+                                    .clicked()
+                                {
+                                    self.open_story_elevations();
+                                    ui.close();
+                                }
                             });
                             ui.menu_button(self.language.translate("Architectural Tools"), |ui| {
-                                if let Some(command) = Self::preview_menu_items(
-                                    ui,
-                                    self.language,
+                                let commands: &[&str] = if self.is_simplified_workspace() {
+                                    &[
+                                        "Arrow",
+                                        "Marquee",
+                                        "Wall",
+                                        "Slab",
+                                        "Stair",
+                                        "Door",
+                                        "Window",
+                                        "Opening",
+                                        "Concept mass",
+                                        "Zone",
+                                    ]
+                                } else {
                                     &[
                                         "Arrow",
                                         "Marquee",
@@ -656,47 +686,52 @@ impl AtelierApp {
                                         "Morph",
                                         "Object",
                                         "Lamp",
-                                    ],
-                                ) {
+                                    ]
+                                };
+                                if let Some(command) =
+                                    Self::preview_menu_items(ui, self.language, commands)
+                                {
                                     self.activate_named_tool(&command);
                                 }
                             });
-                            ui.menu_button(
-                                self.language.translate("Structural Engineering Tools"),
-                                |ui| {
+                            if !self.is_simplified_workspace() {
+                                ui.menu_button(
+                                    self.language.translate("Structural Engineering Tools"),
+                                    |ui| {
+                                        if let Some(command) = Self::preview_menu_items(
+                                            ui,
+                                            self.language,
+                                            &[
+                                                "Support",
+                                                "Link",
+                                                "Point Load",
+                                                "Line Load",
+                                                "Surface Load",
+                                            ],
+                                        ) {
+                                            self.open_command_preview(command);
+                                        }
+                                    },
+                                );
+                                ui.menu_button(self.language.translate("MEP Tools"), |ui| {
                                     if let Some(command) = Self::preview_menu_items(
                                         ui,
                                         self.language,
                                         &[
-                                            "Support",
-                                            "Link",
-                                            "Point Load",
-                                            "Line Load",
-                                            "Surface Load",
+                                            "Duct Route",
+                                            "Pipe Route",
+                                            "Cable Route",
+                                            "Branch",
+                                            "Fitting",
+                                            "Terminal",
+                                            "Accessory",
+                                            "Equipment",
                                         ],
                                     ) {
                                         self.open_command_preview(command);
                                     }
-                                },
-                            );
-                            ui.menu_button(self.language.translate("MEP Tools"), |ui| {
-                                if let Some(command) = Self::preview_menu_items(
-                                    ui,
-                                    self.language,
-                                    &[
-                                        "Duct Route",
-                                        "Pipe Route",
-                                        "Cable Route",
-                                        "Branch",
-                                        "Fitting",
-                                        "Terminal",
-                                        "Accessory",
-                                        "Equipment",
-                                    ],
-                                ) {
-                                    self.open_command_preview(command);
-                                }
-                            });
+                                });
+                            }
                             for (group, commands) in [
                                 (
                                     "Stories and Connections",
@@ -755,29 +790,34 @@ impl AtelierApp {
                             }
 
                             ui.menu_button(self.language.translate("Documenting Tools"), |ui| {
-                                for command in [
-                                    "Section",
-                                    "Elevation",
-                                    "Interior Elevation",
-                                    "Detail",
-                                    "Worksheet",
-                                    "Camera",
-                                    "Dimension",
-                                    "Level Dimension",
-                                    "Radial Dimension",
-                                    "Angle Dimension",
-                                    "Text",
-                                    "Label",
-                                    "Grid Element",
-                                    "Fill",
-                                    "Line",
-                                    "Arc / Circle",
-                                    "Polyline",
-                                    "Spline",
-                                    "Hotspot",
-                                    "Figure",
-                                    "Drawing",
-                                ] {
+                                let commands: &[&str] = if self.is_simplified_workspace() {
+                                    &["Section", "Elevation", "Dimension", "Grid Element", "Line"]
+                                } else {
+                                    &[
+                                        "Section",
+                                        "Elevation",
+                                        "Interior Elevation",
+                                        "Detail",
+                                        "Worksheet",
+                                        "Camera",
+                                        "Dimension",
+                                        "Level Dimension",
+                                        "Radial Dimension",
+                                        "Angle Dimension",
+                                        "Text",
+                                        "Label",
+                                        "Grid Element",
+                                        "Fill",
+                                        "Line",
+                                        "Arc / Circle",
+                                        "Polyline",
+                                        "Spline",
+                                        "Hotspot",
+                                        "Figure",
+                                        "Drawing",
+                                    ]
+                                };
+                                for command in commands.iter().copied() {
                                     if ui.button(self.language.translate(command)).clicked() {
                                         if command == "Polyline" {
                                             self.activate_polyline_tool();
@@ -875,6 +915,22 @@ impl AtelierApp {
                             }
                         });
                         ui.menu_button(Self::t(self.language, "Options"), |ui| {
+                            Self::label(ui, &Self::t(self.language, "Workspace"));
+                            for (mode, label) in [
+                                (crate::workbench::WorkspaceMode::Simplified, "精简模式"),
+                                (crate::workbench::WorkspaceMode::Full, "完整模式"),
+                            ] {
+                                if ui
+                                    .selectable_label(
+                                        self.workspace_mode == mode,
+                                        Self::t(self.language, label),
+                                    )
+                                    .clicked()
+                                {
+                                    self.set_workspace_mode(mode);
+                                }
+                            }
+                            ui.separator();
                             ui.checkbox(
                                 &mut self.host.document.editor.snap,
                                 self.language.translate("Snap to geometry and grid"),
@@ -1318,6 +1374,7 @@ impl AtelierApp {
                             }
                             self.ai_access_chip(ui);
                             self.mode_switch_segmented(ui);
+                            self.workspace_mode_chip(ui);
                         });
                     });
                 });
@@ -1336,6 +1393,7 @@ impl AtelierApp {
                     ui.horizontal(|ui| {
                         if !self.in_window_menus {
                             self.mode_switch_segmented(ui);
+                            self.workspace_mode_chip(ui);
                             self.ai_access_chip(ui);
                             ui.separator();
                         }
@@ -1931,6 +1989,10 @@ impl AtelierApp {
         self.tracker_locked = false;
     }
     pub(super) fn toolbox_contents(&mut self, ui: &mut Ui) {
+        if self.is_simplified_workspace() {
+            self.simplified_toolbox_contents(ui);
+            return;
+        }
         ScrollArea::vertical().id_salt("toolbox_scroll").show(ui, |ui| {
                 self.workbench_project_navigation(ui);
                 ui.horizontal(|ui| {
@@ -2053,6 +2115,14 @@ impl AtelierApp {
                         }
                     });
                 }
+                ui.add_space(8.);
+                ui.separator();
+                if ui
+                    .button(Self::t(self.language, "切回精简模式"))
+                    .clicked()
+                {
+                    self.set_workspace_mode(crate::workbench::WorkspaceMode::Simplified);
+                }
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.label(
                         RichText::new(format!(
@@ -2066,5 +2136,202 @@ impl AtelierApp {
                     ui.separator();
                 });
                 });
+    }
+
+    /// Core plan-design toolset shown by default in production. Only a curated
+    /// slice is visible; every hidden tool remains reachable by switching to
+    /// the Full workspace.
+    fn simplified_toolbox_contents(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical()
+            .id_salt("toolbox_scroll")
+            .show(ui, |ui| {
+                self.workbench_project_navigation(ui);
+                ui.horizontal(|ui| {
+                    Self::label(ui, &Self::t(self.language, "TOOLBOX"));
+                });
+                ui.add_space(7.);
+                Self::label(ui, &Self::t(self.language, "Selection & Region"));
+                for (tool, label, key) in
+                    [(Tool::Select, "Arrow", "V"), (Tool::Marquee, "Marquee", "")]
+                {
+                    let active =
+                        self.preview_tool.is_none() && self.host.document.editor.tool == tool;
+                    if Self::toolbox_tool_row(
+                        ui,
+                        label,
+                        &Self::t(self.language, label),
+                        active,
+                        if key.is_empty() { None } else { Some(key) },
+                    ) {
+                        self.finish_measurement();
+                        self.host.document.editor.set_tool(tool);
+                        self.preview_tool = None;
+                        self.tracker_locked = false;
+                    }
+                }
+                ui.add_space(8.);
+                ui.separator();
+                ui.add_space(4.);
+                CollapsingHeader::new(Self::t(self.language, "Design"))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        for (tool, label) in [
+                            (Tool::ConceptMass, "Concept mass"),
+                            (Tool::Zone, "Zone"),
+                            (Tool::Wall, "Wall"),
+                            (Tool::Slab, "Slab"),
+                            (Tool::Door, "Door"),
+                            (Tool::Window, "Window"),
+                        ] {
+                            let active = self.preview_tool.is_none()
+                                && self.host.document.editor.tool == tool;
+                            if Self::toolbox_tool_row(
+                                ui,
+                                label,
+                                &Self::t(self.language, label),
+                                active,
+                                None,
+                            ) {
+                                self.finish_measurement();
+                                self.preview_tool = None;
+                                self.host.document.editor.set_tool(tool);
+                                self.tracker_locked = false;
+                            }
+                        }
+                        if Self::toolbox_tool_row(
+                            ui,
+                            "Opening",
+                            &Self::t(self.language, "Opening"),
+                            self.preview_tool.as_deref() == Some("Opening"),
+                            None,
+                        ) {
+                            self.activate_toolbox_named("Opening");
+                        }
+                        if Self::toolbox_tool_row(
+                            ui,
+                            "Stair",
+                            &Self::t(self.language, "Stair"),
+                            self.preview_tool.is_none()
+                                && self.host.document.editor.tool == Tool::Stair,
+                            Some("S"),
+                        ) {
+                            self.activate_stair_tool();
+                        }
+                    });
+                for (group, names) in [
+                    ("Viewpoint", SIMPLIFIED_VIEWPOINT_TOOLS),
+                    ("Document", SIMPLIFIED_DOCUMENT_TOOLS),
+                ] {
+                    ui.add_space(10.);
+                    ui.separator();
+                    ui.add_space(4.);
+                    CollapsingHeader::new(Self::t(self.language, group))
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            for name in names {
+                                let active = self.preview_tool.as_deref() == Some(*name);
+                                if Self::toolbox_tool_row(
+                                    ui,
+                                    name,
+                                    &Self::t(self.language, name),
+                                    active,
+                                    None,
+                                ) {
+                                    self.activate_toolbox_named(name);
+                                }
+                            }
+                        });
+                }
+                ui.add_space(10.);
+                ui.separator();
+                if ui
+                    .button(Self::t(self.language, "完整工具箱 (58)"))
+                    .clicked()
+                {
+                    self.set_workspace_mode(crate::workbench::WorkspaceMode::Full);
+                }
+            });
+    }
+
+    /// Activate one named toolbox entry exactly like the full toolbox does,
+    /// without duplicating each special case.
+    fn activate_toolbox_named(&mut self, name: &str) {
+        if name == "Polyline" {
+            self.activate_polyline_tool();
+            return;
+        }
+        if self.open_drafting_parameters(name) {
+            return;
+        }
+        if name == "Worksheet" {
+            self.open_worksheet_creation();
+            return;
+        }
+        if name == "Camera" {
+            self.open_camera_creation();
+            return;
+        }
+        if name == "Figure" {
+            self.open_figure_creation();
+            return;
+        }
+        if self.open_extended_viewpoint_tool(name) {
+            return;
+        }
+        self.preview_tool = Some(name.to_owned());
+        self.host.document.editor.set_tool(Tool::Select);
+        self.host.document.editor.status = format!("{name} tool selected · interface preview");
+    }
+}
+
+#[cfg(test)]
+mod workspace_mode_tests {
+    use super::*;
+
+    #[test]
+    fn simplified_toolset_is_fifteen_items_without_structural_or_mep() {
+        let count = SIMPLIFIED_SELECTION_ITEMS
+            + SIMPLIFIED_DESIGN_ITEMS
+            + SIMPLIFIED_VIEWPOINT_TOOLS.len()
+            + SIMPLIFIED_DOCUMENT_TOOLS.len();
+        assert_eq!(count, 15);
+        for hidden in [
+            "Support",
+            "Link",
+            "Point Load",
+            "Line Load",
+            "Surface Load",
+            "Duct Route",
+            "Pipe Route",
+            "Cable Route",
+            "Branch",
+            "Fitting",
+            "Terminal",
+            "Accessory",
+            "Equipment",
+        ] {
+            assert!(!SIMPLIFIED_VIEWPOINT_TOOLS.contains(&hidden));
+            assert!(!SIMPLIFIED_DOCUMENT_TOOLS.contains(&hidden));
+        }
+        assert_eq!(FULL_TOOLSET_ITEM_COUNT, 58);
+    }
+
+    #[test]
+    fn switching_to_simplified_falls_back_hidden_tool_and_preview_to_arrow() {
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        // Tests start in Full so legacy tool-button flows stay intact.
+        assert_eq!(app.workspace_mode, crate::workbench::WorkspaceMode::Full);
+        app.host.document.editor.set_tool(Tool::Column);
+        app.preview_tool = Some("Lamp".into());
+        app.set_workspace_mode(crate::workbench::WorkspaceMode::Simplified);
+        assert!(app.is_simplified_workspace());
+        assert_eq!(app.host.document.editor.tool, Tool::Select);
+        assert!(app.preview_tool.is_none());
+
+        // A core plan tool survives the switch.
+        app.host.document.editor.set_tool(Tool::Wall);
+        app.set_workspace_mode(crate::workbench::WorkspaceMode::Full);
+        app.set_workspace_mode(crate::workbench::WorkspaceMode::Simplified);
+        assert_eq!(app.host.document.editor.tool, Tool::Wall);
     }
 }

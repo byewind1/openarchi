@@ -39,8 +39,22 @@ impl AtelierApp {
             return;
         };
         let baseline = matches!(draft, crate::slab_creation::SlabDraft::BaselineEnd { .. });
+        let (anchor, stage) = match draft {
+            crate::slab_creation::SlabDraft::BaselineEnd { start } => (start, 0),
+            crate::slab_creation::SlabDraft::Width { start, .. } => (start, 1),
+        };
+        let raw = Point::new(self.hover_point.x - anchor.x, self.hover_point.y - anchor.y);
+        let input = self.creation_tracker_buoy(ui, anchor, stage, raw, true, false, |target| {
+            draft.numeric_values(target)
+        });
+        if input.confirm {
+            self.advance_rotated_slab_input(input.target);
+            self.reset_creation_tracker(ui);
+            ui.ctx().request_repaint();
+            return;
+        }
         let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers == Modifiers::NONE);
-        Frame::new()
+        let strip = Frame::new()
             .fill(PANEL_ALT)
             .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -99,6 +113,7 @@ impl AtelierApp {
                     }
                 });
             });
+        self.remember_creation_strip(ui, strip.response.rect);
     }
 }
 
@@ -316,5 +331,68 @@ impl AtelierApp {
                     }
                 });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup() -> (Context, AtelierApp) {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        app.host.document.editor = Editor::new(Project::default());
+        app.host.document.editor.snap = false;
+        app.plan_center = Point::default();
+        app.plan_scale = 50.;
+        (ctx, app)
+    }
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+    fn frame(ctx: &Context, app: &mut AtelierApp, events: Vec<Event>) -> egui::FullOutput {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))),
+                events,
+                ..Default::default()
+            },
+            |ui| app.rotated_slab_tracker(ui),
+        );
+        output.textures_delta.clear();
+        output
+    }
+    #[test]
+    fn rotated_slab_tracker_types_distance_angle_and_commits_the_baseline() {
+        let (ctx, mut app) = setup();
+        app.host.document.editor.set_tool(Tool::Slab);
+        app.host.document.editor.slab_method =
+            crate::slab_creation::SlabGeometryMethod::RotatedRectangle;
+        app.host.document.editor.click(Point::default(), 0.);
+        assert!(matches!(
+            app.host.document.editor.slab_draft,
+            Some(crate::slab_creation::SlabDraft::BaselineEnd { .. })
+        ));
+        app.hover_point = Point::new(1., 0.);
+        frame(&ctx, &mut app, vec![]);
+        frame(&ctx, &mut app, vec![key(Key::D), Event::Text("5m".into())]);
+        frame(&ctx, &mut app, vec![key(Key::A), Event::Text("30".into())]);
+        assert!((app.tracker_a - 5.).abs() < 1e-9);
+        assert!((app.tracker_b - 30.).abs() < 1e-9);
+        assert!(app.tracker_locked);
+        frame(&ctx, &mut app, vec![key(Key::Enter)]);
+        let Some(crate::slab_creation::SlabDraft::Width { start, end }) =
+            app.host.document.editor.slab_draft
+        else {
+            panic!("baseline stage must advance to width");
+        };
+        assert!((start.distance(end) - 5.).abs() < 1e-6);
+        assert!(!app.tracker_locked);
     }
 }

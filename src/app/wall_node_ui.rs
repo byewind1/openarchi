@@ -105,6 +105,7 @@ pub(super) struct WallInsert {
     slab_node: Option<usize>,
     slab_arc: bool,
     mass: bool,
+    zone: bool,
     object: bool,
     copy_drag: bool,
     object_preview: crate::gsm::edit_preview::ObjectEditPreview,
@@ -120,7 +121,7 @@ pub(super) struct WallInsert {
     edge_surface: Option<Material>,
     edge_scope: crate::slab_geometry::SlabEdgeScope,
     revision: u64,
-    anchor: Point,
+    pub(super) anchor: Point,
     split: f64,
     point: Point,
     elevation: Option<f64>,
@@ -138,6 +139,20 @@ pub(super) struct WallInsert {
     height: f64,
     corner: f64,
 }
+/// Pet Palette Shift lock: keep the dragged point on the axis (relative to the
+/// grabbed anchor) that the pointer has moved furthest along. Shared by the 3D
+/// node/edge drag; the 2D path routes through the guide-aware `target`.
+pub(super) fn axis_lock(anchor: Point, p: Point, shift: bool) -> Point {
+    if !shift {
+        return p;
+    }
+    if (p.x - anchor.x).abs() >= (p.y - anchor.y).abs() {
+        Point::new(p.x, anchor.y)
+    } else {
+        Point::new(anchor.x, p.y)
+    }
+}
+
 impl WallInsert {
     pub(super) fn set_model_plane(&mut self, z: f64, dragging: bool) {
         self.model_canvas = Some(true);
@@ -242,6 +257,19 @@ impl WallInsert {
     fn base_commands(&self) -> &'static [WallPetCommand] {
         if self.object {
             return &OBJECT_COMMANDS;
+        }
+        // A Zone is a straight-line authored space: node/edge drag, insert,
+        // offset and boolean add/subtract only. No arcs, no array/mirror tools.
+        if self.zone {
+            return &[
+                WallPetCommand::MoveNode,
+                WallPetCommand::InsertNode,
+                WallPetCommand::OffsetEdge,
+                WallPetCommand::OffsetAll,
+                WallPetCommand::AddPolygon,
+                WallPetCommand::SubtractPolygon,
+                WallPetCommand::Drag,
+            ];
         }
         if self.slab_edge.is_some() {
             if self.slab_node.is_some() {
@@ -502,10 +530,19 @@ impl WallInsert {
                 _ => None,
             };
             if let Some(change) = change {
+                let index = self.slab_node.unwrap_or(index);
                 return Ok(Some(if self.mass {
                     ReshapeCommand::MassFootprint {
                         id: self.id,
-                        index: self.slab_node.unwrap_or(index),
+                        index,
+                        change,
+                        anchor: self.anchor,
+                        point: self.point,
+                    }
+                } else if self.zone {
+                    ReshapeCommand::ZoneEdit {
+                        id: self.id,
+                        index,
                         change,
                         anchor: self.anchor,
                         point: self.point,
@@ -513,7 +550,7 @@ impl WallInsert {
                 } else {
                     ReshapeCommand::SlabEdit {
                         id: self.id,
-                        index: self.slab_node.unwrap_or(index),
+                        index,
                         change,
                         anchor: self.anchor,
                         point: self.point,
@@ -696,8 +733,10 @@ impl AtelierApp {
                     .and_then(|e| {
                         if let Some((points, _)) = crate::drafting::path_parts(&e.shape) {
                             points.get(i).copied()
-                        } else if matches!(e.shape, Shape::Slab { .. } | Shape::ConceptMass { .. })
-                        {
+                        } else if matches!(
+                            e.shape,
+                            Shape::Slab { .. } | Shape::ConceptMass { .. } | Shape::Zone { .. }
+                        ) {
                             crate::slab_geometry::rings(e)
                                 .iter()
                                 .flat_map(|r| r.points.iter())
@@ -726,7 +765,11 @@ impl AtelierApp {
         };
         let point = local.map_or(point, |v| Point::new(v.3.x, v.3.y));
         let slab = self.host.document.editor.project.elements.iter().any(|e| {
-            e.id == id && matches!(e.shape, Shape::Slab { .. } | Shape::ConceptMass { .. })
+            e.id == id
+                && matches!(
+                    e.shape,
+                    Shape::Slab { .. } | Shape::ConceptMass { .. } | Shape::Zone { .. }
+                )
         });
         if slab && dragging && node.is_none() {
             self.start_direct_pointer_drag(point);
@@ -737,7 +780,11 @@ impl AtelierApp {
 
         self.wall_edit = None;
         let slab = self.host.document.editor.project.elements.iter().any(|e| {
-            e.id == id && matches!(e.shape, Shape::Slab { .. } | Shape::ConceptMass { .. })
+            e.id == id
+                && matches!(
+                    e.shape,
+                    Shape::Slab { .. } | Shape::ConceptMass { .. } | Shape::Zone { .. }
+                )
         });
         if let Some(edit) = &mut self.wall_insert {
             edit.mass = self
@@ -748,6 +795,14 @@ impl AtelierApp {
                 .elements
                 .iter()
                 .any(|e| e.id == id && matches!(e.shape, Shape::ConceptMass { .. }));
+            edit.zone = self
+                .host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .any(|e| e.id == id && matches!(e.shape, Shape::Zone { .. }));
             if slab {
                 edit.slab_edge = edge.or(node);
                 edit.slab_node = node;
@@ -861,6 +916,7 @@ impl AtelierApp {
             slab_node: None,
             slab_arc: false,
             mass: false,
+            zone: false,
             object: false,
             copy_drag: false,
             object_preview: Default::default(),
@@ -1505,10 +1561,15 @@ impl AtelierApp {
                 edit.mass_face_distance = d;
                 edit.point_z = Some(edit.elevation.unwrap_or(0.) + n.z * d);
             } else if let Some(q) = q {
+                let shift = ui.input(|i| i.modifiers.shift);
                 edit.point = if model {
-                    q
+                    // Locally constrain the grabbed Polyline/Zone/Mass node or
+                    // edge to the dominant axis while Shift is held, mirroring
+                    // the 2D guide-aware target so the Pet Palette lock works in
+                    // both plan and 3D.
+                    axis_lock(edit.anchor, q, shift)
                 } else {
-                    self.target(q, ui.input(|i| i.modifiers.shift)).0
+                    self.target(q, shift).0
                 };
                 edit.point_z = edit.elevation;
                 if edit.mass_deformed
@@ -2821,6 +2882,32 @@ fn paint_pet_icon(p: &Painter, r: Rect, command: WallPetCommand, color: Color32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pet_palette_shift_locks_to_the_dominant_axis() {
+        let anchor = Point::new(2., 2.);
+        // Shift off: free movement.
+        assert_eq!(
+            axis_lock(anchor, Point::new(5., 3.), false),
+            Point::new(5., 3.)
+        );
+        // Mostly horizontal wins the X axis.
+        assert_eq!(
+            axis_lock(anchor, Point::new(6., 2.4), true),
+            Point::new(6., 2.)
+        );
+        // Mostly vertical wins the Y axis.
+        assert_eq!(
+            axis_lock(anchor, Point::new(2.3, 7.), true),
+            Point::new(2., 7.)
+        );
+        // A tie keeps the horizontal axis deterministically.
+        assert_eq!(
+            axis_lock(anchor, Point::new(4., 4.), true),
+            Point::new(4., 2.)
+        );
+    }
+
     fn fixture(command: WallPetCommand) -> (Project, WallInsert) {
         let mut p = Project::default();
         let id = p.add(
@@ -2846,6 +2933,7 @@ mod tests {
                 slab_node: None,
                 slab_arc: false,
                 mass: false,
+                zone: false,
                 object: false,
                 copy_drag: false,
                 object_preview: Default::default(),

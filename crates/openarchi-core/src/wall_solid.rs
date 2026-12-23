@@ -37,6 +37,8 @@ pub struct WallContext {
     pub joined_footprints: BTreeMap<u64, Vec<Point>>,
     /// Conservative neighbours, not a claim that their final solids intersect.
     pub join_candidates: BTreeMap<u64, Vec<u64>>,
+    /// Analytic trims for arc-involved ends: id -> [start, end], each `(hi, lo)`.
+    pub join_ends: std::collections::HashMap<u64, [crate::wall_join2d::EndJoin; 2]>,
     pub input_fingerprint: [u8; 32],
 }
 pub fn context(
@@ -64,9 +66,80 @@ pub fn context(
         walls.push(c);
     }
     let groups = project.layers.wall_groups(&walls);
-    let inputs: Vec<_> = walls
+    let fingerprint = context_fingerprint(project, story, &walls, &groups)?;
+    let (mut polygons, join_candidates) =
+        crate::geometry::plan_wall_polygons_with_dependencies(&walls, &groups);
+    // Apply the analytic arc-aware trims to straight footprints. Straight↔
+    // straight joins stay on the legacy pass untouched.
+    let joins = crate::wall_join2d::compute(project, story);
+    for (wall, polygon) in walls.iter().zip(polygons.iter_mut()) {
+        let Some(ends) = joins.by_id.get(&wall.id) else {
+            continue;
+        };
+        let Shape::Wall { start, end, .. } = wall.shape else {
+            continue;
+        };
+        for (slot, joint) in [(0usize, start), (1usize, end)] {
+            let Some((hi, lo)) = ends[slot] else {
+                continue;
+            };
+            override_end_corners(polygon, joint, hi, lo);
+        }
+    }
+    Ok(WallContext {
+        story,
+        joined_footprints: walls.iter().map(|w| w.id).zip(polygons).collect(),
+        join_candidates,
+        join_ends: joins.by_id,
+        input_fingerprint: fingerprint,
+    })
+}
+
+/// Replace the two polygon vertices that form one wall end with the analytic
+/// `(hi, lo)` miter corners. The two vertices are found by proximity to the
+/// joint, so extra vertices from a straight↔straight join at the other end are
+/// preserved.
+fn override_end_corners(polygon: &mut [Point], joint: Point, hi: Point, lo: Point) {
+    if polygon.len() < 4 || !hi.finite() || !lo.finite() {
+        return;
+    }
+    let mut indices: Vec<usize> = (0..polygon.len()).collect();
+    indices.sort_by(|a, b| {
+        polygon[*a]
+            .distance(joint)
+            .total_cmp(&polygon[*b].distance(joint))
+    });
+    let (i0, i1) = (indices[0], indices[1]);
+    let direct = polygon[i0].distance(hi) + polygon[i1].distance(lo);
+    let swapped = polygon[i0].distance(lo) + polygon[i1].distance(hi);
+    if direct <= swapped {
+        polygon[i0] = hi;
+        polygon[i1] = lo;
+    } else {
+        polygon[i0] = lo;
+        polygon[i1] = hi;
+    }
+}
+/// One fingerprint used by both the context builder and the derivation cache so
+/// the two never disagree. Straight walls and arc walls are hashed as separate
+/// lists (no chained-iterator tuple) to keep one monomorphization of the
+/// generic fingerprinter.
+pub fn context_fingerprint(
+    project: &Project,
+    story: u32,
+    walls: &[&Element],
+    groups: &[u8],
+) -> Result<[u8; 32], String> {
+    let arc_walls: Vec<&Element> = project
+        .elements
         .iter()
-        .zip(&groups)
+        .filter(|e| {
+            e.story == story && matches!(e.shape, Shape::Wall { .. }) && e.wall_contour.is_some()
+        })
+        .collect();
+    let straight: Vec<_> = walls
+        .iter()
+        .zip(groups)
         .map(|(e, g)| {
             (
                 e.id,
@@ -78,15 +151,22 @@ pub fn context(
             )
         })
         .collect();
-    let (polygons, join_candidates) =
-        crate::geometry::plan_wall_polygons_with_dependencies(&walls, &groups);
-    Ok(WallContext {
-        story,
-        joined_footprints: walls.iter().map(|w| w.id).zip(polygons).collect(),
-        join_candidates,
-        input_fingerprint: derived_geometry::input_fingerprint(&inputs, project.elevation(story))?,
-    })
+    let arcs: Vec<_> = arc_walls
+        .iter()
+        .map(|e| {
+            (
+                e.id,
+                &e.shape,
+                e.wall_settings
+                    .as_ref()
+                    .map(|s| (s.body_offset(e.thickness()), s.vertical_offsets())),
+                &e.wall_contour,
+            )
+        })
+        .collect();
+    derived_geometry::input_fingerprint(&(straight, arcs), project.elevation(story))
 }
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallSection {
     pub station_m: f64,
@@ -679,11 +759,50 @@ pub fn derive_from_inputs(
     }
     stations.sort_by(f64::total_cmp);
     stations.dedup_by(|a, b| (*a - *b).abs() < STATION_MERGE_M);
-    let sections: Vec<_> = stations
+    let mut sections: Vec<_> = stations
         .iter()
         .map(|&s| crate::wall_geometry::section_at(wall, s).map(|p| (s, p)))
         .collect::<Option<_>>()
         .ok_or_else(|| fail("Wall section failed".into()))?;
+    // Arc walls take their mitered end sections from the analytic join pass so
+    // the 2D plan outline and the 3D cells share the exact same trimmed ends.
+    // A miter point can sit at a later station than the immediate tessellation
+    // station; keeping that interior station would fold the first/last cell
+    // backwards, so trim the station range to the miter as well.
+    if wall.wall_contour.is_some()
+        && let Some(ends) = ctx.join_ends.get(&wall.id)
+        && sections.len() >= 2
+    {
+        let len = sections.len();
+        let station_of = |p: Point| crate::wall_geometry::project_station(wall, p).0;
+        let mut keep = vec![true; len];
+        if let Some((hi, lo)) = ends[0] {
+            sections[0].1 = (hi, lo);
+            let cut = station_of(hi).max(station_of(lo));
+            for (index, entry) in sections.iter().enumerate().skip(1) {
+                if entry.0 <= cut + 1e-9 {
+                    keep[index] = false;
+                }
+            }
+        }
+        if let Some((hi, lo)) = ends[1] {
+            sections[len - 1].1 = (hi, lo);
+            let cut = station_of(hi).min(station_of(lo));
+            for (index, entry) in sections.iter().enumerate().take(len - 1) {
+                if entry.0 >= cut - 1e-9 {
+                    keep[index] = false;
+                }
+            }
+        }
+        keep[0] = true;
+        keep[len - 1] = true;
+        let mut index = 0;
+        sections.retain(|_| {
+            let keep_entry = keep[index];
+            index += 1;
+            keep_entry
+        });
+    }
     let mut sampled_path: Vec<_> = sections.iter().map(|(_, p)| p.0).collect();
     sampled_path.extend(sections.iter().rev().map(|(_, p)| p.1));
     let plan_path = if wall.wall_contour.is_some() {
@@ -882,6 +1001,7 @@ pub fn derive_from_inputs(
                 .as_ref()
                 .map(|s| (s.body_offset(thickness), s.vertical_offsets())),
             ctx.joined_footprints.get(&wall.id),
+            ctx.join_ends.get(&wall.id),
             hole_inputs,
         ),
         base,

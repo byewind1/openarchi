@@ -206,12 +206,12 @@ fn manual_locked(element: &Element) -> GovernanceError {
     GovernanceError::new(
         "ELEMENT_MANUAL_LOCKED",
         format!(
-            "Element {} (semantic_key {key:?}) is manually locked",
+            "Element {} (semantic_key {key:?}) is manually locked; a manual_lock target is a hard rejection independent of any write grant",
             element.id
         ),
         Some(element.id),
         format!(
-            "Unlock element {} as a human (semantic_key {key:?}), or build/modify a different element instead",
+            "Unlock element {} as a human (semantic_key {key:?}), or build/modify a different element instead; re-granting AI write access does not override manual_lock",
             element.id
         ),
     )

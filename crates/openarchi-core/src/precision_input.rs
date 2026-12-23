@@ -48,6 +48,16 @@ impl LengthUnit {
             Self::Inch => 0.0254,
         }
     }
+
+    /// Convert a world length in meters into this display unit.
+    pub fn from_meters(self, meters: f64) -> f64 {
+        meters / self.meters_per_unit()
+    }
+
+    /// Convert a value in this display unit into world meters.
+    pub fn to_meters(self, value: f64) -> f64 {
+        value * self.meters_per_unit()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +65,20 @@ pub enum Quantity {
     Length(LengthUnit),
     /// Degrees; explicit `deg` and `°` suffixes mean the same unit.
     Angle,
+}
+
+impl Quantity {
+    /// Stable suffix used by the shared tracker readout.
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Length(unit) => unit.symbol(),
+            Self::Angle => "°",
+        }
+    }
+
+    pub const fn is_angle(self) -> bool {
+        matches!(self, Self::Angle)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

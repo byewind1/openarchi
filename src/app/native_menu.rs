@@ -108,6 +108,8 @@ pub(super) enum MenuAction {
     Palette(&'static str),
     /// Toolbar entry without a dedicated toolbar implementation.
     Toolbar(&'static str),
+    /// Switch the Simplified / Full workspace density.
+    WorkspaceMode(crate::workbench::WorkspaceMode),
 }
 
 struct MenuState {
@@ -1027,7 +1029,7 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
     ]);
 
     // Design.
-    let design_items = vec![
+    let mut design_items = vec![
         b.submenu_key(
             "Analysis",
             vec![b.labeled(
@@ -1042,11 +1044,15 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                 .map(|name| b.labeled(name, MenuAction::Tool(name)))
                 .collect(),
         ),
-        b.submenu_key(
+    ];
+    if !app.is_simplified_workspace() {
+        design_items.push(b.submenu_key(
             "Structural Engineering Tools",
             preview_items(&b, STRUCTURAL_TOOLS),
-        ),
-        b.submenu_key("MEP Tools", preview_items(&b, MEP_TOOLS)),
+        ));
+        design_items.push(b.submenu_key("MEP Tools", preview_items(&b, MEP_TOOLS)));
+    }
+    design_items.extend(vec![
         b.submenu_key(
             "Stories and Connections",
             preview_items(
@@ -1095,14 +1101,25 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                 ],
             ),
         ),
-    ];
+    ]);
 
     // Document.
+    let documenting: Vec<&str> = if app.is_simplified_workspace() {
+        DOCUMENTING_TOOLS
+            .iter()
+            .copied()
+            .filter(|name| {
+                ["Section", "Elevation", "Dimension", "Grid Element", "Line"].contains(name)
+            })
+            .collect()
+    } else {
+        DOCUMENTING_TOOLS.to_vec()
+    };
     let document_items = vec![
         b.labeled("Floor Plan Cut Plane…", MenuAction::FloorPlanCut),
         b.submenu_key(
             "Documenting Tools",
-            DOCUMENTING_TOOLS
+            documenting
                 .iter()
                 .map(|name| {
                     if *name == "Polyline" {
@@ -1181,6 +1198,17 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
 
     // Options.
     let options_items = vec![
+        b.checked(
+            "精简模式",
+            MenuAction::WorkspaceMode(crate::workbench::WorkspaceMode::Simplified),
+            app.is_simplified_workspace(),
+        ),
+        b.checked(
+            "完整模式",
+            MenuAction::WorkspaceMode(crate::workbench::WorkspaceMode::Full),
+            !app.is_simplified_workspace(),
+        ),
+        b.separator(),
         b.checked(
             "Snap to geometry and grid",
             MenuAction::ToggleElementSnap,
@@ -1544,7 +1572,7 @@ impl AtelierApp {
                 self.host.document.editor.previous_story,
                 self.trace_can_navigate()
             )
-        )
+        ) + &format!("|{:?}", self.workspace_mode)
     }
 
     fn perform_trace_action(&mut self, action: TraceAction) {
@@ -1850,6 +1878,7 @@ impl AtelierApp {
             }
             MenuAction::Tool(name) => self.activate_named_tool(name),
             MenuAction::Command(command) => self.open_command_preview(command.to_owned()),
+            MenuAction::WorkspaceMode(mode) => self.set_workspace_mode(mode),
             MenuAction::Palette(name) => {
                 self.host.document.editor.status = format!("Palette · {name}")
             }

@@ -97,6 +97,7 @@ pub mod worksheet;
 pub mod reshape;
 
 pub mod wall_geometry;
+pub mod wall_join2d;
 pub mod wall_solid;
 
 pub mod polyline_edit;

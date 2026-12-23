@@ -1552,6 +1552,7 @@ pub fn command_names() -> Vec<&'static str> {
             "copy_gsm",
             "patch_spatial",
             "constraint",
+            "remove",
             "story_elevation",
             "3d_style",
             "set_schedules",
@@ -2059,6 +2060,20 @@ pub fn describe(name: &str) -> Option<Value> {
             json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Put this edit in change.edits of prepare_native_change to replace the saved schedule definitions; prepare then commit/cancel with existing operation identity.","semantics":"Complete replacement of the project-bound schedule definition list (create/update/delete by list position), one shared atomic undo. Definitions store only filters (unique non-empty name; kinds from the canonical element-kind list; existing story ids); rows and quantities are always recomputed live queries over the authoritative model, never stored copies, and never a second model. Read tables with query_schedule by definition name; edit element names through patch_spatial. Saved schedules can be placed on A3 layouts through prepare_publication_change with source kind schedule (schedule_name plus optional 1-based page_index) and exported with publish_pdf; deleting or renaming a schedule still referenced by a layout is rejected atomically and names the referencing layout. No expression fields or component/surface classes; those remain explicit future work. Invalid names, unknown kinds/stories or duplicate names reject the whole batch."}),
         );
     }
+    if name == "remove" {
+        let root = schema();
+        let edit = root["$defs"]["Edit"]["oneOf"]
+            .as_array()?
+            .iter()
+            .find(|v| v["properties"]["operation"]["const"] == "remove")?
+            .clone();
+        return Some(json!({"name":name,"version":1,"native_type":false,
+            "input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),
+            "usage":"Put this object in change.edits of prepare_native_change or prepare_discovered_change as {\"operation\":\"remove\",\"targets\":[...]}. It is an edit, never a creates.geometry command.",
+            "semantics":"Delete one or many existing elements in a single atomic operation. Single and batch removal are both supported; this is not a whole-model reset and there is no one-click clear. Each target is a structured reference. Removing a host wall cascades to its hosted openings and the preview lists the affected dependencies. Any locked (manual_lock) target rejects the whole batch as a hard rejection independent of write authorization. One shared atomic transaction and Undo.",
+            "preconditions":["explicit current target and expected revision","existing element references; no locked manual_lock target","fresh context guard for context-dependent references"],
+            "effects":{"prepare":"immutable preview; no model, ID or history change","commit":"existing Editor transaction and durable operation journal","cancel":"existing preview cancellation","undo":"unchanged top transaction only"}}));
+    }
     if name == "story_elevation" {
         let root = schema();
         let edit = root["$defs"]["Edit"]["oneOf"]
@@ -2336,5 +2351,42 @@ mod contract_tests {
         assert!(text.contains("batch removal"), "{text}");
         assert!(text.contains("set_story_elevation"), "{text}");
         assert!(text.contains("Creating a new story"), "{text}");
+    }
+
+    #[test]
+    fn remove_and_story_elevation_runtime_contracts_are_non_empty() {
+        for name in ["remove", "story_elevation"] {
+            let contract = describe(name).unwrap_or_else(|| panic!("{name} contract missing"));
+            let usage = contract["usage"].as_str().unwrap_or_default();
+            let semantics = contract["semantics"].as_str().unwrap_or_default();
+            assert!(!usage.trim().is_empty(), "{name} usage must stay non-empty");
+            assert!(
+                !semantics.trim().is_empty(),
+                "{name} semantics must stay non-empty"
+            );
+            assert!(
+                contract["parameters_schema"].is_object(),
+                "{name} parameters_schema must stay present"
+            );
+        }
+        let remove = describe("remove").unwrap();
+        assert!(
+            remove["semantics"]
+                .as_str()
+                .unwrap()
+                .contains("manual_lock")
+        );
+        assert!(
+            remove["parameters_schema"]["properties"]
+                .get("targets")
+                .is_some(),
+            "remove must keep its targets parameter"
+        );
+        let story = describe("story_elevation").unwrap();
+        let props = &story["input_schema"]["properties"];
+        assert!(
+            props.get("story").is_some() && props.get("elevation").is_some(),
+            "story_elevation must keep story and elevation parameters"
+        );
     }
 }

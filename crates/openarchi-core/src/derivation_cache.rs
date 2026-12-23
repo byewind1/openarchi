@@ -240,23 +240,8 @@ impl DerivationCache {
         self.contexts.retain(|story, _| stories.contains(story));
         for (story, list) in walls {
             let groups = project.layers.wall_groups(&list);
-            let inputs: Vec<_> = list
-                .iter()
-                .zip(&groups)
-                .map(|(e, g)| {
-                    (
-                        e.id,
-                        &e.shape,
-                        e.wall_settings
-                            .as_ref()
-                            .map(|s| (s.body_offset(e.thickness()), s.vertical_offsets())),
-                        g,
-                    )
-                })
-                .collect();
-            let fingerprint =
-                derived_geometry::input_fingerprint(&inputs, project.elevation(story))
-                    .map_err(|m| failure(0, "WALL_CONTEXT_FAILED", m))?;
+            let fingerprint = wall_solid::context_fingerprint(project, story, &list, &groups)
+                .map_err(|m| failure(0, "WALL_CONTEXT_FAILED", m))?;
             if self
                 .contexts
                 .get(&story)

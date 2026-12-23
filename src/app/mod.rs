@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 mod ai_workspace_ui;
+mod audit_ui;
 mod automation_ui;
 mod beam_ui;
 mod cad_ui;
@@ -88,6 +89,7 @@ mod runtime_metrics;
 mod schedule_ui;
 mod script_ui;
 mod selection_settings_ui;
+mod story_ui;
 mod toolbox_creation_ui;
 mod viewpoint_ui;
 mod viewport_navigation;
@@ -297,6 +299,8 @@ pub struct AtelierApp {
     automation_window: bool,
     script_preview_id: Option<String>,
     mcp_settings: mcp_settings::McpSettings,
+    audit_ui: audit_ui::AuditUi,
+    story_ui: story_ui::StoryUi,
     process_ui: design_process_ui::ProcessUi,
     review_ui: design_review_ui::ReviewUi,
     research_ui: object_research_ui::ObjectResearchUi,
@@ -323,6 +327,8 @@ pub struct AtelierApp {
     pub host: crate::application_host::ApplicationHost,
     measurement_ui: measurement_ui::MeasurementUi,
     workbench: workbench_ui::WorkbenchUi,
+    /// Plan-design UI density; production defaults to Simplified, tests to Full.
+    workspace_mode: crate::workbench::WorkspaceMode,
     plugins_ui: plugins_ui::PluginUi,
     source_ui: project_sources_ui::ProjectSourcesUi,
     project_conditions_ui: ProjectConditionsUi,
@@ -418,6 +424,7 @@ pub struct AtelierApp {
     design_brief_compute_count: usize,
     branch_manager_open: bool,
     branch_confirm_switch: Option<openarchi_core::application_host::BranchTarget>,
+    branch_confirm_discard: Option<String>,
     branch_diff_view: Option<(String, openarchi_core::branch_store::BranchLiveDiff)>,
     branch_new_name: String,
     branch_error: String,
@@ -582,7 +589,10 @@ impl AtelierApp {
         app.sent_title = app.document_title();
         cc.egui_ctx
             .send_viewport_cmd(egui::ViewportCommand::Title(app.sent_title.clone()));
-        app.ai_workspace.enabled = true;
+        // Production default: manual editing in the simplified workspace unless
+        // the saved work-mode.json explicitly recorded AI collaboration.
+        app.ai_workspace.enabled = app.workbench.environment.ai_collaboration.unwrap_or(false);
+        app.workspace_mode = app.workbench.environment.workspace_mode;
         app
     }
     fn from_renderer(renderer: Option<SceneRenderer>, gpu_name: String) -> Self {
@@ -614,6 +624,8 @@ impl AtelierApp {
             automation_window: false, script_preview_id: None,
             ai_workspace: Default::default(),
             mcp_settings: Default::default(),
+            audit_ui: Default::default(),
+            story_ui: Default::default(),
             process_ui: Default::default(),
             review_ui: Default::default(),
             research_ui: Default::default(),
@@ -630,7 +642,7 @@ impl AtelierApp {
             mass_spaces_ui: Default::default(),
             reference_ui: Default::default(),
             cloud_drawing: Default::default(),
-            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
+            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), workspace_mode: crate::workbench::WorkspaceMode::Full, source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
             view: View::Plan, tab: Tab::Properties, preview_tool: None,
             preview_element_id: "OA-001".into(), preview_layer: "03 Plans - Preliminary".into(),
             preview_offset: 0.,
@@ -667,6 +679,7 @@ impl AtelierApp {
             design_brief_compute_count: 0,
             branch_manager_open: false,
             branch_confirm_switch: None,
+            branch_confirm_discard: None,
             branch_diff_view: None,
             branch_new_name: String::new(),
             branch_error: String::new(),
@@ -2205,6 +2218,14 @@ impl AtelierApp {
             self.mcp_settings.open = true;
             return;
         }
+        if command == "Model Audit…" {
+            self.open_model_audit();
+            return;
+        }
+        if command == "Story Elevations…" {
+            self.open_story_elevations();
+            return;
+        }
         if command == "AI Operations…" {
             self.automation_window = true;
             return;
@@ -2282,16 +2303,120 @@ impl AtelierApp {
             .find(|item| item.id == element.id)
             .cloned()
             .ok_or_else(|| "Element no longer exists".to_string())?;
-        let was_locked = current.manual_lock;
+        // A single target commits through the Core atomic primitive: unlock,
+        // semantic_key/scope, geometry and the new lock become ONE history
+        // entry, and a rejected step leaves no half-applied unlock behind.
+        // A real multi-selection keeps `SelectionSettings::apply`, whose
+        // relative-increment merge fans the same delta out to every target.
+        let single_target = self
+            .selection_settings
+            .as_ref()
+            .is_none_or(|settings| settings.count() <= 1);
+        if single_target {
+            self.commit_element_settings_atomic(&element, pending_key, pending_scope)?;
+        } else {
+            self.commit_selection_element_settings(
+                &mut element,
+                pending_key,
+                pending_scope,
+                current.manual_lock,
+            )?;
+        }
+        if let Some(updated) = &self.element_settings {
+            self.element_settings_semantic_key = updated.semantic_key.clone().unwrap_or_default();
+            self.element_settings_scope = updated.scope.clone().unwrap_or_default();
+        }
+        self.draft_id = None;
+        self.element_settings_error.clear();
+        self.host.document.editor.status =
+            "Element settings applied · Plan and 3D views synchronized".into();
+        Ok(())
+    }
+
+    /// One atomic settings commit for the focused element. The Core primitive
+    /// plans unlock -> semantic_key/scope -> geometry -> relock and validates
+    /// the whole candidate before committing, so a rejected round keeps both
+    /// the model and the history stack exactly as they were.
+    fn commit_element_settings_atomic(
+        &mut self,
+        element: &Element,
+        pending_key: Option<String>,
+        pending_scope: Option<String>,
+    ) -> Result<(), String> {
+        let update = openarchi_core::governance::ElementGovernanceUpdate {
+            semantic_key: Some(pending_key),
+            manual_lock: Some(element.manual_lock),
+            scope: Some(pending_scope),
+        };
+        self.host
+            .document
+            .editor
+            .apply_element_settings_atomic(
+                element,
+                update,
+                &openarchi_core::governance::MutationPolicy::human_default(),
+            )
+            .map_err(|error| error.message)?;
+        let Some(committed) = self
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            .cloned()
+        else {
+            return Ok(());
+        };
+        if let Some(source) = self.draft_source.as_mut()
+            && source.id == committed.id
+        {
+            source.semantic_key = committed.semantic_key.clone();
+            source.manual_lock = committed.manual_lock;
+            source.scope = committed.scope.clone();
+        }
+        if let Some(draft) = self.draft.as_mut()
+            && draft.id == committed.id
+        {
+            draft.semantic_key = committed.semantic_key.clone();
+            draft.manual_lock = committed.manual_lock;
+            draft.scope = committed.scope.clone();
+        }
+        if self.selection_settings.is_some() {
+            let selected = self.host.document.editor.ordered_selection_ids();
+            if selected.contains(&committed.id) {
+                self.selection_settings = crate::element_settings::SelectionSettings::new(
+                    &self.host.document.editor,
+                    committed.id,
+                    &selected,
+                )
+                .ok();
+            }
+        }
+        self.element_settings = Some(committed);
+        Ok(())
+    }
+
+    /// Multi-selection keeps the UI-layer relative-increment path: unlock,
+    /// then semantic_key/scope, then the merged geometry delta for every
+    /// target, then the new lock. Collapsing that into one history entry needs
+    /// `apply_atomic_commands` aggregation and stays out of this round.
+    fn commit_selection_element_settings(
+        &mut self,
+        element: &mut Element,
+        pending_key: Option<String>,
+        pending_scope: Option<String>,
+        was_locked: bool,
+    ) -> Result<(), String> {
         let target_locked = element.manual_lock;
         let unlocking = was_locked && !target_locked;
         let locking = !was_locked && target_locked;
-
         // Unlock first so the same round can edit geometry while the element
         // is still unblocked.
         if unlocking {
             self.apply_element_governance_fields(
-                &mut element,
+                element,
                 openarchi_core::governance::ElementGovernanceUpdate {
                     manual_lock: Some(false),
                     ..Default::default()
@@ -2301,7 +2426,7 @@ impl AtelierApp {
         }
         if pending_key != element.semantic_key || pending_scope != element.scope {
             self.apply_element_governance_fields(
-                &mut element,
+                element,
                 openarchi_core::governance::ElementGovernanceUpdate {
                     semantic_key: Some(pending_key),
                     manual_lock: None,
@@ -2324,26 +2449,13 @@ impl AtelierApp {
             .is_some_and(|item| item.manual_lock);
         let mut geometry = element.clone();
         geometry.manual_lock = current_lock;
-        let committed_matches = self
-            .host
-            .document
-            .editor
-            .project
-            .elements
-            .iter()
-            .find(|item| item.id == element.id)
-            == Some(&geometry);
-        if !committed_matches {
-            if let Some(settings) = &mut self.selection_settings {
-                settings.apply(&mut self.host.document.editor, &geometry)?;
-                self.element_settings = Some(settings.original.clone());
-            } else {
-                self.host.document.editor.replace_element(geometry)?;
-            }
+        if let Some(settings) = &mut self.selection_settings {
+            settings.apply(&mut self.host.document.editor, &geometry)?;
+            self.element_settings = Some(settings.original.clone());
         }
         if locking {
             self.apply_element_governance_fields(
-                &mut element,
+                element,
                 openarchi_core::governance::ElementGovernanceUpdate {
                     manual_lock: Some(true),
                     ..Default::default()
@@ -2351,16 +2463,48 @@ impl AtelierApp {
             )?;
             self.element_settings = Some(element.clone());
         }
-        if let Some(updated) = &self.element_settings {
-            self.element_settings_semantic_key = updated.semantic_key.clone().unwrap_or_default();
-            self.element_settings_scope = updated.scope.clone().unwrap_or_default();
-        }
-        self.draft_id = None;
-        self.element_settings_error.clear();
-        self.host.document.editor.status =
-            "Element settings applied · Plan and 3D views synchronized".into();
         Ok(())
     }
+
+    /// Cmd/Ctrl+Z is the history shortcut; the same keystroke is consumed by
+    /// `edit_shortcuts` later in this frame.
+    fn history_shortcut_requested(ctx: &Context) -> bool {
+        // Read the events rather than `input.modifiers`: a synthetic or
+        // replayed frame may carry the chord only on the key event itself.
+        ctx.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Key {
+                        key: Key::Z,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } if modifiers.command
+                )
+            })
+        })
+    }
+
+    /// A live drag keeps its own pre-drag project snapshot outside the history
+    /// stack, so Undo/Redo must never run on top of that preview: cancel and
+    /// roll it back first, then let the history command apply to the last
+    /// committed model. Previews never enter the undo stack themselves.
+    fn cancel_active_drag_before_history(&mut self) -> bool {
+        let mut cancelled = false;
+        if let Some((before, _, _)) = self.drag.take() {
+            self.host.document.editor.project = before;
+            cancelled = true;
+        }
+        if let Some(edit) = self.wall_edit.as_mut()
+            && let Some((before, _)) = edit.drag.take()
+        {
+            self.host.document.editor.project = before;
+            cancelled = true;
+        }
+        cancelled
+    }
+
     fn screen_to_ground(
         camera: &Camera,
         viewport: Rect,
@@ -2737,6 +2881,9 @@ impl AtelierApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
             self.open_command_preview("Save As…".into());
             return;
+        }
+        if Self::history_shortcut_requested(ctx) {
+            self.cancel_active_drag_before_history();
         }
         if self.edit_shortcuts(ctx) {
             return;
@@ -3457,6 +3604,8 @@ impl AtelierApp {
         self.schedule_window(&ctx);
         self.automation_window(&ctx);
         self.branch_manager_window(&ctx);
+        self.audit_ui_window(&ctx);
+        self.story_ui_window(&ctx);
         self.script_preview_window(&ctx);
         self.mcp_settings_window(&ctx);
         self.recovery_dialog(&ctx);
@@ -3564,6 +3713,10 @@ impl AtelierApp {
         let branches = self.host.list_branches();
         let mut request_switch: Option<openarchi_core::application_host::BranchTarget> = None;
         let mut request_diff: Option<String> = None;
+        let mut request_commit: Option<String> = None;
+        let mut request_discard: Option<String> = None;
+        let mut confirm_discard_now = false;
+        let mut cancel_discard = false;
         let mut request_fork = false;
         let mut confirm_now = false;
         let mut cancel_confirm = false;
@@ -3626,6 +3779,12 @@ impl AtelierApp {
                             }
                             if ui.button(language.translate("Diff")).clicked() {
                                 request_diff = Some(branch.name.clone());
+                            }
+                            if ui.button(language.translate("Discard")).clicked() {
+                                request_discard = Some(branch.name.clone());
+                            }
+                            if ui.button(language.translate("Commit")).clicked() {
+                                request_commit = Some(branch.name.clone());
                             }
                         });
                     });
@@ -3700,6 +3859,31 @@ impl AtelierApp {
                             });
                         });
                 }
+                if let Some(name) = &self.branch_confirm_discard {
+                    ui.separator();
+                    Frame::new()
+                        .fill(theme::WARNING_BG)
+                        .stroke(Stroke::new(1.0, theme::WARNING))
+                        .corner_radius(theme::RADIUS_SM)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {name}?",
+                                    language.translate("Discard branch")
+                                ))
+                                .color(Color32::WHITE),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.button(language.translate("Discard")).clicked() {
+                                    confirm_discard_now = true;
+                                }
+                                if ui.button(language.translate("Cancel")).clicked() {
+                                    cancel_discard = true;
+                                }
+                            });
+                        });
+                }
                 if !self.branch_error.is_empty() {
                     ui.colored_label(theme::ERROR, &self.branch_error);
                 }
@@ -3723,6 +3907,41 @@ impl AtelierApp {
                 }
                 Err(err) => self.branch_error = err.to_string(),
             }
+        }
+        if let Some(name) = request_commit {
+            match self.host.commit_branch(&name) {
+                Ok(result) => {
+                    self.branch_error.clear();
+                    self.branch_confirm_discard = None;
+                    self.branch_diff_view = None;
+                    self.host.document.editor.status = format!(
+                        "{}: +{} ~{} -{}",
+                        self.language.translate("Branch committed"),
+                        result.created.len(),
+                        result.updated.len(),
+                        result.removed.len()
+                    );
+                }
+                Err(err) => self.branch_error = err.to_string(),
+            }
+        }
+        if let Some(name) = request_discard {
+            self.branch_confirm_discard = Some(name);
+        }
+        if confirm_discard_now {
+            if let Some(name) = self.branch_confirm_discard.take() {
+                match self.host.discard_branch(&name) {
+                    Ok(()) => {
+                        self.branch_error.clear();
+                        self.branch_diff_view = None;
+                        self.host.document.editor.status =
+                            self.language.translate("Branch discarded").to_owned();
+                    }
+                    Err(err) => self.branch_error = err.to_string(),
+                }
+            }
+        } else if cancel_discard {
+            self.branch_confirm_discard = None;
         }
         if let Some(target) = request_switch {
             if self.has_unapplied_draft() {
@@ -3855,6 +4074,22 @@ impl eframe::App for AtelierApp {
         self.workspace(ui);
         self.runtime_sample("ui", started, ui.ctx());
     }
+
+    /// Graceful shutdown path shared by normal exit, signal-driven teardown and
+    /// error unwinding. Terminate and reap the Python MCP adapter we started so
+    /// its loopback listener cannot survive as an orphan, then emit one
+    /// structured, credential-free exit record.
+    fn on_exit(&mut self) {
+        let adapter = self.mcp_settings.shutdown();
+        let record = serde_json::json!({
+            "event": "openarchi_exit",
+            "version": env!("CARGO_PKG_VERSION"),
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "mcp_adapter": adapter,
+        });
+        eprintln!("{record}");
+    }
 }
 
 impl AtelierApp {
@@ -3964,3 +4199,167 @@ include!("../guides_ui.rs");
 include!("../grids_ui.rs");
 include!("../trace_ui.rs");
 include!("../transfer_ui.rs");
+
+#[cfg(test)]
+mod w1_atomic_settings_tests {
+    use super::*;
+
+    fn fixture() -> AtelierApp {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        let mut app = AtelierApp::from_renderer(None, "Headless test".into());
+        app.recovery_slot = None;
+        app.in_window_menus = true;
+        app.host.document.editor = Editor::new(Project::default());
+        app.plan_scale = 50.;
+        app
+    }
+
+    fn slab(app: &mut AtelierApp, x: f64, thickness: f64) -> u64 {
+        app.host.document.editor.project.add(
+            0,
+            Material::Concrete,
+            Shape::Slab {
+                min: Point::new(x, 0.),
+                max: Point::new(x + 4., 4.),
+                thickness,
+            },
+        )
+    }
+
+    fn committed(app: &AtelierApp, id: u64) -> Element {
+        app.host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|element| element.id == id)
+            .cloned()
+            .expect("element")
+    }
+
+    fn history_frame(ctx: &Context, app: &mut AtelierApp) {
+        let events = vec![
+            Event::Key {
+                key: Key::Z,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
+            Event::Key {
+                key: Key::Z,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            },
+        ];
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+            events,
+            ..Default::default()
+        };
+        app.mass_panel_raw_input(&mut input);
+        let mut output = ctx.run_ui(input, |ui| app.workspace(ui));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn single_element_settings_commit_is_one_history_entry() {
+        let mut app = fixture();
+        let id = slab(&mut app, 0., 0.2);
+        app.host.document.editor.set_selection(vec![id]);
+        app.open_element_settings();
+        app.element_settings_semantic_key = "A-101".into();
+        {
+            let settings = app.element_settings.as_mut().unwrap();
+            settings.manual_lock = true;
+            let Shape::Slab { thickness, .. } = &mut settings.shape else {
+                panic!("slab settings expected")
+            };
+            *thickness = 0.3;
+        }
+        let undo_before = app.host.document.editor.undo.len();
+        app.apply_element_settings().unwrap();
+        assert_eq!(
+            app.host.document.editor.undo.len(),
+            undo_before + 1,
+            "unlock, governance, geometry and relock must share one entry"
+        );
+        let after = committed(&app, id);
+        assert!(after.manual_lock);
+        assert_eq!(after.semantic_key.as_deref(), Some("A-101"));
+        assert_eq!(after.thickness(), 0.3);
+        // The committed element is manually locked, so the ordinary human undo
+        // must refuse to touch it; one bypassing undo still reverts the whole
+        // transaction, because it was recorded as a single entry.
+        let locked_state = app.host.document.editor.project.clone();
+        app.host.document.editor.undo();
+        assert_eq!(app.host.document.editor.project, locked_state);
+        let mut bypass = openarchi_core::governance::MutationPolicy::human_default();
+        bypass.bypass_manual_lock = true;
+        app.host.document.editor.undo_with_policy(&bypass).unwrap();
+        let restored = committed(&app, id);
+        assert!(!restored.manual_lock);
+        assert_eq!(restored.semantic_key, None);
+        assert_eq!(restored.thickness(), 0.2);
+    }
+
+    #[test]
+    fn rejected_element_settings_commit_leaves_no_half_applied_unlock() {
+        let mut app = fixture();
+        let taken = slab(&mut app, 0., 0.2);
+        let id = slab(&mut app, 10., 0.2);
+        app.host.document.editor.project.elements[0].semantic_key = Some("DUP".into());
+        app.host.document.editor.project.elements[1].manual_lock = true;
+        app.host.document.editor.set_selection(vec![id]);
+        app.open_element_settings();
+        let before = app.host.document.editor.project.clone();
+        app.element_settings_semantic_key = "DUP".into();
+        {
+            let settings = app.element_settings.as_mut().unwrap();
+            settings.manual_lock = false;
+            let Shape::Slab { thickness, .. } = &mut settings.shape else {
+                panic!("slab settings expected")
+            };
+            *thickness = 0.6;
+        }
+        assert!(app.apply_element_settings().is_err());
+        assert_eq!(app.host.document.editor.project, before);
+        assert!(committed(&app, id).manual_lock, "unlock must not leak");
+        assert!(app.host.document.editor.undo.is_empty());
+        assert_eq!(
+            app.host.document.editor.project.elements[0]
+                .semantic_key
+                .as_deref(),
+            Some("DUP")
+        );
+        assert!(app.host.document.editor.project.elements[0].id == taken);
+    }
+
+    #[test]
+    fn undo_shortcut_cancels_and_rolls_back_the_active_drag_preview() {
+        let ctx = Context::default();
+        let mut app = fixture();
+        let id = slab(&mut app, 0., 0.2);
+        app.host.document.editor.set_selection(vec![id]);
+        let pre_move = app.host.document.editor.project.clone();
+        app.host.document.editor.move_selection(Point::new(1., 0.));
+        let post_move = app.host.document.editor.project.clone();
+        assert_eq!(app.host.document.editor.undo.len(), 1);
+        app.drag = Some((post_move.clone(), Point::new(0., 0.), vec![id]));
+        let mut preview = post_move.clone();
+        if let Shape::Slab { max, .. } = &mut preview.elements[0].shape {
+            max.x += 5.;
+        }
+        app.host.document.editor.project = preview;
+        history_frame(&ctx, &mut app);
+        assert!(app.drag.is_none(), "history must cancel the drag preview");
+        assert_eq!(
+            app.host.document.editor.project, pre_move,
+            "the undo applies to the last committed model, not the preview"
+        );
+    }
+}

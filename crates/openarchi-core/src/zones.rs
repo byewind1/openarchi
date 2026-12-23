@@ -201,3 +201,134 @@ pub fn derive(
     })?;
     Ok(g)
 }
+
+impl ZoneSpec {
+    fn kernel_element(&self) -> Element {
+        let (min, max) = crate::slab_geometry::bounds(&self.outline);
+        Element {
+            worksheet: None,
+            id: 0,
+            name: String::new(),
+            story: 0,
+            material: crate::model::Material::Concrete,
+            layer: Default::default(),
+            renovation: Default::default(),
+            design_option: None,
+            wall_settings: None,
+            wall_contour: None,
+            slab_contour: Some(self.contour()),
+            opening_joinery: None,
+            semantic_key: None,
+            manual_lock: false,
+            scope: None,
+            shape: Shape::Slab {
+                min,
+                max,
+                thickness: self.height,
+            },
+        }
+    }
+    /// Straight-line only: every authored space edge is stored as a line, so a
+    /// kernel result carrying arcs is rejected instead of silently flattened.
+    fn take_kernel_contours(&mut self, mut contours: Vec<SlabContour>) -> Result<(), String> {
+        if contours.len() != 1 {
+            return Err("Editing one space cannot produce several disjoint regions".into());
+        }
+        let contour = contours.remove(0);
+        let has_arc = |ring: &SlabContour| ring.arcs.iter().any(Option::is_some);
+        if has_arc(&contour) || contour.holes.iter().any(has_arc) {
+            return Err("Space outlines are straight-line only".into());
+        }
+        self.outline = contour.points;
+        self.holes = contour.holes.into_iter().map(|hole| hole.points).collect();
+        crate::slab_geometry::validate_contour(&self.contour())
+    }
+    fn apply_kernel_change(
+        &mut self,
+        index: usize,
+        change: crate::slab_geometry::SlabChange,
+        anchor: Point,
+        point: Point,
+    ) -> Result<(), String> {
+        let contours =
+            crate::slab_geometry::changed(&self.kernel_element(), index, &change, anchor, point)?;
+        self.take_kernel_contours(contours)
+    }
+    /// Insert a vertex after `index` on the outer outline (slab kernel order).
+    pub fn insert_vertex(&mut self, index: usize, point: Point) -> Result<(), String> {
+        self.apply_kernel_change(
+            index,
+            crate::slab_geometry::SlabChange::InsertNode,
+            point,
+            point,
+        )
+    }
+    /// Move the outer-outline vertex at `index`. Moving it onto a neighbour
+    /// collapses the vertex, exactly like the slab kernel.
+    pub fn move_vertex(&mut self, index: usize, point: Point) -> Result<(), String> {
+        self.apply_kernel_change(
+            index,
+            crate::slab_geometry::SlabChange::MoveNode,
+            point,
+            point,
+        )
+    }
+    /// Remove the outer-outline vertex at `index` by collapsing it onto its
+    /// successor; the kernel still refuses to leave fewer than three vertices.
+    pub fn remove_vertex(&mut self, index: usize) -> Result<(), String> {
+        let target = *self
+            .outline
+            .get((index + 1) % self.outline.len().max(1))
+            .ok_or("Invalid edit parameters")?;
+        self.move_vertex(index, target)
+    }
+    /// Offset one straight edge. `anchor` must lie on that edge and `point` is
+    /// the dragged position; the signed distance comes from the edge normal.
+    pub fn offset_edge(&mut self, index: usize, anchor: Point, point: Point) -> Result<(), String> {
+        self.apply_kernel_change(
+            index,
+            crate::slab_geometry::SlabChange::OffsetEdge,
+            anchor,
+            point,
+        )
+    }
+    /// Offset the whole outer outline by the signed distance of `point - anchor`.
+    pub fn offset_outline(&mut self, anchor: Point, point: Point) -> Result<(), String> {
+        self.apply_kernel_change(
+            0,
+            crate::slab_geometry::SlabChange::OffsetAll,
+            anchor,
+            point,
+        )
+    }
+    /// Union the outline with a straight-line polygon.
+    pub fn union_polygon(&mut self, points: &[Point]) -> Result<(), String> {
+        self.apply_kernel_change(
+            0,
+            crate::slab_geometry::SlabChange::AddPolygon(points.to_vec()),
+            points.first().copied().unwrap_or_default(),
+            points.first().copied().unwrap_or_default(),
+        )
+    }
+    /// Subtract a straight-line polygon from the outline.
+    pub fn subtract_polygon(&mut self, points: &[Point]) -> Result<(), String> {
+        self.apply_kernel_change(
+            0,
+            crate::slab_geometry::SlabChange::SubtractPolygon(points.to_vec()),
+            points.first().copied().unwrap_or_default(),
+            points.first().copied().unwrap_or_default(),
+        )
+    }
+    /// Shared canvas entry: apply one straight-line kernel change. Arc-producing
+    /// changes are refused by `take_kernel_contours` so a space can never gain a
+    /// curved edge through direct manipulation.
+    pub fn apply_change(
+        &mut self,
+        index: usize,
+        change: crate::slab_geometry::SlabChange,
+        anchor: Point,
+        point: Point,
+    ) -> Result<(), String> {
+        self.apply_kernel_change(index, change, anchor, point)
+    }
+}

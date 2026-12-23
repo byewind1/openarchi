@@ -1,14 +1,31 @@
 //! Session write grants owned by the existing host service, independent of read revisions.
 use super::*;
 
+/// Builds a credential-free authorization refusal with a stable machine code
+/// plus a finer `denial_reason` discriminator. The top-level `code` values stay
+/// unchanged for wire compatibility; `denial_reason` lets callers tell apart the
+/// concrete causes (read-only switch, no active grant, project mismatch,
+/// revoked grant, interaction lock) without parsing prose or leaking a token.
+fn denial_error(code: &'static str, reason: &'static str, message: &str, fix_hint: &str) -> Value {
+    json!({
+        "error": {
+            "code": code,
+            "denial_reason": reason,
+            "message": message,
+            "fix_hint": fix_hint
+        }
+    })
+}
+
 /// Explains a closed write gate without leaking credentials. The service keeps a
 /// single `enabled` boolean, so the message names the three user-visible causes
 /// explicitly instead of guessing one; the managed-save path reports the third
 /// cause through its own scope codes.
 fn write_not_authorized_error() -> Value {
-    json!({
+    let mut value = json!({
         "error": {
             "code": "WRITE_NOT_AUTHORIZED",
+            "denial_reason": "read_only_or_write_switch_off",
             "message": "Write denied: the automation write gate is closed. Either the global MCP write switch is off (write_enabled=false) or the current project has not been granted AI write access.",
             "guidance": {
                 "global_write_switch": "Turn on the MCP service and its write permission in MCP Settings.",
@@ -17,7 +34,10 @@ fn write_not_authorized_error() -> Value {
             },
             "fix_hint": "Open MCP Settings, confirm both the global write switch and the current project's AI write access are enabled, then retry the original request."
         }
-    })
+    });
+    // Keep the discriminator sibling of `code` even if the literal above drifts.
+    value["error"]["denial_reason"] = json!("read_only_or_write_switch_off");
+    value
 }
 
 #[derive(Clone)]
@@ -118,23 +138,67 @@ impl ChangeService {
     }
     fn write_authorization_inner(&self, editor: &Editor, owned_modal: bool) -> Result<(), Value> {
         if self.remote_paused {
-            return Err(error("REMOTE_WRITES_PAUSED"));
+            return Err(denial_error(
+                "REMOTE_WRITES_PAUSED",
+                "paused_by_user",
+                "Write denied: a human paused remote automation for this document.",
+                "Resume remote automation in the OpenArchi UI, then retry the original request.",
+            ));
         }
         if !self.enabled {
             return Err(write_not_authorized_error());
         }
         let Some(grant) = &self.write_grant else {
-            return Err(error("WRITE_CONTEXT_NOT_BOUND"));
+            return Err(denial_error(
+                "WRITE_CONTEXT_NOT_BOUND",
+                "no_active_authorization",
+                "Write denied: no active in-memory write grant is bound to this document. Grants are memory-only and must be re-established after a restart.",
+                "Explicitly grant AI write access for the current project in MCP Settings, then retry the original request.",
+            ));
         };
-        if grant.suspended
-            || grant.target != self.read.target(editor)
-            || grant.revision != editor.revision
+        let current = self.read.target(editor);
+        if grant.suspended {
+            return Err(denial_error(
+                "WRITE_AUTHORIZATION_SUSPENDED",
+                "permission_revoked",
+                "Write denied: the write grant was suspended and must be re-granted explicitly; reading context never renews it.",
+                "Grant AI write access again for the current project, then retry the original request.",
+            ));
+        }
+        if grant.target.project_id != current.project_id {
+            return Err(denial_error(
+                "WRITE_AUTHORIZATION_SUSPENDED",
+                "project_mismatch",
+                "Write denied: the active write grant belongs to a different project. Grants never transfer across projects.",
+                "Grant AI write access for the project now in the document, then retry the original request.",
+            ));
+        }
+        if grant.target.document_session_id != current.document_session_id
+            || grant.target.instance_id != current.instance_id
         {
-            return Err(error("WRITE_AUTHORIZATION_SUSPENDED"));
+            return Err(denial_error(
+                "WRITE_AUTHORIZATION_SUSPENDED",
+                "document_switched",
+                "Write denied: the document or instance changed since the grant was issued.",
+                "Grant AI write access again for the current document, then retry the original request.",
+            ));
+        }
+        if grant.revision != editor.revision {
+            return Err(denial_error(
+                "WRITE_AUTHORIZATION_SUSPENDED",
+                "permission_revoked",
+                "Write denied: the model was edited since the grant was issued, which revokes it until re-granted.",
+                "Grant AI write access again for the current project revision, then retry the original request.",
+            ));
         }
         self.object_scope_authorization(editor)?;
         if (self.remote_interaction_blocked && !owned_modal) || editor.model_input_active() {
-            return Err(error("USER_INTERACTION_ACTIVE"));
+            return Err(denial_error(
+                "USER_INTERACTION_ACTIVE",
+                "interaction_locked",
+                "Write denied: a human interaction is in progress (dragging, a modal, or model input).",
+                "Finish or cancel the current native interaction, then retry the original request.",
+            ));
         }
         Ok(())
     }
@@ -227,11 +291,57 @@ mod tests {
     fn write_not_authorized_keeps_code_and_names_all_three_causes() {
         let value = write_not_authorized_error();
         assert_eq!(value["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        assert_eq!(
+            value["error"]["denial_reason"],
+            "read_only_or_write_switch_off"
+        );
         let text = value["error"].to_string();
         assert!(text.contains("global_write_switch"));
         assert!(text.contains("project_write_access"));
         assert!(text.contains("managed_save_scope"));
         assert!(text.contains("FILE_SCOPE_NOT_CONFIGURED"));
         assert!(!text.contains("Bearer"));
+    }
+
+    #[test]
+    fn authorization_rejections_expose_distinct_denial_reasons() {
+        use crate::editor::Editor;
+        use crate::model::Project;
+
+        let editor = Editor::new(Project::default());
+
+        // Read-only / write switch off.
+        let read_only = ChangeService::new("a".into(), false);
+        let denied = read_only.write_authorization(&editor).unwrap_err();
+        assert_eq!(denied["error"]["code"], "WRITE_NOT_AUTHORIZED");
+        assert_eq!(
+            denied["error"]["denial_reason"],
+            "read_only_or_write_switch_off"
+        );
+
+        // Enabled but no grant bound to the document yet.
+        let unbound = ChangeService::new("a".into(), true);
+        let denied = unbound.write_authorization(&editor).unwrap_err();
+        assert_eq!(denied["error"]["code"], "WRITE_CONTEXT_NOT_BOUND");
+        assert_eq!(denied["error"]["denial_reason"], "no_active_authorization");
+
+        // A model edit after the grant revokes it.
+        let mut revoked = ChangeService::new("a".into(), true);
+        revoked.authorize_current(&editor);
+        let mut edited = editor;
+        edited.revision += 1;
+        let denied = revoked.write_authorization(&edited).unwrap_err();
+        assert_eq!(denied["error"]["code"], "WRITE_AUTHORIZATION_SUSPENDED");
+        assert_eq!(denied["error"]["denial_reason"], "permission_revoked");
+
+        // A grant for one project never authorizes a different project.
+        let project_a = Editor::new(Project::default());
+        let project_b = Editor::new(Project::demo());
+        assert_ne!(project_a.project_identity(), project_b.project_identity());
+        let mut cross = ChangeService::new("a".into(), true);
+        cross.authorize_current(&project_a);
+        let denied = cross.write_authorization(&project_b).unwrap_err();
+        assert_eq!(denied["error"]["code"], "WRITE_AUTHORIZATION_SUSPENDED");
+        assert_eq!(denied["error"]["denial_reason"], "project_mismatch");
     }
 }

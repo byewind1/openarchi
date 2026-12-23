@@ -26,17 +26,17 @@
 
 ### 下载与安装
 
-当前最新预发布为 **v0.5.0-rc.1**（预发布版本，接口与行为可能在正式 0.5.0 前调整）。前往 [Releases](https://github.com/byewind1/openarchi/releases) 下载对应安装包，并对照同名 `.sha256` 文件校验：
+当前最新正式版为 **v0.5.0**。前往 [Releases](https://github.com/byewind1/openarchi/releases) 下载对应安装包，并对照同名 `.sha256` 文件校验：
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS · Apple Silicon（M 系列） | `OpenArchi-0.5.0-rc.1-macOS-arm64.zip` |
-| macOS · Intel | `OpenArchi-0.5.0-rc.1-macOS-intel.zip` |
-| Windows x64 | `OpenArchi-0.5.0-rc.1-Windows-x64.zip` |
+| macOS · Apple Silicon（M 系列） | `OpenArchi-0.5.0-macOS-arm64.zip` |
+| macOS · Intel | `OpenArchi-0.5.0-macOS-intel.zip` |
+| Windows x64 | `OpenArchi-0.5.0-Windows-x64.zip` |
 
 Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)）。包未使用发行者证书签名，SmartScreen 可能提示，请先核对下载来源与校验文件，再选择「仍要运行」。macOS：解压后将 `OpenArchi.app` 拖到「应用程序」，需要 macOS 12 或更新版本；包为本地 ad-hoc 签名、未做 Apple 公证，首次打开被拦截时可在「系统设置 → 隐私与安全性」选择「仍要打开」，或执行 `xattr -cr /Applications/OpenArchi.app` 后重开。组织设备可能有额外限制。
 
-安装后可在「关于 OpenArchi」中确认版本显示为 `0.5.0-rc.1`。
+安装后可在「关于 OpenArchi」中确认版本显示为 `0.5.0`。
 
 ### 最小上手路径
 
@@ -49,7 +49,7 @@ Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 
 
 ### 反馈
 
-这是预发布版本，完整更新与已知限制见 [0.5.0-rc.1 预发布说明](docs/更新说明-0.5.0-rc.1.md)。欢迎在 [GitHub Issues](https://github.com/byewind1/openarchi/issues) 反馈，附系统版本、处理器、复现步骤与脱敏示例，避免上传私人项目或凭据。
+这是正式版本，完整更新与已知限制见 [0.5.0 更新说明](docs/更新说明-0.5.0.md)。欢迎在 [GitHub Issues](https://github.com/byewind1/openarchi/issues) 反馈，附系统版本、处理器、复现步骤与脱敏示例，避免上传私人项目或凭据。
 
 ## 能力概览
 
@@ -94,11 +94,11 @@ Windows：解压后运行 `OpenArchi.exe`（需自备[微软 Visual C++ v14 x64 
 ## 当前边界
 
 - 项目仍是早期软件，交互和格式支持持续完善，尚不能替代成熟 BIM 软件用于生产交付。**重要项目请保留独立备份**。
-- 0.5.0-rc.1 的 IFC4 导出为只读单向导出，不提供 IFC 回读或双向同步；HLR 与 A3 出图覆盖当前支持的构件类型，复杂曲面/代理图元仍可能简化。
-- 原生项目格式随所用功能独立版本化，与软件的 `0.5.0-rc.1` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
+- 0.5.0 的 IFC4 导出为只读单向导出，不提供 IFC 回读或双向同步；HLR 与 A3 出图覆盖当前支持的构件类型，复杂曲面/代理图元仍可能简化。
+- 原生项目格式随所用功能独立版本化，与软件的 `0.5.0` 版本号不同。可读取已支持的旧格式；带新功能的文件可能无法由旧程序读取，不提供向旧格式无损降级承诺。**不宣称已实现 Archicad、IFC 或 PLN 文件的完整兼容**。
 - 本版不承诺各平台 Agent 接入能力完全相同。当前外部 CLI/MCP 适配器依赖 Unix IPC 和独立 Python 环境；Windows 桌面建模与该接入能力边界分别验证。
 
-[0.5.0-rc.1 预发布说明](docs/更新说明-0.5.0-rc.1.md) · [0.3.0 更新说明](docs/更新说明-0.3.0.md) · [0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[0.5.0 更新说明](docs/更新说明-0.5.0.md) · [0.3.0 更新说明](docs/更新说明-0.3.0.md) · [0.2.1 更新说明](docs/更新说明-0.2.1.md) · [工具箱参数与 CLI 试用说明](docs/releases/2026-11-28-工具箱源码试用说明.md) · [0.2.0 更新说明](docs/更新说明-0.2.0.md) · [构建与贡献](CONTRIBUTING.md) · [许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 反馈与愿景
 

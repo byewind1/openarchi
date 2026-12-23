@@ -43,6 +43,9 @@ pub fn contour(e: &Element) -> SlabContour {
     if let Shape::ConceptMass { spec } = &e.shape {
         return spec.contour();
     }
+    if let Shape::Zone { spec } = &e.shape {
+        return spec.contour();
+    }
     e.slab_contour.clone().unwrap_or_else(|| SlabContour {
         points: geometry::footprint(e).to_vec(),
         ..Default::default()

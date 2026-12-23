@@ -117,12 +117,26 @@ fn work_mode_preference_roundtrip_and_invalid_file_preservation() {
         WorkMode::Architecture
     );
     assert!(!directory.exists());
-    preferences::save(&path, WorkMode::SiteConcept).unwrap();
+    preferences::save(
+        &path,
+        &openarchi_core::workbench::EnvironmentState {
+            mode: WorkMode::SiteConcept,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(
         preferences::load(&path).unwrap().mode,
         WorkMode::SiteConcept
     );
-    preferences::save(&path, WorkMode::Architecture).unwrap();
+    preferences::save(
+        &path,
+        &openarchi_core::workbench::EnvironmentState {
+            mode: WorkMode::Architecture,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(
         preferences::load(&path).unwrap().mode,
         WorkMode::Architecture
@@ -134,7 +148,16 @@ fn work_mode_preference_roundtrip_and_invalid_file_preservation() {
     ] {
         std::fs::write(&path, &bad).unwrap();
         assert!(preferences::load(&path).is_err());
-        assert!(preferences::save(&path, WorkMode::SiteConcept).is_err());
+        assert!(
+            preferences::save(
+                &path,
+                &openarchi_core::workbench::EnvironmentState {
+                    mode: WorkMode::SiteConcept,
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bad);
         assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
     }
@@ -155,7 +178,16 @@ fn work_mode_write_failure_preserves_obstructing_data_and_registry_is_current() 
             .as_nanos()
     ));
     std::fs::write(&path, b"preserve existing data").unwrap();
-    assert!(preferences::save(&path.join("mode.json"), WorkMode::SiteConcept).is_err());
+    assert!(
+        preferences::save(
+            &path.join("mode.json"),
+            &openarchi_core::workbench::EnvironmentState {
+                mode: WorkMode::SiteConcept,
+                ..Default::default()
+            }
+        )
+        .is_err()
+    );
     assert_eq!(std::fs::read(&path).unwrap(), b"preserve existing data");
     std::fs::remove_file(path).unwrap();
     let mut editor = Editor::new(storage::startup_example());

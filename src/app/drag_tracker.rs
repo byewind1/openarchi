@@ -31,6 +31,7 @@ pub(super) struct DragTracker {
     external_drawing: bool,
     measurement_angle_signed: Option<f64>,
     measurement_angle_edited: bool,
+    primary_angle: bool,
 }
 impl DragTracker {
     /// CAD placements retain their external coordinate system. Their typed
@@ -120,8 +121,8 @@ impl DragTracker {
             (offset.y + edit.y - reference.y) * scale,
         ]
     }
-    fn quantity(index: usize, unit: &str) -> Quantity {
-        if index == 1 {
+    fn quantity(&self, index: usize, unit: &str) -> Quantity {
+        if index == 1 || (index == 0 && self.primary_angle) {
             Quantity::Angle
         } else {
             Quantity::Length(LengthUnit::from_symbol(unit).unwrap_or(LengthUnit::Meter))
@@ -208,7 +209,7 @@ impl DragTracker {
             self.measurement_angle_signed
                 .map(f64::abs)
                 .unwrap_or_else(|| self.values[index].unwrap_or(live[index])),
-            Self::quantity(index, unit),
+            self.quantity(index, unit),
         )
         .ok();
         true
@@ -239,7 +240,7 @@ impl DragTracker {
             }
             if let (Some(i), Some(draft)) = (self.active.filter(|i| *i >= 2), self.draft.as_ref()) {
                 self.draft =
-                    NumericDraft::new(draft.preview() + delta[i - 2], Self::quantity(i, unit)).ok();
+                    NumericDraft::new(draft.preview() + delta[i - 2], self.quantity(i, unit)).ok();
             }
         }
         self.reference = Some(reference);
@@ -347,19 +348,7 @@ impl DragTracker {
         self.coordinate_live = [live[2], live[3]];
         (offset, confirm && valid, valid)
     }
-    pub(super) fn paint(
-        &mut self,
-        ui: &mut Ui,
-        canvas: Rect,
-        pointer: Pos2,
-        offset: Point,
-        scale: f64,
-        unit: &str,
-        language: UiLanguage,
-        mode: u8,
-        allow_xy: bool,
-        overrides: &[Binding],
-    ) {
+    fn panel_size(&self, allow_xy: bool) -> Vec2 {
         let error = self.draft.as_ref().and_then(NumericDraft::error);
         let mut size = vec2(
             266.,
@@ -376,6 +365,36 @@ impl DragTracker {
             size.x = size.x.max(old.width());
             size.y = size.y.max(old.height());
         }
+        size
+    }
+    /// Always-offset placement for the creation buoy: the panel never parks
+    /// under the pointer, so a canvas click can never land inside its layer.
+    pub(super) fn buoy_rect(&self, canvas: Rect, pointer: Pos2, allow_xy: bool) -> Rect {
+        let size = self.panel_size(allow_xy);
+        Rect::from_min_size(
+            pos2(
+                (if pointer.x + 22. + size.x <= canvas.right() {
+                    pointer.x + 22.
+                } else {
+                    pointer.x - 22. - size.x
+                })
+                .min(canvas.right() - size.x)
+                .max(canvas.left()),
+                (if pointer.y + 24. + size.y <= canvas.bottom() {
+                    pointer.y + 24.
+                } else {
+                    pointer.y - 24. - size.y
+                })
+                .min(canvas.bottom() - size.y)
+                .max(canvas.top()),
+            ),
+            size,
+        )
+    }
+    /// Deterministic panel placement shared by the in-canvas paint and the
+    /// foreground buoy area, so its layer never has to cover the whole canvas.
+    pub(super) fn panel_rect(&self, canvas: Rect, pointer: Pos2, allow_xy: bool) -> Rect {
+        let size = self.panel_size(allow_xy);
         let follows = Rect::from_min_size(
             pos2(
                 (if pointer.x + 22. + size.x <= canvas.right() {
@@ -395,7 +414,7 @@ impl DragTracker {
             ),
             size,
         );
-        let rect = if let Some(old) = self
+        if let Some(old) = self
             .panel
             .filter(|old| self.active.is_some() || old.expand(10.).contains(pointer))
         {
@@ -408,7 +427,43 @@ impl DragTracker {
             )
         } else {
             follows
-        };
+        }
+    }
+    pub(super) fn paint(
+        &mut self,
+        ui: &mut Ui,
+        canvas: Rect,
+        pointer: Pos2,
+        offset: Point,
+        scale: f64,
+        unit: &str,
+        language: UiLanguage,
+        mode: u8,
+        allow_xy: bool,
+        overrides: &[Binding],
+    ) {
+        let rect = self.panel_rect(canvas, pointer, allow_xy);
+        self.paint_at(
+            ui, canvas, rect, pointer, offset, scale, unit, language, mode, allow_xy, overrides,
+        );
+    }
+    /// Paint the same controls at an explicitly placed rect (creation buoy).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint_at(
+        &mut self,
+        ui: &mut Ui,
+        canvas: Rect,
+        rect: Rect,
+        pointer: Pos2,
+        offset: Point,
+        scale: f64,
+        unit: &str,
+        language: UiLanguage,
+        mode: u8,
+        allow_xy: bool,
+        overrides: &[Binding],
+    ) {
+        let error = self.draft.as_ref().and_then(NumericDraft::error);
         let painter = ui.painter_at(canvas);
         let background = painter.add(egui::Shape::Noop);
         // Coordinate readouts were last resolved with the edit/reference context.
@@ -526,6 +581,214 @@ impl DragTracker {
                 ACCENT,
             );
         }
+    }
+}
+
+/// Reusable floating buoy shared by the fixed-strip creation tools. It owns no
+/// model state: it resolves pointer/text input into an offset in meters and lets
+/// each caller map that offset back onto its own draft fields.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct CreationTracker {
+    anchor: Option<Point>,
+    stage: u8,
+    tracker: DragTracker,
+}
+
+/// Resolved creation input. `offset` and `target` are world meters; `confirm`
+/// fires only when a value was actually entered, so a bare Enter keeps the
+/// caller's own action handling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CreationInput {
+    pub target: Point,
+    pub offset: Point,
+    pub confirm: bool,
+    pub valid: bool,
+    pub editing: bool,
+}
+
+impl CreationTracker {
+    /// Feed one frame of input. `raw` is the pointer offset from `anchor` in
+    /// meters; `stage` distinguishes draft stages whose anchor stays the same.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn update(
+        &mut self,
+        events: &[Event],
+        anchor: Point,
+        stage: u8,
+        raw: Point,
+        scale: f64,
+        unit: &str,
+        allow_xy: bool,
+        primary_angle: bool,
+        overrides: &[Binding],
+    ) -> CreationInput {
+        if self.anchor != Some(anchor) || self.stage != stage {
+            self.anchor = Some(anchor);
+            self.stage = stage;
+            self.tracker = DragTracker::default();
+        }
+        self.tracker.primary_angle = primary_angle;
+        let (offset, confirm, valid) = self
+            .tracker
+            .update(events, raw, scale, unit, anchor, None, allow_xy, overrides);
+        let editing = self.tracker.has_input();
+        CreationInput {
+            target: Point::new(anchor.x + offset.x, anchor.y + offset.y),
+            offset,
+            confirm: confirm && valid && editing,
+            valid,
+            editing,
+        }
+    }
+
+    pub(super) fn buoy_rect(&self, canvas: Rect, pointer: Pos2, allow_xy: bool) -> Rect {
+        self.tracker.buoy_rect(canvas, pointer, allow_xy)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint_at(
+        &mut self,
+        ui: &mut Ui,
+        canvas: Rect,
+        rect: Rect,
+        pointer: Pos2,
+        offset: Point,
+        scale: f64,
+        unit: &str,
+        language: UiLanguage,
+        allow_xy: bool,
+        overrides: &[Binding],
+    ) {
+        self.tracker.paint_at(
+            ui, canvas, rect, pointer, offset, scale, unit, language, 0, allow_xy, overrides,
+        );
+    }
+}
+
+const CREATION_TRACKER_ID: &str = "openarchi.creation_tracker";
+const CREATION_TRACKER_STRIP: &str = "openarchi.creation_tracker.strip";
+
+impl AtelierApp {
+    /// Run the shared buoy for an active creation draft. When the user has
+    /// entered a value, the resolved target is mapped back onto the strip's
+    /// `tracker_a/tracker_b` (via `values`) so existing preview callers stay
+    /// authoritative; `Some(input)` is always returned for an available draft.
+    ///
+    /// Compatibility trade-off: the creation strips keep their `DragValue`
+    /// fields because `src/app/ui_tests.rs` binds to those text controls as a
+    /// frozen acceptance contract. The buoy therefore complements the strip —
+    /// it is the keyboard/hover input surface while the strip stays the typed
+    /// display — instead of replacing it. Wholesale removal needs the UI test
+    /// contract to change first. The Pet Palette Shift lock
+    /// (`wall_node_ui.rs`) is likewise deferred: its `WallInsert::anchor` stays
+    /// module-private, so enabling it is a separate follow-up.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn creation_tracker_buoy(
+        &mut self,
+        ui: &mut Ui,
+        anchor: Point,
+        stage: u8,
+        raw: Point,
+        allow_xy: bool,
+        primary_angle: bool,
+        values: impl Fn(Point) -> (f64, f64),
+    ) -> CreationInput {
+        let id = Id::new(CREATION_TRACKER_ID);
+        let mut tracker = ui
+            .ctx()
+            .data(|data| data.get_temp::<CreationTracker>(id))
+            .unwrap_or_default();
+        // A focused strip field, or a pointer resting on the strip, owns the
+        // keyboard; the buoy must not double-apply that text.
+        let focused = ui.ctx().memory(|memory| memory.focused().is_some());
+        let pointer = ui.ctx().pointer_hover_pos();
+        let over_strip = pointer.is_some_and(|position| {
+            self.creation_strip_rect(ui)
+                .is_some_and(|rect| rect.expand(4.).contains(position))
+        });
+        let owns_input = !focused && !over_strip;
+        let events = if owns_input {
+            ui.input(|input| input.events.clone())
+        } else {
+            Vec::new()
+        };
+        let (scale, unit) = DragTracker::unit(
+            self.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .dimension_style,
+        );
+        let overrides = self.shortcut_overrides().to_vec();
+        let input = tracker.update(
+            &events,
+            anchor,
+            stage,
+            raw,
+            scale,
+            unit,
+            allow_xy,
+            primary_angle,
+            &overrides,
+        );
+        // A focused strip field is the current editor; never fight it.
+        if input.valid && input.editing && owns_input {
+            let (a, b) = values(input.target);
+            self.tracker_a = a;
+            self.tracker_b = b;
+            self.tracker_locked = true;
+        }
+        let canvas = ui.max_rect();
+        if let Some(pointer) = pointer.filter(|_| !over_strip) {
+            let language = self.language;
+            let ctx = ui.ctx().clone();
+            // The foreground area covers only the buoy itself: a full-canvas
+            // layer would swallow clicks meant for the plan canvas below.
+            let panel = tracker.buoy_rect(canvas, pointer, allow_xy);
+            let area = panel.expand(8.);
+            egui::Area::new(Id::new("openarchi.creation_tracker.buoy"))
+                .order(Order::Foreground)
+                .fixed_pos(area.min)
+                .show(&ctx, |ui| {
+                    ui.set_min_size(area.size());
+                    tracker.paint_at(
+                        ui,
+                        canvas,
+                        panel,
+                        pointer,
+                        input.offset,
+                        scale,
+                        unit,
+                        language,
+                        allow_xy,
+                        &overrides,
+                    );
+                });
+        }
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id, tracker.clone()));
+        input
+    }
+
+    /// The fixed strip keeps its rect across frames so the buoy can yield the
+    /// keyboard and the paint layer whenever the pointer rests on it.
+    pub(super) fn remember_creation_strip(&self, ui: &Ui, rect: Rect) {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(Id::new(CREATION_TRACKER_STRIP), rect));
+    }
+
+    fn creation_strip_rect(&self, ui: &Ui) -> Option<Rect> {
+        ui.ctx()
+            .data(|data| data.get_temp::<Rect>(Id::new(CREATION_TRACKER_STRIP)))
+    }
+
+    /// Drop the buoy state after a committed stage so the next stage starts
+    /// from live pointer values instead of the previous lock.
+    pub(super) fn reset_creation_tracker(&self, ui: &Ui) {
+        let id = Id::new(CREATION_TRACKER_ID);
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id, CreationTracker::default()));
     }
 }
 
@@ -698,6 +961,136 @@ mod precision_drag_protocol_tests {
         );
         assert!(valid && confirmed);
         close(p, Point::new(6., 8.));
+    }
+}
+
+#[cfg(test)]
+mod creation_tracker_tests {
+    use super::*;
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+    fn text(value: &str) -> Event {
+        Event::Text(value.into())
+    }
+    fn close(a: Point, b: Point) {
+        assert!(a.distance(b) < 1e-9, "{a:?} != {b:?}");
+    }
+    fn anchor() -> Point {
+        Point::new(10., 20.)
+    }
+
+    fn run(
+        tracker: &mut CreationTracker,
+        events: &[Event],
+        raw: Point,
+        scale: f64,
+        unit: &str,
+        stage: u8,
+    ) -> CreationInput {
+        tracker.update(events, anchor(), stage, raw, scale, unit, true, false, &[])
+    }
+
+    #[test]
+    fn creation_tracker_distance_angle_locks_and_confirms_from_pointer() {
+        let mut tracker = CreationTracker::default();
+        let raw = Point::new(1., 0.);
+        let input = run(
+            &mut tracker,
+            &[key(Key::D), text("2m")],
+            raw,
+            1000.,
+            "mm",
+            0,
+        );
+        assert!(input.valid && input.editing && !input.confirm);
+        close(input.target, Point::new(12., 20.));
+        let input = run(
+            &mut tracker,
+            &[key(Key::A), text("90")],
+            raw,
+            1000.,
+            "mm",
+            0,
+        );
+        close(input.target, Point::new(10., 22.));
+        let input = run(&mut tracker, &[key(Key::Enter)], raw, 1000., "mm", 0);
+        assert!(input.confirm && input.valid);
+        close(input.target, Point::new(10., 22.));
+    }
+
+    #[test]
+    fn creation_tracker_xy_fields_convert_units_and_tab_between_families() {
+        let mut tracker = CreationTracker::default();
+        let raw = Point::new(1., 0.);
+        let input = run(
+            &mut tracker,
+            &[key(Key::X), text("2500")],
+            raw,
+            1000.,
+            "mm",
+            0,
+        );
+        close(input.target, Point::new(12.5, 20.));
+        let input = run(
+            &mut tracker,
+            &[key(Key::Tab), text("1ft")],
+            raw,
+            1000.,
+            "mm",
+            0,
+        );
+        assert!(input.valid);
+        close(input.target, Point::new(12.5, 20.3048));
+        let input = run(&mut tracker, &[key(Key::Enter)], raw, 1000., "mm", 0);
+        assert!(input.confirm);
+        close(input.target, Point::new(12.5, 20.3048));
+    }
+
+    #[test]
+    fn creation_tracker_stage_change_resets_stale_locks() {
+        let mut tracker = CreationTracker::default();
+        let raw = Point::new(1., 0.);
+        let input = run(
+            &mut tracker,
+            &[key(Key::D), text("3m"), key(Key::Enter)],
+            raw,
+            1000.,
+            "mm",
+            0,
+        );
+        assert!(input.confirm);
+        let input = run(&mut tracker, &[], raw, 1000., "mm", 1);
+        assert!(!input.editing && !input.confirm);
+        close(input.target, Point::new(11., 20.));
+    }
+
+    #[test]
+    fn creation_tracker_primary_angle_reads_signed_magnitude() {
+        let mut tracker = CreationTracker::default();
+        let raw = Point::new(30., 0.);
+        let input = tracker.update(&[text("30")], anchor(), 10, raw, 1., "°", false, true, &[]);
+        assert!(input.valid && input.editing);
+        close(input.target, Point::new(40., 20.));
+        let input = tracker.update(
+            &[key(Key::Enter)],
+            anchor(),
+            10,
+            raw,
+            1.,
+            "°",
+            false,
+            true,
+            &[],
+        );
+        assert!(input.confirm);
+        assert!((input.offset.x - 30.).abs() < 1e-9);
     }
 }
 

@@ -52,6 +52,16 @@ pub enum ReshapeCommand {
         anchor: Point,
         point: Point,
     },
+    /// Direct straight-line polygon edit of one authored Zone outline. Reuses
+    /// the same slab kernel as SlabEdit/MassFootprint; arc-producing changes are
+    /// rejected by the zone adapter, so spaces stay linear.
+    ZoneEdit {
+        id: u64,
+        index: usize,
+        change: crate::slab_geometry::SlabChange,
+        anchor: Point,
+        point: Point,
+    },
     InsertSlabNode {
         id: u64,
         edge: usize,
@@ -610,6 +620,26 @@ fn candidate_validated(
                 }
             }
             ids
+        }
+        ReshapeCommand::ZoneEdit {
+            id,
+            index,
+            change,
+            anchor,
+            point,
+        } => {
+            editable(&p, &[*id], true)?;
+            let element = p
+                .elements
+                .iter_mut()
+                .find(|e| e.id == *id)
+                .ok_or("Element not found")?;
+            let Shape::Zone { spec } = &mut element.shape else {
+                return Err("Select a Zone to edit its outline".into());
+            };
+            spec.apply_change(*index, change.clone(), *anchor, *point)?;
+            element.slab_contour = None;
+            vec![*id]
         }
         ReshapeCommand::InsertSlabNode { id, edge, point } => {
             editable(&p, &[*id], true)?;
@@ -1350,6 +1380,100 @@ mod tests {
             },
         )
     }
+    #[test]
+    fn zone_direct_polygon_edit_stays_linear_and_previews_outside_undo() {
+        use crate::slab_geometry::SlabChange;
+        use crate::zones::ZoneSpec;
+        let spec = ZoneSpec {
+            surface: Default::default(),
+            purpose: "studio".into(),
+            outline: vec![
+                Point::new(0., 0.),
+                Point::new(4., 0.),
+                Point::new(4., 3.),
+                Point::new(0., 3.),
+            ],
+            holes: vec![],
+            height: 3.0,
+            bottom_offset: 0.0,
+            label_position: None,
+        };
+        let mut p = Project::default();
+        let id = p.add(0, Material::Concrete, Shape::Zone { spec });
+        let mut editor = Editor::new(p);
+        let outline = |editor: &Editor| {
+            let element = editor.project.elements.iter().find(|e| e.id == id).unwrap();
+            let Shape::Zone { spec } = &element.shape else {
+                panic!("still a zone")
+            };
+            spec.outline.clone()
+        };
+        // A drag preview never mutates the model or the undo stack.
+        let move_node = ReshapeCommand::ZoneEdit {
+            id,
+            index: 1,
+            change: SlabChange::MoveNode,
+            anchor: Point::new(4., 0.),
+            point: Point::new(5., 0.),
+        };
+        let before = editor.project.clone();
+        let preview = editor.preview_reshape(&move_node).unwrap().0;
+        assert_eq!(editor.project, before);
+        assert!(editor.undo.is_empty());
+        assert!(
+            outline(&Editor::new(preview))
+                .iter()
+                .any(|p| p.distance(Point::new(5., 0.)) < 1e-6)
+        );
+        // Releasing commits exactly one undoable transaction.
+        editor.reshape(move_node).unwrap();
+        assert_eq!(editor.undo.len(), 1);
+        assert!(
+            outline(&editor)
+                .iter()
+                .any(|p| p.distance(Point::new(5., 0.)) < 1e-6)
+        );
+        // Insert a node on the first straight edge.
+        editor
+            .reshape(ReshapeCommand::ZoneEdit {
+                id,
+                index: 0,
+                change: SlabChange::InsertNode,
+                anchor: Point::new(0., 0.),
+                point: Point::new(2., 0.),
+            })
+            .unwrap();
+        // Boolean add then subtract a disjoint straight polygon.
+        let square = vec![
+            Point::new(10., 10.),
+            Point::new(12., 10.),
+            Point::new(12., 12.),
+            Point::new(10., 12.),
+        ];
+        // A union that would create a second disjoint region is refused by the
+        // single-contour rule, proving the kernel guards topology.
+        assert!(
+            editor
+                .reshape(ReshapeCommand::ZoneEdit {
+                    id,
+                    index: 0,
+                    change: SlabChange::AddPolygon(square.clone()),
+                    anchor: square[0],
+                    point: square[0],
+                })
+                .is_err()
+        );
+        // Arc-producing changes are refused so a space never gains a curved edge.
+        let arc = editor.reshape(ReshapeCommand::ZoneEdit {
+            id,
+            index: 0,
+            change: SlabChange::Fillet(0.2),
+            anchor: Point::new(0., 0.),
+            point: Point::new(0., 0.),
+        });
+        assert!(arc.is_err(), "zone must stay straight-line only");
+    }
+
     #[test]
     fn trapezoid_node_splits_rotated_reference_shares_width_and_rehosts_openings() {
         let mut p = Project::default();

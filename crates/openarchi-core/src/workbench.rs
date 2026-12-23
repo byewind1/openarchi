@@ -283,9 +283,32 @@ impl WorkbenchCommand {
     }
 }
 
-#[derive(Default)]
+/// UI density: `Simplified` exposes only the core plan-design toolset while
+/// `Full` restores every tool. Independent of the workbench `WorkMode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceMode {
+    #[default]
+    Simplified,
+    Full,
+}
+impl WorkspaceMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Simplified => "Simplified",
+            Self::Full => "Full",
+        }
+    }
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct EnvironmentState {
     pub mode: WorkMode,
+    /// Persisted workspace density; defaults to the simplified plan-design UI.
+    pub workspace_mode: WorkspaceMode,
+    /// `None` means "no explicit choice yet"; the app then opens in manual
+    /// editing. `Some(true)` restores an explicitly saved AI collaboration mode.
+    pub ai_collaboration: Option<bool>,
 }
 impl EnvironmentState {
     /// Switching a profile deliberately has no document parameter.

@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,26 @@ import threading
 import unittest
 
 READ_TIMEOUT = 120
+ADAPTER_PORTS = (17890, 17891)
+
+
+def assert_no_residual_listener(port):
+    """Fail if anything still accepts loopback connections on `port`.
+
+    A freshly bound socket wins only when no other socket is LISTENing on the
+    address; an active listener holds the port and the bind raises. This is the
+    same probe style the POSIX host tests use and is skipped on Windows.
+    """
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        probe.bind(('127.0.0.1', port))
+    except OSError as exc:
+        raise AssertionError(
+            'port %d still has a residual LISTEN after adapter exit: %s'
+            % (port, exc))
+    finally:
+        probe.close()
 
 REPO = Path(__file__).resolve().parents[2]
 MCP = REPO / 'scripts' / 'openarchi-mcp.py'
@@ -242,6 +263,9 @@ class P7V050McpE2ETest(unittest.TestCase):
                 self.assertTrue((cp_dir / f'mcp_{ch}.png').is_file())
         finally:
             client.close()
+            if os.name == 'posix':
+                for port in ADAPTER_PORTS:
+                    assert_no_residual_listener(port)
             shutil.rmtree(root, ignore_errors=True)
 
 

@@ -1,9 +1,10 @@
 //! Versioned request adapter. Geometry and transactions stay in ModelCommand/Editor.
-use super::{ChangeError, PreparedChange, error};
+use super::{ChangeError, PreparedChange, error, governance_error};
 use crate::{
     command::ModelCommand,
     editor::Editor,
-    model::{Element, Point, Shape},
+    governance::{ElementGovernanceUpdate, MutationPolicy},
+    model::{Element, Point, Project, Shape},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -476,5 +477,276 @@ impl Editor {
             );
         }
         Ok((commands, names))
+    }
+}
+
+/// One ordered step of an atomic transaction plus the governance authority it
+/// needs: governance toggles may be performed by a lock toggler, geometry needs
+/// an unlocked target or an explicit bypass.
+/// One ordered step of an atomic element-settings transaction. Governance
+/// steps write only `semantic_key`/`manual_lock`/`scope` directly, because the
+/// legacy lock guard in `Editor::apply` refuses any UpdateElement on a locked
+/// element before validation can even run; geometry steps still go through the
+/// full validated UpdateElement path.
+enum AtomicStep {
+    Governance(Element),
+    Geometry(Element),
+}
+impl AtomicStep {
+    fn command(&self) -> ModelCommand {
+        ModelCommand::UpdateElement {
+            element: match self {
+                Self::Governance(element) | Self::Geometry(element) => element.clone(),
+            },
+        }
+    }
+    fn governance_only_toggle(&self) -> bool {
+        matches!(self, Self::Governance(_))
+    }
+}
+fn permissive_candidate_policy() -> MutationPolicy {
+    let mut policy = MutationPolicy::human_default();
+    policy.bypass_manual_lock = true;
+    policy
+}
+fn validated_governance(
+    update: &ElementGovernanceUpdate,
+) -> Result<ElementGovernanceUpdate, ChangeError> {
+    let semantic_key = match &update.semantic_key {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(raw)) => Some(Some(
+            crate::governance::validate_semantic_key(raw).map_err(governance_error)?,
+        )),
+    };
+    let scope = match &update.scope {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(raw)) => Some(Some(
+            crate::governance::validate_scope(raw).map_err(governance_error)?,
+        )),
+    };
+    Ok(ElementGovernanceUpdate {
+        semantic_key,
+        manual_lock: update.manual_lock,
+        scope,
+    })
+}
+fn changed_element_ids(before: &Project, after: &Project) -> Vec<u64> {
+    let mut ids: Vec<u64> = after
+        .elements
+        .iter()
+        .filter(|element| {
+            before
+                .elements
+                .iter()
+                .find(|old| old.id == element.id)
+                .is_none_or(|old| old != *element)
+        })
+        .map(|element| element.id)
+        .collect();
+    ids.extend(
+        before
+            .elements
+            .iter()
+            .filter(|old| !after.elements.iter().any(|element| element.id == old.id))
+            .map(|old| old.id),
+    );
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+impl Editor {
+    /// Ordered command plan for one atomic element-settings transaction:
+    /// unlock, then semantic_key/scope, then geometry, then the new lock.
+    /// Read-only; the live project, history and revision stay untouched.
+    ///
+    /// Do not feed this plan into [`Self::apply_atomic_commands`]: when the
+    /// target is manually locked the plan contains geometry steps, and that
+    /// entry point refuses them through the governance gate
+    /// (`governance.rs` lock check). Commit the plan with
+    /// [`Self::apply_element_settings_atomic`], which re-checks every step
+    /// against the state it will run on. An unchanged plan is an empty `Vec`
+    /// here, while `apply_atomic_commands` reports the same situation as an
+    /// `Err` with code `NO_CHANGE`.
+    pub fn element_settings_atomic_commands(
+        &self,
+        element: &Element,
+        governance: &ElementGovernanceUpdate,
+    ) -> Result<Vec<ModelCommand>, ChangeError> {
+        Ok(self
+            .plan_element_settings_atomic(element, governance)?
+            .into_iter()
+            .map(|step| step.command())
+            .collect())
+    }
+    fn plan_element_settings_atomic(
+        &self,
+        element: &Element,
+        governance: &ElementGovernanceUpdate,
+    ) -> Result<Vec<AtomicStep>, ChangeError> {
+        let governance = validated_governance(governance)?;
+        let current = self
+            .project
+            .elements
+            .iter()
+            .find(|item| item.id == element.id)
+            .cloned()
+            .ok_or_else(|| {
+                error(
+                    "ELEMENT_NOT_FOUND",
+                    format!("Element {} no longer exists", element.id),
+                )
+            })?;
+        let mut steps = Vec::new();
+        let mut state = current.clone();
+        if current.manual_lock && !element.manual_lock {
+            state.manual_lock = false;
+            steps.push(AtomicStep::Governance(state.clone()));
+        }
+        let key = match &governance.semantic_key {
+            None => state.semantic_key.clone(),
+            Some(value) => value.clone(),
+        };
+        let scope = match &governance.scope {
+            None => state.scope.clone(),
+            Some(value) => value.clone(),
+        };
+        if key != state.semantic_key || scope != state.scope {
+            state.semantic_key = key;
+            state.scope = scope;
+            steps.push(AtomicStep::Governance(state.clone()));
+        }
+        let mut geometry = element.clone();
+        geometry.id = current.id;
+        geometry.semantic_key = state.semantic_key.clone();
+        geometry.scope = state.scope.clone();
+        geometry.manual_lock = state.manual_lock;
+        if geometry != state {
+            state = geometry;
+            steps.push(AtomicStep::Geometry(state.clone()));
+        }
+        if !state.manual_lock && element.manual_lock {
+            state.manual_lock = true;
+            steps.push(AtomicStep::Governance(state));
+        }
+        Ok(steps)
+    }
+    /// Commit unlock -> governance -> geometry -> relock as ONE history entry.
+    /// Each step is governance-checked against the state it will run on, the
+    /// candidate run validates geometry, and a rejected commit restores the
+    /// complete baseline, so a failure never leaves a partial write.
+    pub fn apply_element_settings_atomic(
+        &mut self,
+        element: &Element,
+        governance: ElementGovernanceUpdate,
+        policy: &MutationPolicy,
+    ) -> Result<Vec<u64>, ChangeError> {
+        let steps = self.plan_element_settings_atomic(element, &governance)?;
+        if steps.is_empty() {
+            return Ok(Vec::new());
+        }
+        let before = self.project.clone();
+        let mut candidate = Editor::new(before.clone());
+        candidate.set_mutation_policy(permissive_candidate_policy());
+        candidate.gsm_creation_context = Some(
+            self.gsm_creation_context
+                .clone()
+                .unwrap_or_else(|| self.project_identity().to_owned()),
+        );
+        let id = element.id;
+        let mut state = before.clone();
+        for step in steps {
+            crate::governance::check_element_mutation(
+                &state,
+                id,
+                policy,
+                step.governance_only_toggle(),
+            )
+            .map_err(governance_error)?;
+            match &step {
+                AtomicStep::Governance(next) => {
+                    let slot = candidate
+                        .project
+                        .elements
+                        .iter_mut()
+                        .find(|item| item.id == id)
+                        .ok_or_else(|| {
+                            error(
+                                "ELEMENT_NOT_FOUND",
+                                format!("Element {id} no longer exists"),
+                            )
+                        })?;
+                    *slot = next.clone();
+                }
+                AtomicStep::Geometry(_) => {
+                    candidate
+                        .apply(step.command())
+                        .map_err(|message| error("VALIDATION_FAILED", message))?;
+                }
+            }
+            state = candidate.project.clone();
+        }
+        crate::governance::validate_semantic_key_uniqueness(&candidate.project)
+            .map_err(governance_error)?;
+        let after = candidate.project.clone();
+        if after == before {
+            return Ok(Vec::new());
+        }
+        self.project = after;
+        if !self.commit_checked(before) {
+            let message = std::mem::take(&mut self.status);
+            return Err(error("VALIDATION_FAILED", message));
+        }
+        Ok(vec![id])
+    }
+    /// Commit an ordered command list as one history entry under the live
+    /// governance policy. Any rejected step leaves the project untouched.
+    ///
+    /// This is not a sink for [`Self::element_settings_atomic_commands`]: that
+    /// plan may carry geometry steps for a locked element, and the governance
+    /// gate here rejects them instead of chaining the two APIs. Use
+    /// [`Self::apply_element_settings_atomic`] for element settings. Zero
+    /// change is reported differently as well: an empty batch is an `Err` with
+    /// code `NO_CHANGE`, and a batch that produces no model difference is an
+    /// `Err` with code `NO_CHANGE`, while the element-settings primitive
+    /// returns `Ok(Vec::new())`.
+    pub fn apply_atomic_commands(
+        &mut self,
+        commands: Vec<ModelCommand>,
+        policy: &MutationPolicy,
+    ) -> Result<Vec<u64>, ChangeError> {
+        if commands.is_empty() {
+            return Err(error("NO_CHANGE", "Empty command batch"));
+        }
+        crate::governance::check_commands_governance(&self.project, &commands, policy)
+            .map_err(governance_error)?;
+        let before = self.project.clone();
+        let mut candidate = Editor::new(before.clone());
+        candidate.set_mutation_policy(permissive_candidate_policy());
+        candidate.gsm_creation_context = Some(
+            self.gsm_creation_context
+                .clone()
+                .unwrap_or_else(|| self.project_identity().to_owned()),
+        );
+        for command in &commands {
+            candidate
+                .apply(command.clone())
+                .map_err(|message| error("VALIDATION_FAILED", message))?;
+        }
+        crate::governance::validate_semantic_key_uniqueness(&candidate.project)
+            .map_err(governance_error)?;
+        let after = candidate.project.clone();
+        let changed = changed_element_ids(&before, &after);
+        if after == before {
+            return Err(error("NO_CHANGE", "Batch has no model difference"));
+        }
+        self.project = after;
+        if !self.commit_checked(before) {
+            let message = std::mem::take(&mut self.status);
+            return Err(error("VALIDATION_FAILED", message));
+        }
+        Ok(changed)
     }
 }
