@@ -546,8 +546,7 @@ impl AtelierApp {
         self.resolve_guide_target(
             p,
             self.apply_grid_snap(p, base_target, target_kind),
-            self
-                .host
+            self.host
                 .document
                 .editor
                 .anchor
