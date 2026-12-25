@@ -155,7 +155,9 @@ fn display_order_zone_fill_paints_above_slab_and_below_wall() {
         .shapes
         .iter()
         .position(|s| match &s.shape {
-            egui::Shape::Mesh(m) if !m.vertices.is_empty() => m.vertices[0].color == zone_fill_color,
+            egui::Shape::Mesh(m) if !m.vertices.is_empty() => {
+                m.vertices[0].color == zone_fill_color
+            }
             egui::Shape::Path(p) => p.fill == zone_fill_color,
             _ => false,
         })
