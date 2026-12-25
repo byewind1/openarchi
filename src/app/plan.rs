@@ -1845,7 +1845,7 @@ impl AtelierApp {
                                 (rgb[2].clamp(0., 1.) * 170.) as u8,
                             )
                         };
-                        let fill_alpha = if selected { 0.34 } else { 0.26 };
+                        let fill_alpha = if selected { 0.42 } else { 0.32 };
                         for t in &g.plan_triangles {
                             p.add(egui::Shape::convex_polygon(
                                 t.iter().map(|a| self.screen(r, *a)).collect(),

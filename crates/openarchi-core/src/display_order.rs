@@ -13,6 +13,7 @@ pub fn default_level(element: &Element) -> u8 {
         Shape::Polyline { .. } => 6,
         Shape::Stair { .. } => 7,
         Shape::Zone { .. } => 9,
+        Shape::Slab { .. } | Shape::Roof { .. } => 10,
         _ => 8,
     }
 }
