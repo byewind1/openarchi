@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-bim"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "bytemuck",
  "calamine",
@@ -2762,7 +2762,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openarchi-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "openarchi-core",
  "serde_json",
@@ -2770,7 +2770,7 @@ dependencies = [
 
 [[package]]
 name = "openarchi-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "calamine",
  "csv",
