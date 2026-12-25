@@ -213,6 +213,7 @@ impl AtelierApp {
             self.close_prompt = true;
             self.close_error.clear();
             self.file_action = None;
+            ctx.request_repaint();
         } else {
             self.allow_close = true;
             self.discard_recovery_file();

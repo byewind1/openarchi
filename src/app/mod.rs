@@ -3811,17 +3811,21 @@ impl AtelierApp {
                     .color(theme::MUTED),
                 );
                 ui.horizontal(|ui| {
-                    ui.add(
+                    let name_resp = ui.add(
                         TextEdit::singleline(&mut self.branch_new_name)
                             .hint_text(language.translate("New branch name"))
                             .desired_width(210.),
                     );
-                    if ui
-                        .add_enabled(
-                            !self.branch_new_name.trim().is_empty(),
-                            Button::new(language.translate("Fork branch")),
-                        )
-                        .clicked()
+                    let enter_pressed = name_resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(Key::Enter))
+                        && !self.branch_new_name.trim().is_empty();
+                    if enter_pressed
+                        || ui
+                            .add_enabled(
+                                !self.branch_new_name.trim().is_empty(),
+                                Button::new(language.translate("Fork branch")),
+                            )
+                            .clicked()
                     {
                         request_fork = true;
                     }
@@ -4087,6 +4091,7 @@ impl eframe::App for AtelierApp {
 
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll_automation(ctx);
+        self.handle_close_request(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

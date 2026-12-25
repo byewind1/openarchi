@@ -5095,6 +5095,36 @@ fn clean_base_with_unmerged_branch_intercepts_close_request() {
 }
 
 #[test]
+fn quit_menu_action_with_unmerged_branch_opens_close_prompt_instead_of_closing() {
+    let (ctx, mut app) = setup();
+    assert!(!app.host.document.editor.dirty());
+    app.host.fork_branch("option-q").unwrap();
+    app.perform_menu_action(native_menu::MenuAction::Quit, &ctx);
+    assert!(app.close_prompt);
+    assert!(!app.allow_close);
+    let mut modal_frame = None;
+    for _ in 0..2 {
+        let mut frame = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 800.))),
+                ..Default::default()
+            },
+            |ui| {
+                app.close_window(ui.ctx());
+            },
+        );
+        frame.textures_delta.clear();
+        modal_frame = Some(frame);
+    }
+    let mut texts = Vec::new();
+    collect_text(&modal_frame.unwrap().shapes, &mut texts);
+    assert!(
+        texts.iter().any(|t| t.contains("option-q")),
+        "quit warning should name unmerged branch: {texts:?}"
+    );
+}
+
+#[test]
 fn save_project_clears_dirty_and_recovery_file() {
     let (_ctx, mut app) = setup();
     let stamp = std::time::SystemTime::now()
