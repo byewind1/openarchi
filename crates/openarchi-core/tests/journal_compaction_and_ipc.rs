@@ -1,18 +1,11 @@
 use openarchi_core::{
     application_host::ApplicationHost,
     automation_change::{ChangeService, Commit, Operation},
-    automation_ipc::Endpoint,
     automation_journal::{Journal, JournalPolicy, OperationIdentity, Phase},
     model::{Material, Point, Project, Shape},
 };
 use serde_json::json;
-use std::{
-    fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{fs, path::PathBuf};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -232,7 +225,14 @@ fn archived_operation_is_still_queryable_via_change_service_get_operation() {
 }
 
 #[test]
+#[cfg(unix)]
 fn stalled_commit_ipc_returns_structured_in_progress_steering_error() {
+    use openarchi_core::automation_ipc::Endpoint;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixStream,
+        time::Duration,
+    };
     // Configure a short commit timeout for this test only.
     unsafe {
         std::env::set_var("OPENARCHI_IPC_COMMIT_TIMEOUT_MS", "120");

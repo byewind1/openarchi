@@ -572,6 +572,8 @@ fn current_candidate_filters_plan_hit_hover_snap_marquee_and_actual_model_scene(
         outside_marquee: false,
         selection_only: false,
     };
+    editor.project.plan_options.zone_3d_display =
+        atelier_bim::view_settings::Zone3dDisplayMode::Translucent;
     let mut scenes = CpuSceneCache::default();
     let mut fingerprints = vec![];
     for option in [a, b] {

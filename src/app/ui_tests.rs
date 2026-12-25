@@ -5095,6 +5095,7 @@ fn clean_base_with_unmerged_branch_intercepts_close_request() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn quit_menu_action_with_unmerged_branch_opens_close_prompt_instead_of_closing() {
     let (ctx, mut app) = setup();
     assert!(!app.host.document.editor.dirty());
