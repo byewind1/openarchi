@@ -90,6 +90,7 @@ pub(super) struct McpSettings {
     /// One-shot in-memory UI prompt set after a remote read-only write refusal.
     /// Bound to document session + project identity; never persisted.
     pub(super) write_request_pending: Option<(u64, String)>,
+    cleanup_status: String,
 }
 impl Drop for McpSettings {
     fn drop(&mut self) {
@@ -619,6 +620,34 @@ impl AtelierApp {
             let _ = ui;
         }
     }
+    pub(super) fn cleanup_expired_automation_logs(&mut self) {
+        let result = self
+            .host
+            .operations
+            .borrow_mut()
+            .cleanup_expired_journals(&self.host.document.editor);
+        match result {
+            Ok(summary) => {
+                let message = format!(
+                    "{}: {} ({}, {}: {}, {}: {})",
+                    self.language.translate("Automation logs cleaned"),
+                    summary.compacted_records,
+                    self.language.translate("compacted"),
+                    self.language.translate("archived removed"),
+                    summary.cleared_archived_records + summary.removed_archive_files,
+                    self.language.translate("reclaimed bytes"),
+                    summary.reclaimed_bytes
+                );
+                self.mcp_settings.cleanup_status = message.clone();
+                self.automation_feedback = message;
+            }
+            Err(error) => {
+                let message = format!("{}: {error}", self.language.translate("Log cleanup failed"));
+                self.mcp_settings.cleanup_status = message.clone();
+                self.automation_feedback = message;
+            }
+        }
+    }
     pub(super) fn mcp_settings_window(&mut self, ctx: &Context) {
         let status = self.mcp_settings.status();
         #[cfg(unix)]
@@ -717,7 +746,24 @@ impl AtelierApp {
                 }
             }
             if !self.mcp_settings.error.is_empty() { ui.separator(); ui.label(language.translate("MCP service error")); ui.label(&self.mcp_settings.error); ui.label(language.translate("Check the port and local Python/uv runtime. No dependencies are downloaded automatically.")); }
-            if ui.button(language.translate("AI Operations…")).clicked() { self.automation_window = true; }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(language.translate("AI Operations…")).clicked() {
+                    self.automation_window = true;
+                }
+                if ui
+                    .button(language.translate("Clean expired automation logs"))
+                    .clicked()
+                {
+                    self.cleanup_expired_automation_logs();
+                }
+            });
+            if !self.mcp_settings.cleanup_status.is_empty() {
+                ui.label(
+                    RichText::new(&self.mcp_settings.cleanup_status)
+                        .small()
+                        .color(theme::MUTED),
+                );
+            }
         });
         self.mcp_settings.open = open;
         ctx.request_repaint_after(Duration::from_millis(250));
@@ -1030,5 +1076,39 @@ mod tests {
         app.automation = None;
         drop(app);
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn cleanup_expired_automation_logs_leaves_open_project_untouched() {
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        let root = std::env::temp_dir().join(format!(
+            "oa-mcp-cleanup-{}",
+            &crate::storage::new_document_identity()[..16]
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let original = app.host.document.editor.project.clone();
+        let session = app.host.document.editor.document_session();
+        let journal_dir = root.join("journal");
+        std::fs::create_dir_all(&journal_dir).unwrap();
+        let stale_archive = journal_dir.join("old-project.archive.jsonl");
+        std::fs::write(&stale_archive, "{\"stored_key\":\"old\"}\n").unwrap();
+
+        app.host
+            .operations
+            .borrow_mut()
+            .configure_journal_directory(Some(journal_dir))
+            .unwrap();
+        app.cleanup_expired_automation_logs();
+
+        assert!(
+            !stale_archive.exists(),
+            "expired archive file should be removed"
+        );
+        assert!(!app.mcp_settings.cleanup_status.is_empty());
+        assert_eq!(app.host.document.editor.project, original);
+        assert_eq!(app.host.document.editor.document_session(), session);
+        assert!(!app.host.document.editor.dirty());
+
+        drop(app);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

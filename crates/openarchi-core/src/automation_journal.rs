@@ -10,7 +10,109 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-const JOURNAL_SIZE_LIMIT: usize = 64 * 1024 * 1024;
+const DEFAULT_JOURNAL_SIZE_LIMIT: usize = 64 * 1024 * 1024;
+const DEFAULT_COMPACT_THRESHOLD_RATIO: usize = 75;
+const DEFAULT_MAX_FULL_RECORDS: usize = 40;
+const DEFAULT_MAX_ARCHIVED_RECORDS: usize = 4096;
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
+fn is_settled(phase: Phase) -> bool {
+    matches!(phase, Phase::Committed | Phase::Undone | Phase::Cancelled)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JournalPolicy {
+    pub max_bytes: usize,
+    pub compact_threshold_bytes: usize,
+    pub max_full_records: usize,
+    pub max_archived_records: usize,
+}
+
+impl Default for JournalPolicy {
+    fn default() -> Self {
+        Self {
+            max_bytes: DEFAULT_JOURNAL_SIZE_LIMIT,
+            compact_threshold_bytes: DEFAULT_JOURNAL_SIZE_LIMIT * DEFAULT_COMPACT_THRESHOLD_RATIO
+                / 100,
+            max_full_records: DEFAULT_MAX_FULL_RECORDS,
+            max_archived_records: DEFAULT_MAX_ARCHIVED_RECORDS,
+        }
+    }
+}
+
+impl JournalPolicy {
+    pub fn from_env() -> Self {
+        let mut policy = Self::default();
+        if let Ok(raw) = std::env::var("OPENARCHI_JOURNAL_MAX_BYTES")
+            && let Ok(bytes) = raw.trim().parse::<usize>()
+            && bytes >= 4096
+        {
+            policy.max_bytes = bytes;
+            policy.compact_threshold_bytes =
+                bytes.saturating_mul(DEFAULT_COMPACT_THRESHOLD_RATIO) / 100;
+        }
+        if let Ok(raw) = std::env::var("OPENARCHI_JOURNAL_KEEP_RECENT")
+            && let Ok(count) = raw.trim().parse::<usize>()
+        {
+            policy.max_full_records = count.max(1);
+        }
+        policy
+    }
+
+    fn read_ceiling(&self) -> usize {
+        self.max_bytes.saturating_mul(4).max(256 * 1024 * 1024)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchivedRecordSummary {
+    pub stored_key: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sequence: u64,
+    pub identity: OperationIdentity,
+    pub payload_hash: String,
+    pub before_hash: String,
+    pub after_hash: String,
+    pub phase: Phase,
+    pub receipt: Option<serde_json::Value>,
+    #[serde(default)]
+    pub origin_generation: Option<String>,
+    #[serde(default)]
+    pub undo_generation: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub native_confirmation: bool,
+}
+
+impl ArchivedRecordSummary {
+    fn from_record(stored_key: &str, record: &Record) -> Self {
+        Self {
+            stored_key: stored_key.to_owned(),
+            sequence: record.sequence,
+            identity: record.identity.clone(),
+            payload_hash: record.payload_hash.clone(),
+            before_hash: record.before_hash.clone(),
+            after_hash: record.after_hash.clone(),
+            phase: record.phase,
+            receipt: record.receipt.clone(),
+            origin_generation: record.origin_generation.clone(),
+            undo_generation: record.undo_generation.clone(),
+            native_confirmation: record.native_confirmation,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JournalPruneReport {
+    pub compacted_records: usize,
+    pub cleared_archived_records: usize,
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+    pub remaining_records: usize,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationIdentity {
@@ -65,6 +167,8 @@ pub struct Record {
     /// dependency semantics they cannot maintain.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mass_space_figure_sources: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sequence: u64,
 }
 impl Record {
     pub fn undo_image(&self) -> Option<Project> {
@@ -86,6 +190,8 @@ impl Record {
 struct State {
     version: u32,
     records: BTreeMap<String, Record>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    archived_records: BTreeMap<String, ArchivedRecordSummary>,
 }
 
 /// Journal v2 record metadata: no inline `Project` clones, only hashes into
@@ -120,6 +226,8 @@ struct RecordV2 {
     native_confirmation: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     mass_space_figure_sources: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sequence: u64,
 }
 impl RecordV2 {
     fn from_record(record: &Record) -> Self {
@@ -141,6 +249,7 @@ impl RecordV2 {
             undo_preserves_design_history: record.undo_preserves_design_history,
             native_confirmation: record.native_confirmation,
             mass_space_figure_sources: record.mass_space_figure_sources,
+            sequence: record.sequence,
         }
     }
     fn into_record(self, after_image: Project, before_image: Option<Project>) -> Record {
@@ -163,6 +272,7 @@ impl RecordV2 {
             undo_preserves_design_history: self.undo_preserves_design_history,
             native_confirmation: self.native_confirmation,
             mass_space_figure_sources: self.mass_space_figure_sources,
+            sequence: self.sequence,
         }
     }
 }
@@ -183,6 +293,8 @@ struct StateV2 {
     section_blobs: BTreeMap<String, serde_json::Value>,
     state_roots: BTreeMap<String, StateRoot>,
     records: BTreeMap<String, RecordV2>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    archived_records: BTreeMap<String, ArchivedRecordSummary>,
 }
 
 /// Split of one project into deduplicated blobs, cached across writes so a
@@ -398,9 +510,14 @@ pub struct Journal {
     section_blob_count: usize,
     state_root_count: usize,
     roots: BTreeMap<String, CachedRoot>,
+    policy: JournalPolicy,
+    next_sequence: u64,
 }
 impl Journal {
     pub fn open(path: PathBuf) -> Result<Self, String> {
+        Self::open_with_policy(path, JournalPolicy::from_env())
+    }
+    pub fn open_with_policy(path: PathBuf, policy: JournalPolicy) -> Result<Self, String> {
         for p in [&path, path.with_extension("lock").as_path()] {
             if fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
                 return Err("JOURNAL_SYMLINK".into());
@@ -414,11 +531,16 @@ impl Journal {
             .map_err(|e| e.to_string())?;
         lock.try_lock().map_err(|_| "JOURNAL_BUSY".to_string())?;
         let mut file_bytes = 0u64;
+        let read_ceiling = policy.read_ceiling();
         let (state, disk_version, element_blob_count, section_blob_count, state_root_count, roots) =
             match fs::read(&path) {
                 Ok(bytes) => {
-                    if bytes.len() > JOURNAL_SIZE_LIMIT {
-                        return Err("JOURNAL_SIZE_LIMIT".into());
+                    if bytes.len() > read_ceiling {
+                        return Err(format!(
+                            "JOURNAL_SIZE_LIMIT: existing journal is {:.2} MiB (read ceiling {:.2} MiB). Back up and clean expired automation logs in MCP Settings, or set OPENARCHI_JOURNAL_MAX_BYTES to a higher limit.",
+                            bytes.len() as f64 / (1024.0 * 1024.0),
+                            read_ceiling as f64 / (1024.0 * 1024.0)
+                        ));
                     }
                     file_bytes = bytes.len() as u64;
                     let wire: serde_json::Value = serde_json::from_slice(&bytes)
@@ -487,6 +609,7 @@ impl Journal {
                                 State {
                                     version: 2,
                                     records,
+                                    archived_records: v2.archived_records,
                                 },
                                 2,
                                 v2.element_blobs.len(),
@@ -511,12 +634,22 @@ impl Journal {
                 ),
                 Err(e) => return Err(e.to_string()),
             };
-        if state.records.len() > 1024 {
-            return Err("JOURNAL_CAPACITY".into());
-        }
         for (stored_key, record) in &state.records {
             validate_record(stored_key, record)?;
         }
+        let max_record_seq = state
+            .records
+            .values()
+            .map(|r| r.sequence)
+            .max()
+            .unwrap_or(0);
+        let max_archived_seq = state
+            .archived_records
+            .values()
+            .map(|r| r.sequence)
+            .max()
+            .unwrap_or(0);
+        let next_sequence = max_record_seq.max(max_archived_seq).saturating_add(1);
         Ok(Self {
             path,
             _lock: lock,
@@ -528,7 +661,74 @@ impl Journal {
             section_blob_count,
             state_root_count,
             roots,
+            policy,
+            next_sequence,
         })
+    }
+    fn archive_path(&self) -> PathBuf {
+        let stem = self
+            .path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("journal");
+        self.path.with_file_name(format!("{stem}.archive.jsonl"))
+    }
+    fn flush_archived_overflow(
+        &self,
+        archived: &mut BTreeMap<String, ArchivedRecordSummary>,
+    ) -> Result<(), String> {
+        if archived.len() <= self.policy.max_archived_records {
+            return Ok(());
+        }
+        let overflow_count = archived.len() - self.policy.max_archived_records;
+        let mut keys: Vec<(u64, String)> = archived
+            .iter()
+            .map(|(k, v)| (v.sequence, k.clone()))
+            .collect();
+        keys.sort();
+        let archive_path = self.archive_path();
+        if fs::symlink_metadata(&archive_path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err("JOURNAL_SYMLINK".into());
+        }
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&archive_path).map_err(|e| e.to_string())?;
+        for (_, k) in keys.into_iter().take(overflow_count) {
+            if let Some(summary) = archived.remove(&k) {
+                let mut line = serde_json::to_vec(&summary).map_err(|e| e.to_string())?;
+                line.push(b'\n');
+                file.write_all(&line).map_err(|e| e.to_string())?;
+            }
+        }
+        let _ = file.sync_all();
+        Ok(())
+    }
+    fn settled_oldest_keys(records: &BTreeMap<String, Record>) -> Vec<String> {
+        let mut settled: Vec<(u64, String)> = records
+            .iter()
+            .filter(|(_, record)| is_settled(record.phase))
+            .map(|(k, record)| (record.sequence, k.clone()))
+            .collect();
+        settled.sort();
+        settled.into_iter().map(|(_, k)| k).collect()
+    }
+    fn compact_one_oldest(next: &mut State, min_keep_settled: usize) -> bool {
+        let settled = Self::settled_oldest_keys(&next.records);
+        if settled.len() <= min_keep_settled {
+            return false;
+        }
+        let oldest_key = &settled[0];
+        if let Some(record) = next.records.remove(oldest_key) {
+            let summary = ArchivedRecordSummary::from_record(oldest_key, &record);
+            next.archived_records.insert(oldest_key.clone(), summary);
+            return true;
+        }
+        false
     }
     fn ensure_root(&mut self, project: &Project, expected_hash: &str) -> Result<(), String> {
         if self.roots.contains_key(expected_hash) {
@@ -541,7 +741,11 @@ impl Journal {
         self.roots.insert(expected_hash.to_owned(), cached);
         Ok(())
     }
-    fn build_v2(&self, records: &BTreeMap<String, Record>) -> Result<StateV2, String> {
+    fn build_v2(
+        &self,
+        records: &BTreeMap<String, Record>,
+        archived_records: &BTreeMap<String, ArchivedRecordSummary>,
+    ) -> Result<StateV2, String> {
         let mut reachable = BTreeSet::new();
         let mut v2 = StateV2 {
             version: 2,
@@ -549,6 +753,7 @@ impl Journal {
             section_blobs: BTreeMap::new(),
             state_roots: BTreeMap::new(),
             records: BTreeMap::new(),
+            archived_records: archived_records.clone(),
         };
         for (stored_key, record) in records {
             reachable.insert(record.after_hash.clone());
@@ -577,21 +782,52 @@ impl Journal {
         }
         Ok(v2)
     }
-    fn persist(&mut self, next: State) -> Result<(), String> {
+    fn persist(&mut self, mut next: State) -> Result<(), String> {
         if self.poisoned {
             return Err("JOURNAL_OUTCOME_UNKNOWN".into());
         }
+        // Pass 1: count-driven compaction of oldest settled records only.
+        // Unsettled records (Intent, UndoIntent, Unknown) are never evicted.
+        while Self::compact_one_oldest(&mut next, self.policy.max_full_records) {}
+        self.flush_archived_overflow(&mut next.archived_records)?;
+
         for record in next.records.values() {
             self.ensure_root(&record.after_image, &record.after_hash)?;
             if let Some(before) = &record.before_image {
                 self.ensure_root(before, &record.before_hash)?;
             }
         }
-        let mut v2 = self.build_v2(&next.records)?;
+        let mut v2 = self.build_v2(&next.records, &next.archived_records)?;
         v2.version = 2;
-        let bytes = serde_json::to_vec(&v2).map_err(|e| e.to_string())?;
-        if bytes.len() > JOURNAL_SIZE_LIMIT {
-            return Err("JOURNAL_SIZE_LIMIT".into());
+        let mut bytes = serde_json::to_vec(&v2).map_err(|e| e.to_string())?;
+        // Pass 2: size-driven compaction when approaching the rolling threshold.
+        while bytes.len() > self.policy.compact_threshold_bytes {
+            if !Self::compact_one_oldest(&mut next, 1) {
+                break;
+            }
+            self.flush_archived_overflow(&mut next.archived_records)?;
+            v2 = self.build_v2(&next.records, &next.archived_records)?;
+            v2.version = 2;
+            bytes = serde_json::to_vec(&v2).map_err(|e| e.to_string())?;
+        }
+        if bytes.len() > self.policy.max_bytes {
+            // Final attempt: allow keeping only unsettled records + latest if
+            // single snapshot still pressures the hard ceiling.
+            while bytes.len() > self.policy.max_bytes && Self::compact_one_oldest(&mut next, 0) {
+                self.flush_archived_overflow(&mut next.archived_records)?;
+                v2 = self.build_v2(&next.records, &next.archived_records)?;
+                v2.version = 2;
+                bytes = serde_json::to_vec(&v2).map_err(|e| e.to_string())?;
+            }
+        }
+        if bytes.len() > self.policy.max_bytes {
+            return Err(format!(
+                "JOURNAL_SIZE_LIMIT: compacted journal is {:.2} MiB ({} active records, {} archived), exceeding limit {:.2} MiB. Split large commits into smaller batches, clean expired automation logs in MCP Settings, or increase OPENARCHI_JOURNAL_MAX_BYTES.",
+                bytes.len() as f64 / (1024.0 * 1024.0),
+                next.records.len(),
+                next.archived_records.len(),
+                self.policy.max_bytes as f64 / (1024.0 * 1024.0)
+            ));
         }
         let parent = self.path.parent().ok_or("JOURNAL_PATH")?;
         let temporary = parent.join(format!(
@@ -682,9 +918,20 @@ impl Journal {
             }
             return Ok(record.clone());
         }
-        if self.state.records.len() >= 1024 {
-            return Err("JOURNAL_CAPACITY".into());
+        if let Some(archived) = self.state.archived_records.get(&k) {
+            if archived.payload_hash != payload_hash
+                || archived.before_hash != before_hash
+                || archived.after_hash != after_hash
+            {
+                return Err("REQUEST_ID_CONFLICT".into());
+            }
+            return Err(format!(
+                "REQUEST_ID_CONFLICT: request {:?} was already settled and archived as {:?}. Query get_operation to inspect its receipt or use a new request_id for a new edit.",
+                archived.identity.request_id, archived.phase
+            ));
         }
+        let seq = self.next_sequence;
+        self.next_sequence = self.next_sequence.saturating_add(1);
         after
             .validate()
             .map_err(|e| format!("INVALID_AFTER_IMAGE: {e}"))?;
@@ -720,6 +967,7 @@ impl Journal {
             execution_hash,
             undo_preserves_design_history: before.design_process != after.design_process,
             native_confirmation,
+            sequence: seq,
         };
         let mut next = self.state.clone();
         next.records.insert(k, record.clone());
@@ -800,6 +1048,43 @@ impl Journal {
             return Err("JOURNAL_OUTCOME_UNKNOWN".into());
         }
         Ok(self.state.records.get(&key(identity)?))
+    }
+    pub fn archived_get(
+        &self,
+        identity: &OperationIdentity,
+    ) -> Result<Option<&ArchivedRecordSummary>, String> {
+        if self.poisoned {
+            return Err("JOURNAL_OUTCOME_UNKNOWN".into());
+        }
+        Ok(self.state.archived_records.get(&key(identity)?))
+    }
+    pub fn archived_record_count(&self) -> usize {
+        self.state.archived_records.len()
+    }
+    pub fn prune_expired(&mut self, keep_recent: usize) -> Result<JournalPruneReport, String> {
+        if self.poisoned {
+            return Err("JOURNAL_OUTCOME_UNKNOWN".into());
+        }
+        let bytes_before = self.file_bytes;
+        let mut next = self.state.clone();
+        let mut compacted_records = 0usize;
+        while Self::compact_one_oldest(&mut next, keep_recent.max(1)) {
+            compacted_records += 1;
+        }
+        let cleared_archived_records = next.archived_records.len();
+        next.archived_records.clear();
+        self.persist(next)?;
+        let archive_path = self.archive_path();
+        if archive_path.is_file() {
+            let _ = fs::remove_file(&archive_path);
+        }
+        Ok(JournalPruneReport {
+            compacted_records,
+            cleared_archived_records,
+            bytes_before,
+            bytes_after: self.file_bytes,
+            remaining_records: self.state.records.len(),
+        })
     }
     pub fn stats(&self) -> JournalStats {
         JournalStats {

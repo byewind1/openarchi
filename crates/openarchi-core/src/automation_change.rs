@@ -211,6 +211,14 @@ pub struct OperationRows {
     pub operations: Vec<OperationRow>,
     pub previews: Vec<String>,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JournalCleanupSummary {
+    pub compacted_records: usize,
+    pub cleared_archived_records: usize,
+    pub removed_archive_files: usize,
+    pub reclaimed_bytes: u64,
+    pub remaining_records: usize,
+}
 fn error(code: &str) -> Value {
     json!({"error":{"code":code}})
 }
@@ -1157,6 +1165,66 @@ impl ChangeService {
             }
         }
     }
+    pub fn cleanup_expired_journals(
+        &mut self,
+        editor: &Editor,
+    ) -> Result<JournalCleanupSummary, String> {
+        const KEEP_RECENT: usize = 20;
+        let mut summary = JournalCleanupSummary::default();
+        if self.journal_directory.is_some() {
+            if let Err(err) = self.ensure_journal(editor) {
+                return Err(err["error"]["message"]
+                    .as_str()
+                    .or_else(|| err["error"]["code"].as_str())
+                    .unwrap_or("JOURNAL_UNAVAILABLE")
+                    .to_owned());
+            }
+        }
+        if let Some(journal) = &mut self.journal {
+            let report = journal.prune_expired(KEEP_RECENT)?;
+            summary.compacted_records += report.compacted_records;
+            summary.cleared_archived_records += report.cleared_archived_records;
+            summary.reclaimed_bytes += report.bytes_before.saturating_sub(report.bytes_after);
+            summary.remaining_records = report.remaining_records;
+        }
+        let Some(directory) = self.journal_directory.clone() else {
+            return Ok(summary);
+        };
+        let active_name = format!("{}.json", editor.project_identity());
+        let active_archive = format!("{}.archive.jsonl", editor.project_identity());
+        if let Ok(entries) = std::fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if file_name == active_name || file_name == active_archive {
+                    continue;
+                }
+                if file_name.ends_with(".archive.jsonl") {
+                    if let Ok(meta) = std::fs::symlink_metadata(&path)
+                        && meta.is_file()
+                        && std::fs::remove_file(&path).is_ok()
+                    {
+                        summary.removed_archive_files += 1;
+                        summary.reclaimed_bytes += meta.len();
+                    }
+                    continue;
+                }
+                if file_name.ends_with(".json") && !file_name.starts_with('.') {
+                    if let Ok(mut other) = crate::automation_journal::Journal::open(path)
+                        && let Ok(report) = other.prune_expired(KEEP_RECENT)
+                    {
+                        summary.compacted_records += report.compacted_records;
+                        summary.cleared_archived_records += report.cleared_archived_records;
+                        summary.reclaimed_bytes +=
+                            report.bytes_before.saturating_sub(report.bytes_after);
+                    }
+                }
+            }
+        }
+        Ok(summary)
+    }
     pub fn operation(&mut self, editor: &Editor, p: Operation) -> Value {
         use crate::automation_journal::Phase;
         if self.read.target(editor) != p.target {
@@ -1174,7 +1242,21 @@ impl ChangeService {
                 Err(message) => {
                     json!({"error":{"code":"OPERATION_OUTCOME_UNKNOWN","message":message}})
                 }
-                Ok(None) => error("OPERATION_NOT_FOUND"),
+                Ok(None) => match journal.archived_get(&identity) {
+                    Ok(Some(archived)) => {
+                        let status = match archived.phase {
+                            Phase::Intent | Phase::UndoIntent | Phase::Unknown => "unknown",
+                            Phase::Committed => "committed",
+                            Phase::Undone => "undone",
+                            Phase::Cancelled => "cancelled",
+                        };
+                        json!({"result":{"status":status,"phase":archived.phase,"receipt":archived.receipt,"operation_identity":identity,"archived":true,"current_effect":"ArchivedSummary","recovery_required":false}})
+                    }
+                    Ok(None) => error("OPERATION_NOT_FOUND"),
+                    Err(message) => {
+                        json!({"error":{"code":"OPERATION_OUTCOME_UNKNOWN","message":message}})
+                    }
+                },
                 Ok(Some(record)) => {
                     let effect = journal
                         .reconcile(&identity, editor.project_identity(), &editor.project)

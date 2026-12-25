@@ -301,7 +301,25 @@ def call_host(path, name, arguments):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             # Match the host's bounded worker deadline. A valid independent
             # evaluation may outlive the short deadline for ordinary queries.
-            connection.settimeout({'publish_pdf':120,'inspect_surface_catalog':600,'inspect_gsm_library':120, 'evaluate_gsm_object':30, 'render_view_snapshot':120, 'audit_model_geometry':120, 'export_ifc':120}.get(name,6))
+            connection.settimeout({
+                'publish_pdf': 120,
+                'inspect_surface_catalog': 600,
+                'inspect_gsm_library': 120,
+                'evaluate_gsm_object': 30,
+                'render_view_snapshot': 120,
+                'audit_model_geometry': 120,
+                'export_ifc': 120,
+                'commit_change': 45,
+                'prepare_script': 45,
+                'prepare_change': 45,
+                'prepare_native_change': 45,
+                'prepare_discovered_change': 45,
+                'save_project': 45,
+                'reopen_project': 45,
+                'undo_operation': 45,
+                'recover_operation': 45,
+                'recover_document': 45,
+            }.get(name, 10))
             connection.connect(path)
             connection.sendall(data)
             with connection.makefile('rb') as reader:

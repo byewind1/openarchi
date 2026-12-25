@@ -222,6 +222,14 @@ def main():
             args.timeout = 60
         if method == 'export_ifc' and args.timeout == 10:
             args.timeout = 120
+        if method in (
+            'commit_change',
+            'prepare_script',
+            'save_project',
+            'reopen_project',
+            'undo_operation',
+        ) and args.timeout == 10:
+            args.timeout = 45
         response = call(args.socket, method, params, args.receipt, args.timeout)
     except (OSError, ValueError) as error:
         response = {'error': {'code': 'CLI_INPUT_ERROR', 'message': str(error)}}

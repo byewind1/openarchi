@@ -10,11 +10,20 @@ impl AtelierApp {
         let can_locate = self.collaboration_switch_available();
         let mut locate = None;
         let mut review_script = None;
+        let mut run_cleanup = false;
         Window::new(language.translate("AI Operations…"))
             .id(Id::new("automation_operations"))
             .open(&mut open).default_width(540.).resizable(true)
             .show(ctx, |ui| {
-                ui.label(language.translate("Native and automation operations share this project history. Safe Undo preserves later user edits."));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(language.translate("Native and automation operations share this project history. Safe Undo preserves later user edits."));
+                    if ui
+                        .button(language.translate("Clean expired automation logs"))
+                        .clicked()
+                    {
+                        run_cleanup = true;
+                    }
+                });
                 {
                     let operations = self.host.operations.clone();
                     let mut changes = operations.borrow_mut();
@@ -82,6 +91,9 @@ impl AtelierApp {
                     ui.label(language.translate("Recovery conflicts require an explicit recovered document and Save As; the current file is preserved."));
                 }
             });
+        if run_cleanup {
+            self.cleanup_expired_automation_logs();
+        }
         if let Some(ids) = locate {
             self.locate_changed_objects(&ids);
         }

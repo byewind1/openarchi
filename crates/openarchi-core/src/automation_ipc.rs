@@ -1553,7 +1553,7 @@ mod service {
                                 continue;
                             }
                             let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
-                            let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
                             let response = match read_frame(&mut stream, &flag).and_then(|line| {
                                 serde_json::from_slice::<Request>(&line)
                                     .map_err(|_| "INVALID_REQUEST")
@@ -1564,6 +1564,7 @@ mod service {
                                         Request::PublishPdf(p) => Some(p.clone()),
                                         _ => None,
                                     };
+                                    let op_ctx = OperationTimeoutContext::of(&request);
                                     let wait = WaitKind::of(&request);
                                     let (reply, rx) = mpsc::sync_channel(1);
                                     match sender.try_send(Pending { request, reply }) {
@@ -1589,6 +1590,7 @@ mod service {
                                                         if std::time::Instant::now() >= deadline {
                                                             break wait.timeout_response(
                                                                 publication.as_ref(),
+                                                                op_ctx.as_ref(),
                                                             );
                                                         }
                                                     }
@@ -1733,6 +1735,7 @@ mod service {
                 Request::PublishPdf(p) => Some(p.clone()),
                 _ => None,
             };
+            let op_ctx = OperationTimeoutContext::of(&request);
             let (reply, rx) = mpsc::sync_channel(1);
             if self
                 .source_return
@@ -1752,7 +1755,7 @@ mod service {
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         if std::time::Instant::now() >= deadline {
-                            return wait.timeout_response(publication.as_ref());
+                            return wait.timeout_response(publication.as_ref(), op_ctx.as_ref());
                         }
                     }
                 }
@@ -3955,6 +3958,33 @@ mod service {
     }
     /// Shared wait budget and timeout contract for every transport. The desktop
     /// socket worker and the headless line loop classify identically.
+    struct OperationTimeoutContext {
+        request_id: String,
+        target: Target,
+    }
+    impl OperationTimeoutContext {
+        fn of(request: &Request) -> Option<Self> {
+            match request {
+                Request::Commit(p) => Some(Self {
+                    request_id: p.request_id.clone(),
+                    target: p.target.clone(),
+                }),
+                Request::Undo(p) => Some(Self {
+                    request_id: p.request_id.clone(),
+                    target: p.target.clone(),
+                }),
+                _ => None,
+            }
+        }
+    }
+    fn parse_timeout_env_ms(key: &str, default_ms: u64) -> Duration {
+        let ms = std::env::var(key)
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+            .map(|value| value.clamp(10, 600_000))
+            .unwrap_or(default_ms);
+        Duration::from_millis(ms)
+    }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum WaitKind {
         Snapshot,
@@ -3965,6 +3995,8 @@ mod service {
         GsmRead,
         JobRead,
         SourceRead,
+        FastRead,
+        Commit,
         Write,
     }
     impl WaitKind {
@@ -3980,18 +4012,50 @@ mod service {
                 Request::ReadProjectSource(_)
                 | Request::ProjectRules(_)
                 | Request::GetDesignBrief(_) => Self::SourceRead,
+                Request::Target
+                | Request::Instances
+                | Request::NativeSchema
+                | Request::NativeSchemaFull(_)
+                | Request::Describe(_)
+                | Request::Search(_)
+                | Request::Context(_)
+                | Request::Query(_)
+                | Request::QuerySchedule(_)
+                | Request::Operation(_)
+                | Request::WorkbenchCommands(_)
+                | Request::WorkbenchOperation(_) => Self::FastRead,
+                Request::Commit(_)
+                | Request::PrepareScript(_)
+                | Request::Prepare(_)
+                | Request::PrepareNative(_)
+                | Request::PrepareDiscovered(_)
+                | Request::Save(_)
+                | Request::Reopen(_)
+                | Request::Undo(_)
+                | Request::Recover(_)
+                | Request::RecoverDocument(_)
+                | Request::PublishPdf(_) => Self::Commit,
                 _ => Self::Write,
             }
         }
         fn timeout(self) -> Duration {
-            Duration::from_secs(match self {
-                Self::Snapshot | Self::IfcExport | Self::Audit | Self::GsmRead => 120,
-                Self::GsmEvaluation => 30,
-                Self::SurfaceImport => 600,
-                Self::Write | Self::JobRead | Self::SourceRead => 3,
-            })
+            match self {
+                Self::Snapshot | Self::IfcExport | Self::Audit | Self::GsmRead => {
+                    Duration::from_secs(120)
+                }
+                Self::GsmEvaluation => Duration::from_secs(30),
+                Self::SurfaceImport => Duration::from_secs(600),
+                Self::Commit => parse_timeout_env_ms("OPENARCHI_IPC_COMMIT_TIMEOUT_MS", 30_000),
+                Self::Write => parse_timeout_env_ms("OPENARCHI_IPC_WRITE_TIMEOUT_MS", 10_000),
+                Self::JobRead | Self::SourceRead | Self::FastRead => Duration::from_secs(5),
+            }
         }
-        fn timeout_response(self, publication: Option<&crate::publication_api::Publish>) -> Value {
+        fn timeout_response(
+            self,
+            publication: Option<&crate::publication_api::Publish>,
+            op_ctx: Option<&OperationTimeoutContext>,
+        ) -> Value {
+            let timeout_ms = self.timeout().as_millis() as u64;
             match self {
                 Self::Snapshot => {
                     json!({"error":{"code":"SNAPSHOT_TIMEOUT","retry_safe":true,"recovery":"Read-only image render may still finish; inspect output_path before retrying. No model change."}})
@@ -4014,16 +4078,42 @@ mod service {
                 Self::JobRead => {
                     json!({"error":{"code":"JOB_READ_TIMEOUT","recovery":"Readonly query only; inspect the same original project/request identity. No dispatch or model effect."}})
                 }
-                Self::SourceRead => {
+                Self::SourceRead | Self::FastRead => {
                     json!({"error":{"code":"SOURCE_READ_TIMEOUT","recovery":"Readonly; retry with the same source/context identity. No model effect."}})
                 }
-                Self::Write => match publication {
+                Self::Commit | Self::Write => match publication {
                     Some(p) => {
                         json!({"error":{"code":"PUBLICATION_OUTCOME_UNKNOWN","retry_safe":false,"target":p.target,"request_id":p.request_id,"output_dir":p.output_dir,"read_tool":"get_publication_result","recovery":"Publication may still finish. Query the original request; never replay or change its identity."}})
                     }
-                    None => {
-                        json!({"error":{"code":"OPERATION_OUTCOME_UNKNOWN","recovery":"Query the original request_id before replaying any write"}})
-                    }
+                    None => match op_ctx {
+                        Some(ctx) => {
+                            json!({"error":{
+                                "code":"OPERATION_OUTCOME_UNKNOWN",
+                                "status":"in_progress",
+                                "retry_safe":false,
+                                "operation_id":ctx.request_id,
+                                "request_id":ctx.request_id,
+                                "target":ctx.target,
+                                "wait_timeout_ms":timeout_ms,
+                                "read_tool":"get_operation",
+                                "message":format!("Operation {} is still in progress after waiting {} ms.", ctx.request_id, timeout_ms),
+                                "recovery":"The host is still processing this operation. Poll get_operation with the same target and request_id before retrying.",
+                                "fix_hint":"Call get_operation(target=..., request_id=operation_id) to confirm whether status reached 'committed' or 'undone'; never replay with a new request_id."
+                            }})
+                        }
+                        None => {
+                            json!({"error":{
+                                "code":"OPERATION_OUTCOME_UNKNOWN",
+                                "status":"in_progress",
+                                "retry_safe":false,
+                                "wait_timeout_ms":timeout_ms,
+                                "read_tool":"get_operation",
+                                "message":format!("Write operation exceeded the {} ms synchronous wait window and may still be finishing.", timeout_ms),
+                                "recovery":"Query the original request_id via get_operation before replaying any write.",
+                                "fix_hint":"Wait briefly and call get_operation or get_context to inspect the latest revision; raise OPENARCHI_IPC_COMMIT_TIMEOUT_MS if committing very large GSM payloads."
+                            }})
+                        }
+                    },
                 },
             }
         }
@@ -4054,7 +4144,7 @@ mod service {
         stream: &mut std::os::unix::net::UnixStream,
         stop: &AtomicBool,
     ) -> Result<Vec<u8>, &'static str> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
