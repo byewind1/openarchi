@@ -3594,6 +3594,8 @@
   "Surface name": "表面名称",
   "Surface color": "表面颜色",
   "Randomize space surfaces": "随机分配空间颜色",
+  "Color spaces by category": "按功能分类着色",
+  "Spaces already use category colors": "当前空间已按功能分类着色",
   "Selected spaces": "选中空间",
   "Visible spaces": "可见空间",
   "Assign space surfaces": "分配空间表面",

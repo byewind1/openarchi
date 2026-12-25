@@ -15,5 +15,5 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) color: vec3<f3
 }
 @fragment fn fs_translucent(in: Out) -> @location(0) vec4<f32> {
     let albedo=textureSample(images,image_sampler,in.uv,in.layer).rgb;
-    return vec4<f32>(in.color*albedo,0.18);
+    return vec4<f32>(in.color*albedo,0.38);
 }

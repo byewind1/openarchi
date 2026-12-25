@@ -79,6 +79,51 @@ pub(crate) fn zone_surface_combo(
     response
 }
 impl AtelierApp {
+    pub(super) fn visible_or_selected_zone_ids(&self) -> (&'static str, Vec<u64>) {
+        let editor = &self.host.document.editor;
+        let selected = editor.selection_ids();
+        let filter = self.model_view_filter(&selected);
+        let selected_zones: Vec<_> = editor
+            .project
+            .elements
+            .iter()
+            .filter(|e| selected.contains(&e.id) && matches!(e.shape, Shape::Zone { .. }))
+            .map(|e| e.id)
+            .collect();
+        if selected_zones.is_empty() {
+            (
+                "Visible spaces",
+                editor
+                    .project
+                    .elements
+                    .iter()
+                    .filter(|e| {
+                        matches!(e.shape, Shape::Zone { .. }) && filter.includes(&editor.project, e)
+                    })
+                    .map(|e| e.id)
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            ("Selected spaces", selected_zones)
+        }
+    }
+    pub(super) fn preview_reset_space_surfaces(&mut self, ids: Vec<u64>, seed: String) {
+        if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
+        {
+            return;
+        }
+        let editor = &self.host.document.editor;
+        let result =
+            crate::zones::surfaces::reset_to_category_commands(editor, &ids).and_then(|commands| {
+                editor
+                    .prepare_change(editor.revision, commands)
+                    .map_err(|e| e.message)
+            });
+        if let Err(error) = &result {
+            self.host.document.editor.status = error.clone();
+        }
+        self.process_set_preview(seed, "Assign space surfaces", result);
+    }
     pub(super) fn preview_space_surfaces(&mut self, ids: Vec<u64>, seed: String) {
         if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
         {
@@ -181,37 +226,26 @@ impl AtelierApp {
         let gated = self.menu_gated()
             || self.workbench_pointer_active()
             || self.pending_design_parameters();
+        let (scope, ids) = self.visible_or_selected_zone_ids();
+        let has_override = ids.iter().any(|id| {
+            self.host
+                .document
+                .editor
+                .project
+                .elements
+                .iter()
+                .find(|e| e.id == *id)
+                .is_some_and(
+                    |e| matches!(&e.shape, Shape::Zone { spec } if !spec.surface.is_inherit()),
+                )
+        });
         let editor = &self.host.document.editor;
-        let selected = editor.selection_ids();
-        let filter = self.model_view_filter(&selected);
-        let selected_zones: Vec<_> = editor
-            .project
-            .elements
-            .iter()
-            .filter(|e| selected.contains(&e.id) && matches!(e.shape, Shape::Zone { .. }))
-            .map(|e| e.id)
-            .collect();
-        let (scope, ids) = if selected_zones.is_empty() {
-            (
-                "Visible spaces",
-                editor
-                    .project
-                    .elements
-                    .iter()
-                    .filter(|e| {
-                        matches!(e.shape, Shape::Zone { .. }) && filter.includes(&editor.project, e)
-                    })
-                    .map(|e| e.id)
-                    .collect::<Vec<_>>(),
-            )
-        } else {
-            ("Selected spaces", selected_zones)
-        };
         let old = editor.project.plan_options.model_3d_style;
         let old_zone_mode = editor.project.plan_options.zone_3d_display;
         let mut style = old;
         let mut zone_mode = old_zone_mode;
         let mut random = false;
+        let mut reset_category = false;
         ui.add_enabled_ui(!gated, |ui| {
             Frame::new()
                 .fill(theme::floating_capsule_bg())
@@ -272,6 +306,17 @@ impl AtelierApp {
                                 if random {
                                     ui.close();
                                 }
+                                reset_category = ui
+                                    .add_enabled(
+                                        has_override,
+                                        egui::Button::new(
+                                            language.translate("Color spaces by category"),
+                                        ),
+                                    )
+                                    .clicked();
+                                if reset_category {
+                                    ui.close();
+                                }
                                 ui.separator();
                                 if ui
                                     .button(format!(
@@ -312,6 +357,8 @@ impl AtelierApp {
         }
         if random {
             self.preview_space_surfaces(ids, storage::new_document_identity());
+        } else if reset_category {
+            self.preview_reset_space_surfaces(ids, storage::new_document_identity());
         }
     }
 }

@@ -75,6 +75,8 @@ pub(super) enum MenuAction {
     ShowAll3D,
     ModelStyle(crate::view_settings::Model3dStyle),
     Zone3dDisplay(crate::view_settings::Zone3dDisplayMode),
+    RandomizeSpaceSurfaces,
+    ResetSpaceSurfacesToCategory,
     Fit,
     Orbit,
     Explore,
@@ -966,9 +968,8 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                 b.labeled("Hide Selection", MenuAction::HideSelection3D),
                 b.labeled("Show All", MenuAction::ShowAll3D),
                 b.separator(),
-                b.submenu_key(
-                    "Zones in 3D",
-                    crate::view_settings::Zone3dDisplayMode::ALL
+                b.submenu_key("Zones in 3D", {
+                    let mut zone_items: Vec<_> = crate::view_settings::Zone3dDisplayMode::ALL
                         .into_iter()
                         .map(|mode| {
                             b.checked(
@@ -983,8 +984,18 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                                     == mode,
                             )
                         })
-                        .collect(),
-                ),
+                        .collect();
+                    zone_items.push(b.separator());
+                    zone_items.push(b.labeled(
+                        "Randomize space surfaces",
+                        MenuAction::RandomizeSpaceSurfaces,
+                    ));
+                    zone_items.push(b.labeled(
+                        "Color spaces by category",
+                        MenuAction::ResetSpaceSurfacesToCategory,
+                    ));
+                    zone_items
+                }),
             ],
         ),
         b.submenu_key("3D View Options", {
@@ -1852,6 +1863,18 @@ impl AtelierApp {
             }
             MenuAction::Zone3dDisplay(mode) => {
                 self.apply_zone_3d_display(mode);
+            }
+            MenuAction::RandomizeSpaceSurfaces => {
+                let (_, ids) = self.visible_or_selected_zone_ids();
+                if !ids.is_empty() {
+                    self.preview_space_surfaces(ids, storage::new_document_identity());
+                }
+            }
+            MenuAction::ResetSpaceSurfacesToCategory => {
+                let (_, ids) = self.visible_or_selected_zone_ids();
+                if !ids.is_empty() {
+                    self.preview_reset_space_surfaces(ids, storage::new_document_identity());
+                }
             }
             MenuAction::Fit => self.navigation_fit(),
             MenuAction::Orbit => self.navigation_begin(viewport_navigation::Mode::Orbit),

@@ -1658,10 +1658,26 @@ impl AtelierApp {
                                     ),
                                 },
                             ));
+                            let rgb = crate::zones::surfaces::zone_display_color(
+                                &self.host.document.editor.project,
+                                e,
+                            );
+                            let stamp_border = Color32::from_rgb(
+                                (rgb[0].clamp(0., 1.) * 170.) as u8,
+                                (rgb[1].clamp(0., 1.) * 170.) as u8,
+                                (rgb[2].clamp(0., 1.) * 170.) as u8,
+                            )
+                            .gamma_multiply(0.55);
                             p.rect_filled(
                                 text_rect.expand(2.),
                                 2.,
                                 Color32::from_rgba_unmultiplied(250, 252, 250, 240),
+                            );
+                            p.rect_stroke(
+                                text_rect.expand(2.),
+                                2.,
+                                Stroke::new(1.0, stamp_border),
+                                egui::StrokeKind::Outside,
                             );
                             p.galley(text_rect.min, galley, text_color);
                         }
@@ -1811,22 +1827,36 @@ impl AtelierApp {
                 if let Ok(handle) = geometry_batch.source(e.id) {
                     if let crate::derivation_cache::GeometrySource::Zone(g) = handle.source.as_ref()
                     {
-                        let color = if selected {
+                        let rgb = crate::zones::surfaces::zone_display_color(
+                            &self.host.document.editor.project,
+                            e,
+                        );
+                        let base_color = Color32::from_rgb(
+                            (rgb[0].clamp(0., 1.) * 255.) as u8,
+                            (rgb[1].clamp(0., 1.) * 255.) as u8,
+                            (rgb[2].clamp(0., 1.) * 255.) as u8,
+                        );
+                        let border_color = if selected {
                             ACCENT
                         } else {
-                            Color32::from_rgb(68, 135, 146)
+                            Color32::from_rgb(
+                                (rgb[0].clamp(0., 1.) * 170.) as u8,
+                                (rgb[1].clamp(0., 1.) * 170.) as u8,
+                                (rgb[2].clamp(0., 1.) * 170.) as u8,
+                            )
                         };
+                        let fill_alpha = if selected { 0.34 } else { 0.26 };
                         for t in &g.plan_triangles {
                             p.add(egui::Shape::convex_polygon(
                                 t.iter().map(|a| self.screen(r, *a)).collect(),
-                                self.trace_active_fill(color.gamma_multiply(0.13)),
+                                self.trace_active_fill(base_color.gamma_multiply(fill_alpha)),
                                 Stroke::NONE,
                             ));
                         }
                         for ring in &g.plan_paths {
                             p.add(egui::Shape::closed_line(
                                 ring.iter().map(|a| self.screen(r, *a)).collect(),
-                                Stroke::new(if selected { 2. } else { 1. }, color),
+                                Stroke::new(if selected { 2.2 } else { 1.3 }, border_color),
                             ));
                         }
                     }

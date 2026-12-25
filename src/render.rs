@@ -1210,7 +1210,7 @@ pub fn prepare_scene_with_cutaway(
             continue;
         }
         let base = if is_zone {
-            let color = crate::zones::surfaces::element_color(p, e);
+            let color = crate::zones::surfaces::zone_display_color(p, e);
             if hovered == Some(e.id) {
                 color.map(|v| v * 0.8 + 0.2)
             } else if selected.contains(&e.id) {
@@ -1268,6 +1268,10 @@ pub fn prepare_scene_with_cutaway(
             });
             match z_result {
                 Ok(()) => {
+                    let edge_rgb = base.map(|v| (v * 0.55).clamp(0.08, 0.72));
+                    for v in &mut z_edges {
+                        v.color = edge_rgb;
+                    }
                     if zone_display == crate::view_settings::Zone3dDisplayMode::Translucent {
                         translucent_vertices.extend(z_verts);
                     }
@@ -2651,7 +2655,7 @@ impl SceneRenderer {
         let translucent = make(
             wgpu::PrimitiveTopology::TriangleList,
             false,
-            0,
+            -2,
             wgpu::CompareFunction::LessEqual,
             "fs_translucent",
             Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -5340,5 +5344,33 @@ BLOCK 1,1,0.1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Sy
         assert_eq!(trans.triangle_count(), wall_tris);
         assert!(trans.translucent_triangle_count() > 0);
         assert!(trans.line_count() > wall_lines);
+        // Verify Zone inherits category colour rather than concrete grey when surface=Inherit.
+        let p_cat = {
+            let mut q = p.clone();
+            if let Shape::Zone { spec } = &mut q.elements[1].shape {
+                spec.purpose = "living".into();
+                spec.surface = crate::zones::surfaces::ZoneSurface::Inherit;
+            }
+            q
+        };
+        let cat_scene = prepare_scene(&p_cat, view, None);
+        let expected_living = crate::zones::surfaces::zone_category_color("living");
+        assert!(
+            cat_scene.translucent_vertices.iter().any(|v| {
+                (v.color[0] - expected_living[0]).abs() < 1e-4
+                    && (v.color[1] - expected_living[1]).abs() < 1e-4
+                    && (v.color[2] - expected_living[2]).abs() < 1e-4
+            }),
+            "3D translucent Zone should use semantic category colour"
+        );
+        let expected_edge = expected_living.map(|c| (c * 0.55).clamp(0.08, 0.72));
+        assert!(
+            cat_scene.lines.iter().any(|v| {
+                (v.color[0] - expected_edge[0]).abs() < 1e-4
+                    && (v.color[1] - expected_edge[1]).abs() < 1e-4
+                    && (v.color[2] - expected_edge[2]).abs() < 1e-4
+            }),
+            "3D Zone edges should use darkened category colour"
+        );
     }
 }

@@ -505,6 +505,52 @@ impl AtelierApp {
                                     if next != current {
                                         self.apply_zone_3d_display(next);
                                     }
+                                    ui.separator();
+                                    let (_, zone_ids) = self.visible_or_selected_zone_ids();
+                                    let has_override = zone_ids.iter().any(|id| {
+                                        self.host
+                                            .document
+                                            .editor
+                                            .project
+                                            .elements
+                                            .iter()
+                                            .find(|e| e.id == *id)
+                                            .is_some_and(|e| {
+                                                matches!(&e.shape, Shape::Zone { spec } if !spec.surface.is_inherit())
+                                            })
+                                    });
+                                    if ui
+                                        .add_enabled(
+                                            !zone_ids.is_empty(),
+                                            Button::new(
+                                                self.language
+                                                    .translate("Randomize space surfaces"),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.preview_space_surfaces(
+                                            zone_ids.clone(),
+                                            storage::new_document_identity(),
+                                        );
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            has_override,
+                                            Button::new(
+                                                self.language
+                                                    .translate("Color spaces by category"),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.preview_reset_space_surfaces(
+                                            zone_ids,
+                                            storage::new_document_identity(),
+                                        );
+                                        ui.close();
+                                    }
                                 });
                                 ui.separator();
                                 self.cutaway_menu(ui);
