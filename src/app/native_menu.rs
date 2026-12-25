@@ -74,6 +74,7 @@ pub(super) enum MenuAction {
     HideSelection3D,
     ShowAll3D,
     ModelStyle(crate::view_settings::Model3dStyle),
+    Zone3dDisplay(crate::view_settings::Zone3dDisplayMode),
     Fit,
     Orbit,
     Explore,
@@ -964,6 +965,26 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
                 b.labeled("Show Selection / Marquee", MenuAction::ShowSelection3D),
                 b.labeled("Hide Selection", MenuAction::HideSelection3D),
                 b.labeled("Show All", MenuAction::ShowAll3D),
+                b.separator(),
+                b.submenu_key(
+                    "Zones in 3D",
+                    crate::view_settings::Zone3dDisplayMode::ALL
+                        .into_iter()
+                        .map(|mode| {
+                            b.checked(
+                                mode.label(),
+                                MenuAction::Zone3dDisplay(mode),
+                                app.host
+                                    .document
+                                    .editor
+                                    .project
+                                    .plan_options
+                                    .zone_3d_display
+                                    == mode,
+                            )
+                        })
+                        .collect(),
+                ),
             ],
         ),
         b.submenu_key("3D View Options", {
@@ -1827,6 +1848,9 @@ impl AtelierApp {
             MenuAction::ModelStyle(style) => {
                 self.apply_3d_style(style);
                 self.dispatch_workbench(crate::workbench::WorkbenchCommand::Model);
+            }
+            MenuAction::Zone3dDisplay(mode) => {
+                self.apply_zone_3d_display(mode);
             }
             MenuAction::Fit => self.navigation_fit(),
             MenuAction::Orbit => self.navigation_begin(viewport_navigation::Mode::Orbit),

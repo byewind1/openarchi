@@ -39,6 +39,8 @@ pub struct PreviewResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_3d_style_change: Option<Model3dStyleChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone_3d_display_change: Option<Zone3dDisplayChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutaway_change: Option<CutawayChange>,
     pub site_context_change: Option<SiteContextChange>,
     pub program_change: Option<ProgramChange>,
@@ -57,6 +59,11 @@ pub struct PreviewResult {
 pub struct Model3dStyleChange {
     pub before: crate::view_settings::Model3dStyle,
     pub after: crate::view_settings::Model3dStyle,
+}
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct Zone3dDisplayChange {
+    pub before: crate::view_settings::Zone3dDisplayMode,
+    pub after: crate::view_settings::Zone3dDisplayMode,
 }
 #[derive(serde::Serialize, schemars::JsonSchema)]
 pub struct CutawayChange {
@@ -635,6 +642,7 @@ impl ChangeService {
             story_changes: vec![],
             surface_change: None,
             model_3d_style_change: None,
+            zone_3d_display_change: None,
             cutaway_change: None,
             site_context_change: None,
             program_change: None,
@@ -806,13 +814,20 @@ impl ChangeService {
                         before: before_style,
                         after: after_style,
                     });
+                let before_zone_mode = editor.project.plan_options.zone_3d_display;
+                let after_zone_mode = candidate.project().plan_options.zone_3d_display;
+                let zone_3d_display_change =
+                    (before_zone_mode != after_zone_mode).then_some(Zone3dDisplayChange {
+                        before: before_zone_mode,
+                        after: after_zone_mode,
+                    });
                 let before_cutaway = &editor.project.plan_options.cutaway;
                 let after_cutaway = &candidate.project().plan_options.cutaway;
                 let cutaway_change = (before_cutaway != after_cutaway).then(|| CutawayChange {
                     before: before_cutaway.clone(),
                     after: after_cutaway.clone(),
                 });
-                let result = json!({"result":PreviewResult {preview_id:id.clone(),payload_hash:hash.clone(),base_revision:candidate.base_revision(),context_revision:None,changed_ids,changes,story_changes,surface_change,model_3d_style_change,cutaway_change,site_context_change,program_change,evidence_change,rules_change,report_template_change,mass_space_change,dependencies,resolved_references:candidate.resolved_references().clone(),expires_in_seconds:600}});
+                let result = json!({"result":PreviewResult {preview_id:id.clone(),payload_hash:hash.clone(),base_revision:candidate.base_revision(),context_revision:None,changed_ids,changes,story_changes,surface_change,model_3d_style_change,zone_3d_display_change,cutaway_change,site_context_change,program_change,evidence_change,rules_change,report_template_change,mass_space_change,dependencies,resolved_references:candidate.resolved_references().clone(),expires_in_seconds:600}});
                 self.previews.insert(
                     id,
                     Preview {

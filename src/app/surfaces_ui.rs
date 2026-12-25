@@ -96,6 +96,33 @@ impl AtelierApp {
         }
         self.process_set_preview(seed, "Assign space surfaces", result);
     }
+    pub(super) fn apply_zone_3d_display(&mut self, mode: crate::view_settings::Zone3dDisplayMode) {
+        if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
+        {
+            return;
+        }
+        self.zone_3d_display = mode;
+        self.persist_work_preference();
+        let editor = &self.host.document.editor;
+        if editor.project.plan_options.zone_3d_display == mode {
+            return;
+        }
+        let result = editor
+            .prepare_change(editor.revision, vec![mode.command(&editor.project)])
+            .map_err(|e| e.message)
+            .and_then(|change| {
+                self.host
+                    .commit_prepared(
+                        self.host.context(),
+                        &storage::new_document_identity(),
+                        &change,
+                    )
+                    .map(|_| ())
+            });
+        if let Err(error) = result {
+            self.host.document.editor.status = error;
+        }
+    }
     pub(super) fn apply_3d_style(&mut self, style: crate::view_settings::Model3dStyle) {
         if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
         {
@@ -181,7 +208,9 @@ impl AtelierApp {
             ("Selected spaces", selected_zones)
         };
         let old = editor.project.plan_options.model_3d_style;
+        let old_zone_mode = editor.project.plan_options.zone_3d_display;
         let mut style = old;
+        let mut zone_mode = old_zone_mode;
         let mut random = false;
         ui.add_enabled_ui(!gated, |ui| {
             Frame::new()
@@ -203,6 +232,21 @@ impl AtelierApp {
                                 language.translate(option.label()),
                             );
                         }
+                        ui.separator();
+                        ui.menu_button(language.translate(old_zone_mode.short_label()), |ui| {
+                            for option in crate::view_settings::Zone3dDisplayMode::ALL {
+                                if ui
+                                    .selectable_label(
+                                        old_zone_mode == option,
+                                        language.translate(option.label()),
+                                    )
+                                    .clicked()
+                                {
+                                    zone_mode = option;
+                                    ui.close();
+                                }
+                            }
+                        });
                         ui.separator();
                         let previous_padding = ui.spacing().button_padding.x;
                         ui.spacing_mut().button_padding.x = 17.;
@@ -262,6 +306,9 @@ impl AtelierApp {
         });
         if old != style {
             self.apply_3d_style(style);
+        }
+        if old_zone_mode != zone_mode {
+            self.apply_zone_3d_display(zone_mode);
         }
         if random {
             self.preview_space_surfaces(ids, storage::new_document_identity());

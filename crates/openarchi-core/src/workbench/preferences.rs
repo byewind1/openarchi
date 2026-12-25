@@ -21,6 +21,12 @@ struct Preference {
     /// Absent means no explicit choice; the app opens in manual editing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_collaboration: Option<bool>,
+    /// Absent in older files; defaults to `Hidden`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::view_settings::Zone3dDisplayMode::is_default"
+    )]
+    zone_3d_display: crate::view_settings::Zone3dDisplayMode,
 }
 
 fn read(path: &Path) -> Result<Option<Preference>, String> {
@@ -49,6 +55,7 @@ pub fn load(path: &Path) -> Result<EnvironmentState, String> {
             mode: p.mode,
             workspace_mode: p.workspace_mode,
             ai_collaboration: p.ai_collaboration,
+            zone_3d_display: p.zone_3d_display,
         },
         // Fresh start: architectural workbench, simplified UI, manual editing.
         None => EnvironmentState::default(),
@@ -79,6 +86,7 @@ pub fn save(path: &Path, state: &EnvironmentState) -> Result<(), String> {
             mode: state.mode,
             workspace_mode: state.workspace_mode,
             ai_collaboration: state.ai_collaboration,
+            zone_3d_display: state.zone_3d_display,
         })
         .map_err(|e| e.to_string())?;
         file.write_all(&bytes)

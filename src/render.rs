@@ -855,6 +855,7 @@ fn append_column_snapshot(
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct CpuScene {
     vertices: Vec<Vertex>,
+    translucent_vertices: Vec<Vertex>,
     lines: Vec<Vertex>,
     grid_vertices: usize,
     pub diagnostics: Vec<GeometryDiagnostic>,
@@ -864,6 +865,7 @@ impl CpuScene {
     pub fn framing_points(&self) -> impl Iterator<Item = glam::DVec3> + '_ {
         self.vertices
             .iter()
+            .chain(self.translucent_vertices.iter())
             .chain(self.lines.iter().skip(self.grid_vertices))
             .map(|v| glam::DVec3::from_array(v.position))
             .filter(|p| p.is_finite())
@@ -873,7 +875,7 @@ impl CpuScene {
     pub fn content_fingerprint(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
-        for list in [&self.vertices, &self.lines] {
+        for list in [&self.vertices, &self.translucent_vertices, &self.lines] {
             hash.update((list.len() as u64).to_le_bytes());
             for vertex in list {
                 for value in vertex.position {
@@ -895,6 +897,9 @@ impl CpuScene {
     }
     pub fn triangle_count(&self) -> usize {
         self.vertices.len() / 3
+    }
+    pub fn translucent_triangle_count(&self) -> usize {
+        self.translucent_vertices.len() / 3
     }
     pub fn line_count(&self) -> usize {
         self.lines.len() / 2
@@ -973,7 +978,10 @@ pub fn prepare_scene_with_cutaway(
         }
     };
     let mut vertices = vec![];
+    let mut translucent_vertices = vec![];
+    let mut zone_lines = vec![];
     let mut lines = vec![];
+    let zone_display = p.plan_options.zone_3d_display;
     // Construction grid on the ground plane, derived from the same
     // settings as the floor plan (rotation, cycle and colors).
     let grid = &p.grid_settings;
@@ -1197,7 +1205,11 @@ pub fn prepare_scene_with_cutaway(
         if join_3d_display && merged_wall_ids.contains(&e.id) {
             continue;
         }
-        let base = if matches!(e.shape, Shape::Zone { .. }) {
+        let is_zone = matches!(e.shape, Shape::Zone { .. });
+        if is_zone && zone_display == crate::view_settings::Zone3dDisplayMode::Hidden {
+            continue;
+        }
+        let base = if is_zone {
             let color = crate::zones::surfaces::element_color(p, e);
             if hovered == Some(e.id) {
                 color.map(|v| v * 0.8 + 0.2)
@@ -1215,6 +1227,60 @@ pub fn prepare_scene_with_cutaway(
         };
         let clip = marquee.filter(|_| !outside_marquee && !selection_only);
         let starts = (vertices.len(), lines.len());
+        let zone_starts = (translucent_vertices.len(), zone_lines.len());
+        if is_zone {
+            let mut z_verts = Vec::new();
+            let mut z_edges = Vec::new();
+            let z_result = if let Some(read) = cached.as_deref_mut() {
+                read.source(e.id).and_then(|handle| {
+                    append_source_checked(
+                        &handle.source,
+                        clip,
+                        base,
+                        &p.surfaces,
+                        Some(e.material),
+                        &mut z_verts,
+                        &mut z_edges,
+                    )
+                })
+            } else {
+                append_element_checked(
+                    p,
+                    e,
+                    clip,
+                    base,
+                    &mut z_verts,
+                    &mut z_edges,
+                    &mut wall_queries,
+                )
+            };
+            let z_result = z_result.and_then(|()| {
+                apply_cutaway_vertices(
+                    p,
+                    cutaway,
+                    e.id,
+                    base,
+                    (0, 0),
+                    false,
+                    &mut z_verts,
+                    &mut z_edges,
+                )
+            });
+            match z_result {
+                Ok(()) => {
+                    if zone_display == crate::view_settings::Zone3dDisplayMode::Translucent {
+                        translucent_vertices.extend(z_verts);
+                    }
+                    zone_lines.extend(z_edges);
+                }
+                Err(diagnostic) => {
+                    translucent_vertices.truncate(zone_starts.0);
+                    zone_lines.truncate(zone_starts.1);
+                    diagnostics.push(diagnostic);
+                }
+            }
+            continue;
+        }
         let cut_opening =
             !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Opening { .. });
         let cut_railing =
@@ -1499,8 +1565,15 @@ pub fn prepare_scene_with_cutaway(
         &mut lines,
         grid_line_count,
     );
+    if p.plan_options.model_3d_style == crate::view_settings::Model3dStyle::Wireframe {
+        translucent_vertices.clear();
+    }
+    // Keep explicit Zone boundary lines visible even in Shaded mode when the
+    // user opted into Wireframe or Translucent Zones.
+    lines.extend(zone_lines);
     CpuScene {
         vertices,
+        translucent_vertices,
         lines,
         grid_vertices: grid_line_count,
         diagnostics,
@@ -2424,6 +2497,7 @@ pub struct SceneRenderer {
     cad: CadGpuCache,
     state: RenderState,
     pipeline: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     cad_xray: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -2518,7 +2592,7 @@ impl SceneRenderer {
             bind_group_layouts: &[Some(&layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let make = |topology, write, bias, compare| {
+        let make = |topology, write, bias, compare, fragment_entry, blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Architectural mesh"),
                 layout: Some(&pipeline_layout),
@@ -2554,11 +2628,11 @@ impl SceneRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fragment_entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -2571,18 +2645,32 @@ impl SceneRenderer {
             true,
             1,
             wgpu::CompareFunction::LessEqual,
+            "fs_main",
+            None,
+        );
+        let translucent = make(
+            wgpu::PrimitiveTopology::TriangleList,
+            false,
+            0,
+            wgpu::CompareFunction::LessEqual,
+            "fs_translucent",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
         );
         let lines = make(
             wgpu::PrimitiveTopology::LineList,
             false,
             0,
             wgpu::CompareFunction::LessEqual,
+            "fs_main",
+            None,
         );
         let cad_xray = make(
             wgpu::PrimitiveTopology::LineList,
             false,
             0,
             wgpu::CompareFunction::Always,
+            "fs_main",
+            None,
         );
         let (color, depth, multisample) = Self::targets(device, [2, 2]);
         let texture = state.renderer.write().register_native_texture(
@@ -2602,6 +2690,7 @@ impl SceneRenderer {
             },
             state,
             pipeline,
+            translucent,
             lines,
             cad_xray,
             uniform,
@@ -3030,13 +3119,22 @@ impl SceneRenderer {
         };
         self.diagnostics = scene.diagnostics.clone();
         let vertices = &scene.vertices;
+        let translucent_vertices = &scene.translucent_vertices;
         let lines = &scene.lines;
         let gpu_triangles = gpu_vertices(vertices, origin);
+        let gpu_translucent = gpu_vertices(translucent_vertices, origin);
         let gpu_lines = gpu_vertices(lines, origin);
         let vb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene triangles"),
             contents: bytemuck::cast_slice(&gpu_triangles),
             usage: wgpu::BufferUsages::VERTEX,
+        });
+        let tvb = (!gpu_translucent.is_empty()).then(|| {
+            d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Scene translucent zones"),
+                contents: bytemuck::cast_slice(&gpu_translucent),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
         });
         let lb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Scene edges"),
@@ -3085,6 +3183,11 @@ impl SceneRenderer {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.draw(0..vertices.len() as u32, 0..1);
+            }
+            if let Some(tvb) = &tvb {
+                pass.set_pipeline(&self.translucent);
+                pass.set_vertex_buffer(0, tvb.slice(..));
+                pass.draw(0..translucent_vertices.len() as u32, 0..1);
             }
             if !lines.is_empty() {
                 pass.set_pipeline(&self.lines);
@@ -5167,5 +5270,75 @@ BLOCK 1,1,0.1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Sy
             vertices.iter().any(|v| v.texture_layer == 0.),
             "explicit metal part remains independent"
         );
+    }
+    #[test]
+    fn zone_3d_display_modes_hide_wireframe_and_translucent_without_opaque_blocks() {
+        use crate::view_settings::{Model3dStyle, Zone3dDisplayMode};
+        let mut p = Project::default();
+        p.add(
+            0,
+            Material::Concrete,
+            Shape::Wall {
+                start: Point::new(0., 0.),
+                end: Point::new(6., 0.),
+                thickness: 0.2,
+                height: 3.,
+            },
+        );
+        p.add(
+            0,
+            Material::Plaster,
+            Shape::Zone {
+                spec: crate::zones::ZoneSpec {
+                    surface: Default::default(),
+                    purpose: "room".into(),
+                    outline: vec![
+                        Point::new(0., 0.),
+                        Point::new(6., 0.),
+                        Point::new(6., 4.),
+                        Point::new(0., 4.),
+                    ],
+                    holes: vec![],
+                    height: 3.,
+                    bottom_offset: 0.,
+                    label_position: None,
+                },
+            },
+        );
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        // Default: Hidden -> zero Zone triangles, zero translucent triangles, zero Zone lines.
+        assert_eq!(p.plan_options.zone_3d_display, Zone3dDisplayMode::Hidden);
+        let hidden = prepare_scene(&p, view, None);
+        assert!(hidden.diagnostics.is_empty());
+        assert_eq!(hidden.translucent_triangle_count(), 0);
+        let wall_tris = hidden.triangle_count();
+        let wall_lines = hidden.line_count();
+        assert!(wall_tris > 0);
+
+        // Wireframe -> same opaque triangles as wall only, zero translucent, extra boundary lines.
+        p.plan_options.zone_3d_display = Zone3dDisplayMode::Wireframe;
+        p.plan_options.model_3d_style = Model3dStyle::Shaded;
+        let wire = prepare_scene(&p, view, None);
+        assert_eq!(wire.triangle_count(), wall_tris);
+        assert_eq!(wire.translucent_triangle_count(), 0);
+        assert!(
+            wire.line_count() > 0,
+            "Zone wireframe lines must survive Shaded style"
+        );
+
+        // Translucent -> same opaque triangles, non-zero translucent triangles, plus boundary lines.
+        p.plan_options.zone_3d_display = Zone3dDisplayMode::Translucent;
+        p.plan_options.model_3d_style = Model3dStyle::ShadedWithEdges;
+        let trans = prepare_scene(&p, view, None);
+        assert_eq!(trans.triangle_count(), wall_tris);
+        assert!(trans.translucent_triangle_count() > 0);
+        assert!(trans.line_count() > wall_lines);
     }
 }

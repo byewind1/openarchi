@@ -247,4 +247,96 @@ mod surface_library_product_path {
             "{rendered:?}"
         );
     }
+
+    #[test]
+    fn zone_3d_display_defaults_hidden_switches_persists_and_preserves_2d_plan_zone() {
+        use crate::view_settings::Zone3dDisplayMode;
+        use crate::zones::ZoneSpec;
+        let (ctx, mut app) = setup();
+        let pref_dir =
+            std::env::temp_dir().join(format!("oa-zone-pref-{}", storage::new_document_identity()));
+        std::fs::create_dir_all(&pref_dir).unwrap();
+        app.initialize_work_mode(&pref_dir);
+        app.view = View::Model;
+        let zone_id = app
+            .host
+            .document
+            .editor
+            .place_zone(ZoneSpec {
+                surface: Default::default(),
+                purpose: "living".into(),
+                outline: vec![
+                    Point::new(0., 0.),
+                    Point::new(6., 0.),
+                    Point::new(6., 5.),
+                    Point::new(0., 5.),
+                ],
+                holes: vec![],
+                height: 3.,
+                bottom_offset: 0.,
+                label_position: None,
+            })
+            .unwrap();
+        // Default is Hidden (zero occlusion on open).
+        assert_eq!(app.zone_3d_display, Zone3dDisplayMode::Hidden);
+        assert_eq!(
+            app.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .zone_3d_display,
+            Zone3dDisplayMode::Hidden
+        );
+        // 3-state switch persists to work-mode.json and updates Project PlanOptions.
+        press(&ctx, &mut app, "Zones: Hidden");
+        press(&ctx, &mut app, "Wireframe");
+        assert_eq!(app.zone_3d_display, Zone3dDisplayMode::Wireframe);
+        assert_eq!(
+            app.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .zone_3d_display,
+            Zone3dDisplayMode::Wireframe
+        );
+        press(&ctx, &mut app, "Zones: Wireframe");
+        press(&ctx, &mut app, "Translucent");
+        assert_eq!(app.zone_3d_display, Zone3dDisplayMode::Translucent);
+        assert_eq!(
+            app.host
+                .document
+                .editor
+                .project
+                .plan_options
+                .zone_3d_display,
+            Zone3dDisplayMode::Translucent
+        );
+        let reloaded =
+            crate::workbench::preferences::load(&pref_dir.join("work-mode.json")).unwrap();
+        assert_eq!(reloaded.zone_3d_display, Zone3dDisplayMode::Translucent);
+        // 2D plan derivation / label stays completely intact in every 3D mode.
+        let zone_el = app
+            .host
+            .document
+            .editor
+            .project
+            .elements
+            .iter()
+            .find(|e| e.id == zone_id)
+            .unwrap()
+            .clone();
+        for mode in Zone3dDisplayMode::ALL {
+            app.apply_zone_3d_display(mode);
+            let derived = crate::zones::derive(&zone_el, 0.0).unwrap();
+            assert!((derived.plan_area_m2 - 30.0).abs() < 1e-6);
+            let Shape::Zone { spec } = &zone_el.shape else {
+                panic!("expected Zone element");
+            };
+            let lp = spec.label_point();
+            assert!(lp.x.is_finite() && lp.y.is_finite());
+        }
+        let _ = std::fs::remove_dir_all(&pref_dir);
+    }
 }

@@ -103,6 +103,7 @@ impl AtelierApp {
             mode: self.workbench.environment.mode,
             workspace_mode: self.workspace_mode,
             ai_collaboration: Some(self.ai_workspace.enabled),
+            zone_3d_display: self.zone_3d_display,
         };
         self.workbench.preference_error = crate::workbench::preferences::save(&path, &state)
             .err()

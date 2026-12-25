@@ -329,6 +329,8 @@ pub struct AtelierApp {
     workbench: workbench_ui::WorkbenchUi,
     /// Plan-design UI density; production defaults to Simplified, tests to Full.
     workspace_mode: crate::workbench::WorkspaceMode,
+    /// Interactive 3D Zone display mode (`Hidden` by default).
+    zone_3d_display: crate::view_settings::Zone3dDisplayMode,
     plugins_ui: plugins_ui::PluginUi,
     source_ui: project_sources_ui::ProjectSourcesUi,
     project_conditions_ui: ProjectConditionsUi,
@@ -593,6 +595,13 @@ impl AtelierApp {
         // the saved work-mode.json explicitly recorded AI collaboration.
         app.ai_workspace.enabled = app.workbench.environment.ai_collaboration.unwrap_or(false);
         app.workspace_mode = app.workbench.environment.workspace_mode;
+        app.zone_3d_display = app.workbench.environment.zone_3d_display;
+        app.host
+            .document
+            .editor
+            .project
+            .plan_options
+            .zone_3d_display = app.zone_3d_display;
         app
     }
     fn from_renderer(renderer: Option<SceneRenderer>, gpu_name: String) -> Self {
@@ -642,7 +651,7 @@ impl AtelierApp {
             mass_spaces_ui: Default::default(),
             reference_ui: Default::default(),
             cloud_drawing: Default::default(),
-            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), workspace_mode: crate::workbench::WorkspaceMode::Full, source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
+            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), workspace_mode: crate::workbench::WorkspaceMode::Full, zone_3d_display: crate::view_settings::Zone3dDisplayMode::Hidden, source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
             view: View::Plan, tab: Tab::Properties, preview_tool: None,
             preview_element_id: "OA-001".into(), preview_layer: "03 Plans - Preliminary".into(),
             preview_offset: 0.,

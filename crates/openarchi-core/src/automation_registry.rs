@@ -511,7 +511,10 @@ pub enum Edit {
         context: crate::site::SiteContext,
     },
     Set3dStyle {
-        style: crate::view_settings::Model3dStyle,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<crate::view_settings::Model3dStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
     },
     SetSchedules {
         schedules: Vec<crate::schedule::ScheduleDefinition>,
@@ -1430,7 +1433,13 @@ impl NativeBatch {
                 Edit::SetSiteContext { context } => ReferencedCommand::SetSiteContext {
                     context: context.clone(),
                 },
-                Edit::Set3dStyle { style } => ReferencedCommand::Set3dStyle { style: *style },
+                Edit::Set3dStyle {
+                    style,
+                    zone_3d_display,
+                } => ReferencedCommand::Set3dStyle {
+                    style: *style,
+                    zone_3d_display: *zone_3d_display,
+                },
                 Edit::SetSchedules { schedules } => ReferencedCommand::SetSchedules {
                     schedules: schedules.clone(),
                 },
@@ -2046,7 +2055,7 @@ pub fn describe(name: &str) -> Option<Value> {
             .clone();
         edit["$defs"] = referenced_defs(&edit, &root["$defs"]);
         return Some(
-            json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Set view presentation through change.edits; no geometry change. Shared preview, commit, cancel and Undo."}),
+            json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Set 3D view presentation (style and/or zone_3d_display: hidden|wireframe|translucent) through change.edits; no geometry change. Shared preview, commit, cancel and Undo. 2D floor plan Zone tints and area labels are unaffected."}),
         );
     }
     if name == "set_schedules" {

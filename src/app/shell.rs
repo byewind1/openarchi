@@ -481,6 +481,31 @@ impl AtelierApp {
                                     &mut self.all_stories,
                                     self.language.translate("Show all stories in 3D"),
                                 );
+                                ui.menu_button(self.language.translate("Zones in 3D"), |ui| {
+                                    let current = self
+                                        .host
+                                        .document
+                                        .editor
+                                        .project
+                                        .plan_options
+                                        .zone_3d_display;
+                                    let mut next = current;
+                                    for mode in crate::view_settings::Zone3dDisplayMode::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                current == mode,
+                                                self.language.translate(mode.label()),
+                                            )
+                                            .clicked()
+                                        {
+                                            next = mode;
+                                            ui.close();
+                                        }
+                                    }
+                                    if next != current {
+                                        self.apply_zone_3d_display(next);
+                                    }
+                                });
                                 ui.separator();
                                 self.cutaway_menu(ui);
                                 if ui

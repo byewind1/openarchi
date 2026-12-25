@@ -95,7 +95,10 @@ pub enum RegisteredEdit {
         context: crate::site::SiteContext,
     },
     Set3dStyle {
-        style: crate::view_settings::Model3dStyle,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<crate::view_settings::Model3dStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
     },
     Cutaway {
         edit: crate::cutaway::CutawayEdit,
@@ -212,7 +215,13 @@ impl DiscoveredBatch {
                     RegisteredEdit::SetSiteContext { context } => Edit::SetSiteContext {
                         context: context.clone(),
                     },
-                    RegisteredEdit::Set3dStyle { style } => Edit::Set3dStyle { style: *style },
+                    RegisteredEdit::Set3dStyle {
+                        style,
+                        zone_3d_display,
+                    } => Edit::Set3dStyle {
+                        style: *style,
+                        zone_3d_display: *zone_3d_display,
+                    },
                     RegisteredEdit::Cutaway { edit } => Edit::Cutaway { edit: edit.clone() },
                     RegisteredEdit::SetStoryElevation { story, elevation } => {
                         Edit::SetStoryElevation {

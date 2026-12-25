@@ -44,6 +44,7 @@ fn legacy_file_without_workspace_mode_reads_simplified_and_roundtrips() {
             mode: WorkMode::SiteConcept,
             workspace_mode: WorkspaceMode::Full,
             ai_collaboration: Some(true),
+            zone_3d_display: openarchi_core::view_settings::Zone3dDisplayMode::Translucent,
         },
     )
     .unwrap();
@@ -51,6 +52,10 @@ fn legacy_file_without_workspace_mode_reads_simplified_and_roundtrips() {
     assert_eq!(loaded.mode, WorkMode::SiteConcept);
     assert_eq!(loaded.workspace_mode, WorkspaceMode::Full);
     assert_eq!(loaded.ai_collaboration, Some(true));
+    assert_eq!(
+        loaded.zone_3d_display,
+        openarchi_core::view_settings::Zone3dDisplayMode::Translucent
+    );
 
     // Switching back to Simplified persists too.
     preferences::save(
@@ -59,11 +64,16 @@ fn legacy_file_without_workspace_mode_reads_simplified_and_roundtrips() {
             mode: WorkMode::SiteConcept,
             workspace_mode: WorkspaceMode::Simplified,
             ai_collaboration: Some(false),
+            zone_3d_display: openarchi_core::view_settings::Zone3dDisplayMode::Wireframe,
         },
     )
     .unwrap();
     let loaded = preferences::load(&path).unwrap();
     assert_eq!(loaded.workspace_mode, WorkspaceMode::Simplified);
     assert_eq!(loaded.ai_collaboration, Some(false));
+    assert_eq!(
+        loaded.zone_3d_display,
+        openarchi_core::view_settings::Zone3dDisplayMode::Wireframe
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }

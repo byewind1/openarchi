@@ -101,7 +101,8 @@ pub enum ReferencedCommand {
         context: crate::site::SiteContext,
     },
     Set3dStyle {
-        style: crate::view_settings::Model3dStyle,
+        style: Option<crate::view_settings::Model3dStyle>,
+        zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
     },
     SetSchedules {
         schedules: Vec<crate::schedule::ScheduleDefinition>,
@@ -405,8 +406,22 @@ impl Editor {
                 ReferencedCommand::SetSiteContext { context } => ModelCommand::SetSiteContext {
                     context: context.clone(),
                 },
-                ReferencedCommand::Set3dStyle { style } => {
-                    plan.model_3d_style = *style;
+                ReferencedCommand::Set3dStyle {
+                    style,
+                    zone_3d_display,
+                } => {
+                    if style.is_none() && zone_3d_display.is_none() {
+                        return Err(error(
+                            "INVALID_PROPOSAL",
+                            "set3d_style requires at least one of style (wireframe|shaded|shaded_with_edges) or zone_3d_display (hidden|wireframe|translucent)",
+                        ));
+                    }
+                    if let Some(style) = style {
+                        plan.model_3d_style = *style;
+                    }
+                    if let Some(zone_3d_display) = zone_3d_display {
+                        plan.zone_3d_display = *zone_3d_display;
+                    }
                     ModelCommand::SetOptions {
                         plan: Some(plan.clone()),
                         design: None,

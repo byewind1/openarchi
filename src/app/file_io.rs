@@ -777,6 +777,13 @@ impl AtelierApp {
         let (editor, version, target) = Self::read_project_for_open(path)?;
         self.host.clear_branches();
         self.host.document.editor = editor;
+        self.zone_3d_display = self
+            .host
+            .document
+            .editor
+            .project
+            .plan_options
+            .zone_3d_display;
         self.path = target.display().to_string();
         self.file_baseline = Some((target.clone(), version));
         self.navigation.reset_for_document();

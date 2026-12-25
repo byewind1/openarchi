@@ -479,6 +479,52 @@ pub struct PlanElementStyle {
 }
 
 #[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Zone3dDisplayMode {
+    #[default]
+    Hidden,
+    Wireframe,
+    Translucent,
+}
+
+impl Zone3dDisplayMode {
+    pub const ALL: [Self; 3] = [Self::Hidden, Self::Wireframe, Self::Translucent];
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hidden => "Hidden",
+            Self::Wireframe => "Wireframe",
+            Self::Translucent => "Translucent",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Hidden => "Zones: Hidden",
+            Self::Wireframe => "Zones: Wireframe",
+            Self::Translucent => "Zones: Translucent",
+        }
+    }
+
+    pub fn command(self, project: &crate::model::Project) -> crate::command::ModelCommand {
+        let mut plan = project.plan_options.clone();
+        plan.zone_3d_display = self;
+        crate::command::ModelCommand::SetOptions {
+            plan: Some(plan),
+            design: None,
+            guide: None,
+            grid: None,
+        }
+    }
+}
+
+#[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
@@ -524,6 +570,11 @@ pub struct PlanOptions {
     pub user_origin: Option<crate::model::Point>,
     #[serde(default, skip_serializing_if = "Model3dStyle::is_default")]
     pub model_3d_style: Model3dStyle,
+    /// Interactive 3D viewport display mode for Zone volumes. Defaults to
+    /// `Hidden` so rooms never occlude architectural solids on open. 2D floor
+    /// plan Zone tints and area labels are always unaffected.
+    #[serde(default, skip_serializing_if = "Zone3dDisplayMode::is_default")]
+    pub zone_3d_display: Zone3dDisplayMode,
     /// Currently consumed by inclined columns; legacy elements keep their display.
     #[serde(
         default,
@@ -564,6 +615,7 @@ impl Default for PlanOptions {
             cutaway: Default::default(),
             user_origin: None,
             model_3d_style: Default::default(),
+            zone_3d_display: Default::default(),
             floor_plan_cut: Default::default(),
             active_worksheet: None,
             drawing_scale: default_drawing_scale(),

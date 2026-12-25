@@ -309,6 +309,8 @@ pub struct EnvironmentState {
     /// `None` means "no explicit choice yet"; the app then opens in manual
     /// editing. `Some(true)` restores an explicitly saved AI collaboration mode.
     pub ai_collaboration: Option<bool>,
+    /// Interactive 3D Zone display mode preference (`Hidden` by default).
+    pub zone_3d_display: crate::view_settings::Zone3dDisplayMode,
 }
 impl EnvironmentState {
     /// Switching a profile deliberately has no document parameter.

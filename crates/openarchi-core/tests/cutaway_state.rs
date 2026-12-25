@@ -219,6 +219,41 @@ fn ordered_cli_batch_composes_with_style_and_one_undo_persistence_and_host_path(
     assert_eq!(editor.project, before);
     editor.redo();
     assert_eq!(serde_json::to_string(&editor.project).unwrap(), saved);
+    // zone_3d_display extends set3d_style without adding top-level schema commands.
+    let zone_input = json!({"version":1,"edits":[
+        {"operation":"set3d_style","zone_3d_display":"translucent"}
+    ]});
+    let zone_batch: NativeBatch = serde_json::from_value(zone_input.clone()).unwrap();
+    let zone_disc: openarchi_core::automation_registry::DiscoveredBatch =
+        serde_json::from_value(zone_input).unwrap();
+    let zone_lower = zone_batch.lower(&editor).unwrap();
+    assert_eq!(
+        zone_disc.resolve().unwrap().lower(&editor).unwrap(),
+        zone_lower
+    );
+    let zone_prep = editor
+        .prepare_batch_change(editor.revision, &zone_lower)
+        .unwrap();
+    editor
+        .commit_change("zone-translucent", &zone_prep)
+        .unwrap();
+    assert_eq!(
+        editor.project.plan_options.zone_3d_display,
+        openarchi_core::view_settings::Zone3dDisplayMode::Translucent
+    );
+    assert_eq!(
+        editor.project.plan_options.model_3d_style,
+        Model3dStyle::Shaded
+    );
+    // Empty set3d_style rejects with a Steering Error when preparing the batch.
+    let empty_batch: NativeBatch =
+        serde_json::from_value(json!({"version":1,"edits":[{"operation":"set3d_style"}]})).unwrap();
+    let empty_lower = empty_batch.lower(&editor).unwrap();
+    let err = match editor.prepare_batch_change(editor.revision, &empty_lower) {
+        Ok(_) => panic!("empty set3d_style should be rejected"),
+        Err(err) => err,
+    };
+    assert!(err.message.contains("zone_3d_display"), "{}", err.message);
     let mut host = ApplicationHost::new(before.clone());
     let command = E::SetEnabled { enabled: true }
         .command(&host.document.editor.project)
