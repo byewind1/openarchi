@@ -3790,6 +3790,17 @@ impl AtelierApp {
                     });
                 }
                 ui.separator();
+                let fork_source = active_name
+                    .as_deref()
+                    .unwrap_or_else(|| language.translate("Main"));
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {fork_source}",
+                        language.translate("Fork from")
+                    ))
+                    .small()
+                    .color(theme::MUTED),
+                );
                 ui.horizontal(|ui| {
                     ui.add(
                         TextEdit::singleline(&mut self.branch_new_name)
@@ -4156,7 +4167,9 @@ impl AtelierApp {
                     .unrestricted_write_authorization(&self.host.document.editor);
                 let result = match authorization {
                     Err(error) => error,
-                    Ok(()) => self.automation_file(pending.params, pending.reopen),
+                    Ok(()) => {
+                        self.automation_file_with_endpoint(pending.params, pending.reopen, true)
+                    }
                 };
                 if result["error"]["code"] == "WRITE_NOT_AUTHORIZED" {
                     endpoint

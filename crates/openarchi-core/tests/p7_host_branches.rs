@@ -488,3 +488,46 @@ fn branch_host_is_inert_until_the_first_fork() {
     assert_eq!(base_row.name, "base");
     assert_eq!(host.document.editor.project, trunk());
 }
+
+#[test]
+fn fork_defaults_to_active_branch_and_respects_explicit_from_branch_base() {
+    let mut host = ApplicationHost::new(trunk());
+    let (v3, src_v3) = host.fork_branch_from("v3", None).unwrap();
+    assert_eq!(src_v3, "base");
+    assert_eq!(v3.name, "v3");
+
+    host.switch_branch(BranchTarget::named("v3")).unwrap();
+    let furniture_id = add_wall(&mut host, 5.0);
+    edit_wall_end(&mut host, WALL_A, 11.0);
+    assert_eq!(host.document.editor.project.elements.len(), 4);
+
+    // Default fork from non-base active branch `v3` MUST inherit `v3`'s elements.
+    let (_v4, src_v4) = host.fork_branch_from("v4", None).unwrap();
+    assert_eq!(src_v4, "v3");
+    host.switch_branch(BranchTarget::named("v4")).unwrap();
+    assert_eq!(host.document.editor.project.elements.len(), 4);
+    assert!(
+        host.document
+            .editor
+            .project
+            .elements
+            .iter()
+            .any(|e| e.id == furniture_id),
+        "default fork from active branch v3 must preserve newly added elements"
+    );
+    assert!((derived_max_x(&mut host, WALL_A) - 11.0).abs() < 1e-9);
+
+    // Explicit `from_branch = Some("base")` MUST fork clean base without `v3`/`v4` edits.
+    let (_clean, src_clean) = host.fork_branch_from("clean_base", Some("base")).unwrap();
+    assert_eq!(src_clean, "base");
+    host.switch_branch(BranchTarget::named("clean_base"))
+        .unwrap();
+    assert_eq!(host.document.editor.project.elements.len(), 3);
+    assert!((derived_max_x(&mut host, WALL_A) - 6.0).abs() < 1e-9);
+
+    // Unknown `from_branch` returns `BranchHostError::UnknownBranch`.
+    assert!(matches!(
+        host.fork_branch_from("bad", Some("nonexistent")),
+        Err(BranchHostError::UnknownBranch(name)) if name == "nonexistent"
+    ));
+}

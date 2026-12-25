@@ -693,12 +693,23 @@ impl ApplicationHost {
         }
     }
 
-    /// Fork an isolated branch from the current base and return its summary.
+    /// Discard all in-memory branches and return to an inert single-trunk host.
+    /// Used when replacing the open document (New / Open).
+    pub fn clear_branches(&mut self) {
+        self.branch_sandbox = None;
+        self.active_branch = None;
+    }
+
+    /// Fork an isolated branch and return `(summary, source_branch)`.
     ///
-    /// The new branch starts as an exact copy of the sandbox base (including
-    /// uncommitted base edits, which are synced first). The host stays on its
-    /// current state; call [`Self::switch_branch`] to start editing it.
-    pub fn fork_branch(&mut self, name: &str) -> Result<BranchSummary, BranchHostError> {
+    /// When `from_branch` is `None`, the fork starts from the **currently active
+    /// branch** (or `"base"` when on base), preserving all active-branch edits
+    /// and objects. Pass `Some("base")` to always fork from the clean base.
+    pub fn fork_branch_from(
+        &mut self,
+        name: &str,
+        from_branch: Option<&str>,
+    ) -> Result<(BranchSummary, String), BranchHostError> {
         let label = name.trim();
         if label.is_empty() {
             return Err(BranchHostError::InvalidName(name.to_owned()));
@@ -711,12 +722,44 @@ impl ApplicationHost {
             .branch_sandbox
             .as_ref()
             .ok_or(BranchHostError::NoSandbox)?;
-        let id = sandbox.fork(label)?;
-        sandbox
+        let (source_id, source_label) = match from_branch {
+            None => match self.active_branch.clone() {
+                Some(id) => {
+                    let name = id.name().to_owned();
+                    (Some(id), name)
+                }
+                None => (None, "base".to_owned()),
+            },
+            Some(raw) => {
+                let source_name = raw.trim();
+                if source_name.is_empty() {
+                    return Err(BranchHostError::InvalidName(raw.to_owned()));
+                }
+                if source_name == "base" {
+                    (None, "base".to_owned())
+                } else {
+                    let id = sandbox
+                        .find_branch(source_name)?
+                        .ok_or_else(|| BranchHostError::UnknownBranch(source_name.to_owned()))?;
+                    (Some(id), source_name.to_owned())
+                }
+            }
+        };
+        let id = sandbox.fork_from(label, source_id.as_ref())?;
+        let summary = sandbox
             .list_branches(self.active_branch.as_ref())?
             .into_iter()
             .find(|summary| summary.id == id)
-            .ok_or_else(|| BranchHostError::UnknownBranch(label.to_owned()))
+            .ok_or_else(|| BranchHostError::UnknownBranch(label.to_owned()))?;
+        Ok((summary, source_label))
+    }
+
+    /// Fork an isolated branch from the current active branch (or base when on
+    /// base) and return its summary. The host stays on its current state; call
+    /// [`Self::switch_branch`] to start editing it.
+    pub fn fork_branch(&mut self, name: &str) -> Result<BranchSummary, BranchHostError> {
+        self.fork_branch_from(name, None)
+            .map(|(summary, _)| summary)
     }
 
     /// Load the base or a named branch inline.

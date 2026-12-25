@@ -165,11 +165,18 @@ impl McpSettings {
 impl AtelierApp {
     #[cfg(unix)]
     pub(super) fn mcp_file_scope(&self) -> Option<Result<PathBuf, &'static str>> {
+        self.mcp_file_scope_with_endpoint(self.automation.is_some())
+    }
+    #[cfg(unix)]
+    pub(super) fn mcp_file_scope_with_endpoint(
+        &self,
+        endpoint_active: bool,
+    ) -> Option<Result<PathBuf, &'static str>> {
         if !self.mcp_settings.managed {
             return None;
         }
         Some(
-            if self.automation.is_none()
+            if !endpoint_active
                 || self.mcp_settings.authorized_project.as_deref()
                     != Some(self.host.document.editor.project_identity())
             {
@@ -185,36 +192,56 @@ impl AtelierApp {
     /// and the security gate stay unchanged; only the message/fix_hint explains
     /// which of the three checks refused the write.
     #[cfg(unix)]
+    #[allow(dead_code)]
     pub(super) fn mcp_scope_error(&self, code: &str) -> serde_json::Value {
+        self.mcp_scope_error_with_endpoint(code, self.automation.is_some())
+    }
+    #[cfg(unix)]
+    pub(super) fn mcp_scope_error_with_endpoint(
+        &self,
+        code: &str,
+        endpoint_active: bool,
+    ) -> serde_json::Value {
         use serde_json::json;
+        let project_name = &self.host.document.editor.project.name;
+        let project_dir = &self.mcp_settings.preferences.project_dir;
         let (message, fix_hint) = match code {
             "WRITE_NOT_AUTHORIZED" => {
                 if !self.mcp_settings.preferences.enabled {
                     (
-                        "Save refused: the MCP service global write switch is off (write_enabled=false).",
-                        "Open MCP Settings, start the MCP service and turn on its write permission.",
+                        "Save refused: the MCP service global write switch is off (write_enabled=false).".to_owned(),
+                        "Open MCP Settings, start the MCP service and turn on its write permission.".to_owned(),
                     )
                 } else if self.mcp_settings.authorized_project.as_deref()
                     != Some(self.host.document.editor.project_identity())
                 {
                     (
-                        "Save refused: MCP is running but this project has not been granted AI write access.",
-                        "In MCP Settings enable AI write access for the current project; switching documents revokes it.",
+                        format!(
+                            "Save refused: MCP is running but project {project_name:?} has not been granted AI write access."
+                        ),
+                        "In MCP Settings enable 'Allow AI to modify this project' for the current project; switching documents revokes it.".to_owned(),
+                    )
+                } else if !endpoint_active {
+                    (
+                        "Save refused: no active native automation endpoint is running for this session.".to_owned(),
+                        "Open MCP Settings, start the MCP service, or verify the local native socket is alive before retrying.".to_owned(),
                     )
                 } else {
                     (
-                        "Save refused: the native write gate is closed for this session.",
-                        "Re-grant AI write access from MCP Settings and retry without an intervening native edit.",
+                        "Save refused: the native write gate is closed for this session.".to_owned(),
+                        "Re-grant AI write access from MCP Settings and retry without an intervening native edit.".to_owned(),
                     )
                 }
             }
             "FILE_SCOPE_NOT_CONFIGURED" => (
-                "Save refused: the managed project folder is not configured or cannot be resolved.",
-                "Choose an existing absolute project folder in MCP Settings. This is a path-scope check, not the write-permission switch.",
+                format!(
+                    "Save refused: the managed project folder {project_dir:?} is not configured or cannot be resolved."
+                ),
+                "Choose an existing absolute project folder in MCP Settings. This is a path-scope check, not the write-permission switch.".to_owned(),
             ),
             _ => (
-                "Save refused by the managed file-scope check.",
-                "Use a plain file name without folders or '..' and confirm the managed project folder.",
+                "Save refused by the managed file-scope check.".to_owned(),
+                "Use a plain file name without folders or '..' and confirm the managed project folder.".to_owned(),
             ),
         };
         json!({"error":{"code":code,"message":message,"fix_hint":fix_hint}})
@@ -868,7 +895,7 @@ mod tests {
             project_off["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("project has not been granted AI write access"),
+                .contains("has not been granted AI write access"),
             "{project_off}"
         );
         assert_ne!(
@@ -889,5 +916,119 @@ mod tests {
         for value in [&global_off, &project_off, &scope] {
             assert!(!value.to_string().contains("Bearer"));
         }
+    }
+    #[test]
+    #[cfg(unix)]
+    fn poll_automation_managed_save_project_allows_authorized_base_and_refuses_unauthorized() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixStream;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        fn send_and_pump(
+            app: &mut AtelierApp,
+            ctx: &Context,
+            socket: &std::path::Path,
+            payload: serde_json::Value,
+        ) -> serde_json::Value {
+            let line = format!("{payload}\n");
+            let sock = socket.to_owned();
+            let handle = thread::spawn(move || {
+                let mut stream = UnixStream::connect(&sock).expect("connect automation socket");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                stream.write_all(line.as_bytes()).unwrap();
+                stream.flush().unwrap();
+                let mut buf = String::new();
+                BufReader::new(stream).read_line(&mut buf).unwrap();
+                serde_json::from_str::<serde_json::Value>(&buf).unwrap()
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !handle.is_finished() && Instant::now() < deadline {
+                app.poll_automation(ctx);
+                thread::sleep(Duration::from_millis(5));
+            }
+            app.poll_automation(ctx);
+            handle.join().expect("ipc client thread")
+        }
+
+        let ctx = Context::default();
+        let mut app = AtelierApp::from_renderer(None, "test".into());
+        let root = std::env::temp_dir().join(format!(
+            "oa-poll-save-gate-{}",
+            &crate::storage::new_document_identity()[..16]
+        ));
+        let save_dir = root.join("saves");
+        std::fs::create_dir_all(&save_dir).unwrap();
+        let socket = root.join("ipc/app.sock");
+        app.mcp_settings.managed = true;
+        app.mcp_settings.preferences.enabled = true;
+        app.mcp_settings.preferences.project_dir = save_dir.display().to_string();
+        app.automation = Some(
+            crate::automation_ipc::Endpoint::bind_for_host(
+                socket.clone(),
+                false,
+                Some(root.join("journal")),
+                &mut app.host,
+            )
+            .unwrap(),
+        );
+        // Authorize AI writes on the current project & base branch.
+        app.set_ai_project_write_access(true);
+        let target_resp = send_and_pump(
+            &mut app,
+            &ctx,
+            &socket,
+            serde_json::json!({"method":"get_target"}),
+        );
+        let target = target_resp["result"]["target"].clone();
+        let rev = app.host.document.editor.revision;
+
+        // Authorized + base branch MUST succeed even though poll_automation calls .take().
+        let saved = send_and_pump(
+            &mut app,
+            &ctx,
+            &socket,
+            serde_json::json!({
+                "method": "save_project",
+                "params": {
+                    "target": target,
+                    "expected_revision": rev,
+                    "filename": "managed-ok.openarchi.json"
+                }
+            }),
+        );
+        assert_eq!(saved["result"]["status"], "saved", "{saved}");
+        assert!(save_dir.join("managed-ok.openarchi.json").is_file());
+
+        // Revoke authorization: save_project MUST be rejected with Steering Error and write no file.
+        app.set_ai_project_write_access(false);
+        let denied_rev = app.host.document.editor.revision;
+        let denied = send_and_pump(
+            &mut app,
+            &ctx,
+            &socket,
+            serde_json::json!({
+                "method": "save_project",
+                "params": {
+                    "target": target,
+                    "expected_revision": denied_rev,
+                    "filename": "managed-denied.openarchi.json"
+                }
+            }),
+        );
+        assert_eq!(denied["error"]["code"], "WRITE_NOT_AUTHORIZED", "{denied}");
+        assert!(!save_dir.join("managed-denied.openarchi.json").exists());
+        assert!(
+            denied["error"]["fix_hint"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty()),
+            "{denied}"
+        );
+
+        app.automation = None;
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

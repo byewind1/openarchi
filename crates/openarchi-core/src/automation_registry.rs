@@ -1759,13 +1759,14 @@ pub fn describe(name: &str) -> Option<Value> {
                 "expected_revision":{"type":"integer","minimum":0},
                 "action":{"type":"string","enum":["fork","switch","list","diff","commit","discard"]},
                 "name":{"type":"string"},
+                "from_branch":{"type":"string"},
                 "to_base":{"type":"boolean"}
             }
         });
         return Some(json!({
             "name":name,"version":1,"native_type":false,"read_only":false,"method":"manage_branches",
             "input_schema":input_schema,"parameters_schema":input_schema,
-            "usage":"Fork, switch, list, diff, commit or discard named design branches in ApplicationHost. Commit requires write grant and refuses on base-drift or manual_lock conflicts with structured fix_hint. Saving main project file refuses while switched onto a non-base branch.",
+            "usage":"Fork, switch, list, diff, commit or discard named design branches in ApplicationHost. Fork defaults to the currently active branch (pass from_branch='base' to fork from Main) and returns source_branch. Commit requires write grant and refuses on base-drift or manual_lock conflicts with structured fix_hint. Saving main project file refuses while switched onto a non-base branch.",
             "semantics":"In-memory copy-on-write BranchSandbox integrated with ApplicationHost. Switching rotates document_session; committing advances base_revision atomically.",
             "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","BRANCH_NO_SANDBOX","BRANCH_INVALID_NAME","BRANCH_UNKNOWN","BRANCH_ALREADY_EXISTS","BRANCH_COMMIT_CONFLICT"],
             "effects":{"fork":"creates isolated branch copy","switch":"loads branch or base and rotates session","diff":"read-only diff vs live base","commit":"merges branch onto base and rotates session","discard":"drops branch"}

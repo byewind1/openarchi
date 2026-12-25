@@ -147,6 +147,98 @@ class ScriptRunner(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call(Proposal(BuildContext(snapshot, {})))
 
+    def test_sdk_surface_inheritance_from_context_and_top_level(self):
+        sys.path.insert(0, str(REPO/'tools/python-sdk'))
+        from openarchi import BuildContext, Proposal
+        # Dict shape under context.surfaces (matches `openarchi-cli.py script snapshot`).
+        snap_ctx_dict = {
+            'context': {
+                'active_story': 0,
+                'selection': [],
+                'revision': 1,
+                'surfaces': {
+                    'next_id': 15,
+                    'surfaces': [{'id': 14, 'name': 'savoye_green'}],
+                },
+            },
+            'objects': [],
+        }
+        p1 = Proposal(BuildContext(snap_ctx_dict, {}))
+        p1.wall.segment(key='w1', start=(0, 0), end=(4, 0), thickness=0.2, height=3.0,
+                        material='savoye_green')
+        self.assertEqual(p1._surface_id_for('savoye_green'), 14)
+        p1.surface.define(name='terracotta', color=(180, 90, 60))
+        self.assertEqual(p1._surface_id_for('terracotta'), 15)
+
+        # Raw list shape under context.surfaces + None top-level surfaces.
+        snap_ctx_list = {
+            'context': {
+                'active_story': 0,
+                'selection': [],
+                'revision': 2,
+                'surfaces': [{'id': 16, 'name': 'custom_slate'}],
+            },
+            'surfaces': None,
+            'objects': [],
+        }
+        p2 = Proposal(BuildContext(snap_ctx_list, {}))
+        self.assertEqual(p2._surface_id_for('custom_slate'), 16)
+        p2.surface.define(name='warm_oak', color=(150, 110, 70))
+        self.assertEqual(p2._surface_id_for('warm_oak'), 17)
+
+    def test_two_stage_cross_module_script_inherits_custom_surface(self):
+        sys.path.insert(0, str(REPO/'tools/python-sdk'))
+        script_spec = importlib.util.spec_from_file_location(
+            'openarchi_script_inherit', REPO / 'scripts/openarchi-script.py')
+        script_mod = importlib.util.module_from_spec(script_spec)
+        script_spec.loader.exec_module(script_mod)
+        try:
+            binary = script_mod.resolve_cli_binary()
+        except RuntimeError:
+            self.skipTest('openarchi-cli binary not built yet')
+        with tempfile.TemporaryDirectory() as root:
+            with script_mod.HeadlessClient(cli=str(binary), project=root, new=True) as client:
+                call = client.call
+                # Stage 1: define a custom surface and place a wall using it.
+                stage1 = (
+                    "def build(ctx, p):\n"
+                    "    surf = p.surface.define(name='kaufmann_ochre', color=(212, 188, 148))\n"
+                    "    p.wall.segment(key='w1', start=(0, 0), end=(5, 0), thickness=0.25, "
+                    "height=3.0, material=surf)\n"
+                )
+                r1 = script_mod.run_semantic_script(call, stage1, persist_model=True)
+                self.assertEqual(r1['state'], 'committed')
+
+                # Stage 2: read fresh snapshot (context.surfaces) and reuse the custom surface
+                # without redefining it, plus define a second surface.
+                stage2 = (
+                    "def build(ctx, p):\n"
+                    "    p.wall.segment(key='w2', start=(0, 3), end=(5, 3), thickness=0.25, "
+                    "height=3.0, material='kaufmann_ochre')\n"
+                    "    s2 = p.surface.define(name='steel_slate', color=(70, 82, 92))\n"
+                    "    p.wall.segment(key='w3', start=(0, 6), end=(5, 6), thickness=0.25, "
+                    "height=3.0, material=s2)\n"
+                )
+                r2 = script_mod.run_semantic_script(call, stage2, persist_model=True)
+                self.assertEqual(r2['state'], 'committed')
+
+                target = call('get_target', {})['result']['target']
+                ctx = call('get_context', target)['result']
+                custom = {
+                    s['name']: s['id']
+                    for s in ctx['surfaces']['surfaces']
+                    if s['name'] in ('kaufmann_ochre', 'steel_slate')
+                }
+                self.assertEqual(custom, {'kaufmann_ochre': 14, 'steel_slate': 15})
+                page = call('query_model', {
+                    'target': target,
+                    'expected_revision': ctx['revision'],
+                    'fields': ['id', 'material'],
+                    'limit': 20,
+                })['result']
+                materials = {e['id']: e['material'] for e in page['elements']}
+                self.assertEqual(sorted(materials.values()), [14, 14, 15])
+
 class ScriptPlatformBoundary(unittest.TestCase):
     def test_windows_refuses_before_run_directory_or_process(self):
         spec = importlib.util.spec_from_file_location('script_platform_test', REPO / 'scripts/openarchi-script.py')

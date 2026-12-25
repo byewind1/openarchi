@@ -186,12 +186,13 @@ TOOLS.append({
 })
 TOOLS.append({
     'name': 'manage_branches',
-    'description': 'Fork, switch, list, diff, commit or discard parallel design branches in ApplicationHost. Non-base branches forbid save_project; commit conflicts return fix_hint.',
+    'description': 'Fork, switch, list, diff, commit or discard parallel design branches in ApplicationHost. Fork defaults to the active branch (pass from_branch="base" to fork from Main) and returns source_branch. Non-base branches forbid save_project; commit conflicts return fix_hint.',
     'inputSchema': object_schema({
         'target': TARGET,
         'expected_revision': {'type': 'integer', 'minimum': 0},
         'action': {'type': 'string', 'enum': ['fork', 'switch', 'list', 'diff', 'commit', 'discard']},
         'name': {'type': 'string'},
+        'from_branch': {'type': 'string'},
         'to_base': {'type': 'boolean'},
     }, ['target', 'expected_revision', 'action']),
 })

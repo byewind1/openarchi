@@ -293,6 +293,8 @@ mod service {
         #[serde(default)]
         name: Option<String>,
         #[serde(default)]
+        from_branch: Option<String>,
+        #[serde(default)]
         to_base: bool,
     }
     pub struct BranchPending {
@@ -1919,7 +1921,7 @@ mod service {
                     BranchHostError::UnknownBranch(name) => json!({"error":{
                         "code":"BRANCH_UNKNOWN",
                         "message":format!("Unknown branch {name:?}"),
-                        "fix_hint":"Call manage_branches(action='list') to inspect existing branches"
+                        "fix_hint":"Call manage_branches(action='list') to inspect existing branches, or pass from_branch='base' when forking from Main"
                     }}),
                     BranchHostError::Conflict(report) => json!({"error":{
                         "code":"BRANCH_COMMIT_CONFLICT",
@@ -1963,10 +1965,11 @@ mod service {
                             "fix_hint":"Choose a unique branch name or discard/switch to the existing branch"
                         }});
                     }
-                    match host.fork_branch(&raw_name) {
-                        Ok(summary) => json!({"result":{
+                    match host.fork_branch_from(&raw_name, params.from_branch.as_deref()) {
+                        Ok((summary, source_branch)) => json!({"result":{
                             "action":"fork",
                             "branch":summary_json(&summary),
+                            "source_branch":source_branch,
                             "target":self.service.target(&host.document.editor),
                             "revision":host.document.editor.revision,
                             "active_branch":host.active_branch_name(),

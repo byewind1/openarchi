@@ -714,29 +714,59 @@ impl BranchSandbox {
         Ok(ids)
     }
 
-    /// Fork a lightweight isolated branch. No element or header payload is
-    /// copied; only `Arc` reference counts increase.
-    pub fn fork(&self, branch_name: &str) -> Result<BranchId, BranchError> {
-        let base = self.base.read().map_err(|_| BranchError::Poisoned)?;
-        let template = self.template.read().map_err(|_| BranchError::Poisoned)?;
+    /// Fork a lightweight isolated branch. When `source` is `None`, the branch
+    /// starts from `base`; when `Some(source_id)`, it starts from that branch
+    /// (preserving all elements/furniture while keeping `base_revision` and
+    /// `base_elements` anchored to the original base for clean diff/commit).
+    /// No element or header payload is copied; only `Arc` reference counts grow.
+    pub fn fork_from(
+        &self,
+        branch_name: &str,
+        source: Option<&BranchId>,
+    ) -> Result<BranchId, BranchError> {
+        let branch = match source {
+            None => {
+                let base = self.base.read().map_err(|_| BranchError::Poisoned)?;
+                let template = self.template.read().map_err(|_| BranchError::Poisoned)?;
+                Branch {
+                    base_revision: base.revision,
+                    base_header: base.header.clone(),
+                    base_elements: Arc::clone(&base.elements),
+                    header: base.header.clone(),
+                    elements: Arc::clone(&base.elements),
+                    order: Arc::clone(&base.order),
+                    template: Arc::clone(&*template),
+                }
+            }
+            Some(source_id) => {
+                let branches = self.branches.read().map_err(|_| BranchError::Poisoned)?;
+                let parent = branches
+                    .get(source_id)
+                    .ok_or_else(|| BranchError::UnknownBranch(source_id.clone()))?;
+                Branch {
+                    base_revision: parent.base_revision,
+                    base_header: parent.base_header.clone(),
+                    base_elements: Arc::clone(&parent.base_elements),
+                    header: parent.header.clone(),
+                    elements: Arc::clone(&parent.elements),
+                    order: Arc::clone(&parent.order),
+                    template: Arc::clone(&parent.template),
+                }
+            }
+        };
         let id = BranchId {
             id: self.next_branch.fetch_add(1, Ordering::Relaxed),
             name: branch_name.to_string(),
         };
-        let branch = Branch {
-            base_revision: base.revision,
-            base_header: base.header.clone(),
-            base_elements: Arc::clone(&base.elements),
-            header: base.header.clone(),
-            elements: Arc::clone(&base.elements),
-            order: Arc::clone(&base.order),
-            template: Arc::clone(&*template),
-        };
-        drop(template);
-        drop(base);
         let mut branches = self.branches.write().map_err(|_| BranchError::Poisoned)?;
         branches.insert(id.clone(), branch);
         Ok(id)
+    }
+
+    /// Fork a lightweight isolated branch from `base`. No element or header
+    /// payload is copied; only `Arc` reference counts increase.
+    pub fn fork(&self, branch_name: &str) -> Result<BranchId, BranchError> {
+        self.fork_from(branch_name, None)
     }
 
     /// Resolve a branch by its display name. Names are labels, so a duplicate

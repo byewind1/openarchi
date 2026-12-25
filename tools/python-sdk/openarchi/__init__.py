@@ -192,16 +192,53 @@ def _arcs(arcs, expected_len):
     return [None if item is None else _arc(item) for item in items]
 
 
+def _extract_snapshot_surfaces(snapshot):
+    """Collect custom surfaces from both ``context.surfaces`` and top-level ``surfaces``."""
+    surface_ids = {name: number for name, number in MATERIAL_IDS.items()}
+    next_id = 14
+    max_seen_id = 13
+    if not isinstance(snapshot, dict):
+        return surface_ids, next_id
+    sources = []
+    context = snapshot.get('context')
+    if isinstance(context, dict) and 'surfaces' in context:
+        sources.append(context.get('surfaces'))
+    if 'surfaces' in snapshot:
+        sources.append(snapshot.get('surfaces'))
+    for source in sources:
+        if isinstance(source, dict):
+            raw_next = source.get('next_id')
+            if isinstance(raw_next, int) and not isinstance(raw_next, bool):
+                next_id = max(next_id, raw_next)
+            entries = source.get('surfaces')
+        elif isinstance(source, list):
+            entries = source
+        else:
+            continue
+        if not isinstance(entries, list):
+            continue
+        for surface in entries:
+            if not isinstance(surface, dict):
+                continue
+            name = surface.get('name')
+            sid = surface.get('id')
+            if not isinstance(name, str) or not isinstance(sid, int) or isinstance(sid, bool):
+                continue
+            key = name.strip().casefold()
+            if not key:
+                continue
+            surface_ids[key] = sid
+            max_seen_id = max(max_seen_id, sid)
+    next_id = max(next_id, max_seen_id + 1)
+    return surface_ids, next_id
+
+
 class Proposal:
     def __init__(self, ctx):
         self.ctx = ctx
         self.creates = []
         self._surface_definitions = {}
-        self._surface_ids = {name: number for name, number in MATERIAL_IDS.items()}
-        snapshot_surfaces = ctx.snapshot.get('surfaces', {})
-        self._next_surface_id = int(snapshot_surfaces.get('next_id', 14))
-        for surface in snapshot_surfaces.get('surfaces', []):
-            self._surface_ids[str(surface.get('name', '')).strip().casefold()] = int(surface['id'])
+        self._surface_ids, self._next_surface_id = _extract_snapshot_surfaces(ctx.snapshot)
         self.assumptions = []
         self.source_version = 1
         self.base_run_id = None

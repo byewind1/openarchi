@@ -186,6 +186,17 @@ impl AtelierApp {
         }
     }
 
+    pub(super) fn has_unmerged_branches(&self) -> bool {
+        !self.host.list_branches().is_empty()
+    }
+
+    pub(super) fn unmerged_branch_summaries(
+        &mut self,
+    ) -> Vec<openarchi_core::branch_store::BranchSummary> {
+        let _ = self.host.sync_active_branch();
+        self.host.list_branches()
+    }
+
     pub(super) fn handle_close_request(&mut self, ctx: &Context) {
         if self.allow_close || !ctx.input(|input| input.viewport().close_requested()) {
             return;
@@ -197,7 +208,7 @@ impl AtelierApp {
         if self.block_report_draft_close(ctx) {
             return;
         }
-        if self.host.document.editor.dirty() {
+        if self.host.document.editor.dirty() || self.has_unmerged_branches() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.close_prompt = true;
             self.close_error.clear();
@@ -764,6 +775,7 @@ impl AtelierApp {
             .ok_or("Choose a project file path")?;
         // Validate everything before changing the current editor, path, or baseline.
         let (editor, version, target) = Self::read_project_for_open(path)?;
+        self.host.clear_branches();
         self.host.document.editor = editor;
         self.path = target.display().to_string();
         self.file_baseline = Some((target.clone(), version));
@@ -811,7 +823,7 @@ impl AtelierApp {
         self.project_open.selected = Some(path.clone());
         self.project_open.confirm_unsaved = false;
         let result = self.project_replacement_guard().and_then(|()| {
-            if self.host.document.editor.dirty() {
+            if self.host.document.editor.dirty() || self.has_unmerged_branches() {
                 // Reject invalid targets without touching the current document or asking to save.
                 Self::read_project_for_open(&path)?;
                 self.project_open.confirm_unsaved = true;
@@ -845,6 +857,12 @@ impl AtelierApp {
         }
         let mut choice = None;
         let unsaved = self.project_open.confirm_unsaved;
+        let branches = if unsaved {
+            self.unmerged_branch_summaries()
+        } else {
+            Vec::new()
+        };
+        let on_base = self.host.is_on_base_branch();
         Modal::new(Id::new("project_open_confirmation")).show(ctx, |ui| {
             ui.set_min_width(440.);
             ui.heading(self.language.translate(if unsaved {
@@ -853,11 +871,33 @@ impl AtelierApp {
                 "Could not open project"
             }));
             if unsaved {
-                ui.label(
-                    self.language.translate(
-                        "Save changes to the current project before opening another file?",
-                    ),
-                );
+                if self.host.document.editor.dirty() {
+                    ui.label(
+                        self.language.translate(
+                            "Save changes to the current project before opening another file?",
+                        ),
+                    );
+                }
+                if !branches.is_empty() {
+                    let names = branches
+                        .iter()
+                        .map(|b| format!("{} (Δ{})", b.name, b.changed_element_count))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ui.colored_label(
+                        theme::WARNING,
+                        format!(
+                            "{}: {} · {names}",
+                            self.language.translate("Unmerged in-memory design branches will be lost"),
+                            branches.len()
+                        ),
+                    );
+                    if !on_base {
+                        ui.label(self.language.translate(
+                            "Active non-base branch locks main-file saving. Merge it into Main or use Save as new file… first.",
+                        ));
+                    }
+                }
             }
             if let Some(path) = &self.project_open.selected {
                 ui.label(path.display().to_string());
@@ -870,7 +910,17 @@ impl AtelierApp {
             }
             ui.horizontal(|ui| {
                 if unsaved {
-                    if ui.button(self.language.translate("Save")).clicked() {
+                    if !branches.is_empty()
+                        && ui
+                            .button(self.language.translate("Manage branches…"))
+                            .clicked()
+                    {
+                        choice = Some(4);
+                    }
+                    if ui
+                        .add_enabled(on_base, Button::new(self.language.translate("Save")))
+                        .clicked()
+                    {
                         choice = Some(0);
                     }
                     if ui.button(self.language.translate("Don't Save")).clicked() {
@@ -888,6 +938,10 @@ impl AtelierApp {
             });
         });
         match choice {
+            Some(4) => {
+                self.cancel_project_open();
+                self.branch_manager_open = true;
+            }
             Some(0) => {
                 let result = if self.path_confirmed {
                     self.save_project().map(|()| true)
@@ -927,26 +981,88 @@ impl AtelierApp {
         if !self.close_prompt {
             return;
         }
+        let branches = self.unmerged_branch_summaries();
+        let has_branches = !branches.is_empty();
+        let is_dirty = self.host.document.editor.dirty();
+        let on_base = self.host.is_on_base_branch();
+        let active_branch = self.host.active_branch_name();
         let mut save = false;
+        let mut save_as = false;
+        let mut manage_branches = false;
         let mut discard = false;
         let mut cancel = false;
         Modal::new(Id::new("unsaved_changes_dialog")).show(ctx, |ui| {
             ui.set_min_width(480.);
-            ui.heading(self.language.translate("Unsaved changes"));
-            ui.label(
-                self.language
-                    .translate("Save your changes before closing OpenArchi?"),
-            );
+            ui.heading(self.language.translate(if has_branches && !is_dirty {
+                "Unmerged design branches"
+            } else {
+                "Unsaved changes"
+            }));
+            if is_dirty {
+                ui.label(
+                    self.language
+                        .translate("Save your changes before closing OpenArchi?"),
+                );
+            }
+            if has_branches {
+                let names = branches
+                    .iter()
+                    .map(|b| format!("{} (Δ{})", b.name, b.changed_element_count))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Frame::new()
+                    .fill(theme::WARNING_BG)
+                    .stroke(Stroke::new(1.0, theme::WARNING))
+                    .corner_radius(theme::RADIUS_SM)
+                    .inner_margin(8)
+                    .show(ui, |ui| {
+                        ui.strong(format!(
+                            "{}: {}",
+                            self.language.translate("Unmerged in-memory design branches will be lost"),
+                            branches.len()
+                        ));
+                        ui.label(names);
+                        ui.label(self.language.translate(
+                            "In-memory branches are not stored in the main project file. Merge them into Main or save a standalone copy before closing.",
+                        ));
+                    });
+                if !on_base {
+                    ui.colored_label(
+                        theme::WARNING,
+                        format!(
+                            "{}: {}",
+                            self.language
+                                .translate("Active non-base branch locks main-file saving. Merge it into Main or use Save as new file… first."),
+                            active_branch.as_deref().unwrap_or("")
+                        ),
+                    );
+                }
+            }
             if !self.close_error.is_empty() {
                 ui.colored_label(
                     Color32::from_rgb(177, 60, 40),
                     localized_error(self.language, &self.close_error),
                 );
             }
-            ui.horizontal(|ui| {
-                if ui
-                    .button(self.language.translate("Save and close"))
-                    .clicked()
+            ui.horizontal_wrapped(|ui| {
+                if has_branches
+                    && ui
+                        .button(self.language.translate("Manage branches…"))
+                        .clicked()
+                {
+                    manage_branches = true;
+                }
+                if has_branches
+                    && ui
+                        .button(self.language.translate("Save as new file…"))
+                        .clicked()
+                {
+                    save_as = true;
+                }
+                if is_dirty
+                    && ui
+                        .add_enabled(on_base, Button::new(self.language.translate("Save and close")))
+                        .clicked()
                 {
                     save = true;
                 }
@@ -961,7 +1077,29 @@ impl AtelierApp {
                 }
             });
         });
-        if save {
+        if manage_branches {
+            self.close_prompt = false;
+            self.close_error.clear();
+            self.branch_manager_open = true;
+        } else if save_as {
+            self.close_prompt = false;
+            self.close_error.clear();
+            let base_name = std::path::Path::new(&self.path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("project");
+            let branch_label = active_branch.as_deref().unwrap_or("branch");
+            let suggested_dir = self.open_project_directory();
+            self.file_dialog_path = Some(
+                suggested_dir
+                    .join(format!("{base_name}-{branch_label}.openarchi.json"))
+                    .display()
+                    .to_string(),
+            );
+            self.file_error.clear();
+            self.file_action = Some(FileAction::Save);
+        } else if save {
             match self.save_project() {
                 Ok(()) => {
                     self.close_prompt = false;
@@ -1001,6 +1139,11 @@ impl AtelierApp {
                 FileAction::New => self.language.translate("New project"),
             };
             let mut close = false;
+            let new_branches = if action == FileAction::New {
+                self.unmerged_branch_summaries()
+            } else {
+                Vec::new()
+            };
             Modal::new(Id::new("project_file_dialog")).show(ctx, |ui| {
                 ui.set_min_width(500.);
                 ui.heading(title);
@@ -1009,6 +1152,21 @@ impl AtelierApp {
                         Color32::from_rgb(166, 101, 45),
                         self.language.translate(
                             "Unsaved changes will be replaced. Save first if you need them.",
+                        ),
+                    );
+                }
+                if action == FileAction::New && !new_branches.is_empty() {
+                    let names = new_branches
+                        .iter()
+                        .map(|b| format!("{} (Δ{})", b.name, b.changed_element_count))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ui.colored_label(
+                        theme::WARNING,
+                        format!(
+                            "{}: {} · {names}",
+                            self.language.translate("Unmerged in-memory design branches will be lost"),
+                            new_branches.len()
                         ),
                     );
                 }
@@ -1063,6 +1221,7 @@ impl AtelierApp {
                             FileAction::Open => unreachable!("Open uses the native picker"),
                             FileAction::New => {
                                 self.navigation = Default::default();
+                                self.host.clear_branches();
                                 self.host.document.editor = Editor::new(Project {
                                     name: "Untitled project".into(),
                                     ..Project::default()
@@ -1128,12 +1287,19 @@ impl AtelierApp {
         p: crate::automation_ipc::FileParams,
         reopen: bool,
     ) -> serde_json::Value {
+        self.automation_file_with_endpoint(p, reopen, self.automation.is_some())
+    }
+    pub(crate) fn automation_file_with_endpoint(
+        &mut self,
+        p: crate::automation_ipc::FileParams,
+        reopen: bool,
+        endpoint_active: bool,
+    ) -> serde_json::Value {
         use serde_json::json;
-        let error = |code: &str| json!({"error":{"code":code}});
-        if let Some(scope) = self.mcp_file_scope() {
+        if let Some(scope) = self.mcp_file_scope_with_endpoint(endpoint_active) {
             return match scope {
                 Ok(root) => self.automation_file_in_scope(p, reopen, &root),
-                Err(code) => self.mcp_scope_error(code),
+                Err(code) => self.mcp_scope_error_with_endpoint(code, endpoint_active),
             };
         }
         if std::env::var("OPENARCHI_AUTOMATION_WRITE").as_deref() != Ok("1") {
