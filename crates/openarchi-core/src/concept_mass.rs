@@ -21,6 +21,16 @@ pub struct ConceptMassSpec {
     pub deformation: Vec<VertexOffsets>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polyhedron: Option<surface::Polyhedron>,
+    /// Site/water feature geometry excluded from footprint/GFA/FAR/coverage.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_from_gfa: bool,
+    /// Explicitly marks an imported open surface sheet (e.g. native SketchUp
+    /// faces that are not a watertight solid). Only a marked mass takes the
+    /// open-surface derivation branch: no closed-shell, positive-volume or
+    /// self-intersection requirement, zero volume, never counted as GFA.
+    /// Unmarked masses keep the closed-shell contract unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub imported_open_surface: bool,
 }
 impl ConceptMassSpec {
     pub fn is_locally_edited(&self) -> bool {
@@ -109,8 +119,24 @@ impl ConceptMassSpec {
     }
     pub fn validate(&self) -> Result<(), String> {
         self.validate_parameters()?;
+        if self.imported_open_surface {
+            return self.validate_open_surface();
+        }
         if self.is_locally_edited() {
             self.derived()?;
+        }
+        Ok(())
+    }
+    /// Open-surface branch: coplanar triangulation plus finite/bounds checks
+    /// only. No closed-shell, positive-volume or self-intersection requirement.
+    fn validate_open_surface(&self) -> Result<(), String> {
+        let poly = self
+            .polyhedron
+            .as_ref()
+            .ok_or("Invalid concept mass face")?;
+        let patches = poly.patches()?;
+        if patches.is_empty() {
+            return Err("Invalid concept mass face".into());
         }
         Ok(())
     }
@@ -292,10 +318,15 @@ pub fn derive(
         min,
         max,
         thickness: spec.height,
+        exclude_from_gfa: false,
+        corner_radius: 0.0,
+        top_chamfer: 0.0,
     };
     input.slab_contour = Some(spec.contour());
     let mut g = crate::slab_geometry::derive_space_prism(&input, base)?;
-    if spec.polyhedron.is_some() {
+    if spec.polyhedron.is_some() && spec.imported_open_surface {
+        surface::derive_open_into(spec, base, &mut g).map_err(error)?;
+    } else if spec.polyhedron.is_some() {
         surface::derive_into(spec, base, &mut g).map_err(error)?;
     } else {
         if !spec.deformation.is_empty() {
@@ -366,6 +397,9 @@ pub fn changed_footprint(
         min,
         max,
         thickness: spec.height,
+        exclude_from_gfa: false,
+        corner_radius: 0.0,
+        top_chamfer: 0.0,
     };
     adapter.slab_contour = Some(spec.contour());
     let mut deformation = spec.deformation.clone();
@@ -437,6 +471,8 @@ pub fn changed_footprint(
         } else {
             contour.elevation - spec.height
         },
+        exclude_from_gfa: false,
+        imported_open_surface: false,
     };
     deformation::normalize(&mut result);
     result.validate()?;
@@ -783,6 +819,8 @@ impl crate::editor::Editor {
             bottom_offset: self.concept_mass_bottom_offset,
             deformation: vec![],
             polyhedron: None,
+            exclude_from_gfa: false,
+            imported_open_surface: false,
         })?;
         self.polyline_points.clear();
         self.anchor = None;
@@ -808,6 +846,8 @@ impl crate::editor::Editor {
                 holes: vec![],
                 height: self.concept_mass_height,
                 bottom_offset: self.concept_mass_bottom_offset,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             };
             match self.place_concept_mass(spec) {
                 Ok(_) => {
@@ -855,6 +895,8 @@ mod footprint_tests {
                     holes: vec![],
                     height: 6.,
                     bottom_offset: 1.25,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

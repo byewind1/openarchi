@@ -33,6 +33,8 @@ fn fixture() -> (Project, u64, u64, u64) {
                 holes: vec![ring(2., 2., 6.)],
                 height: 3.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -49,6 +51,8 @@ fn fixture() -> (Project, u64, u64, u64) {
                 holes: vec![],
                 height: 6.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -70,6 +74,8 @@ fn fixture() -> (Project, u64, u64, u64) {
                 holes: vec![],
                 height: 7.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

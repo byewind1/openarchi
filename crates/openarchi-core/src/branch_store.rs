@@ -71,6 +71,9 @@ pub struct GovernanceAndProcess {
     pub evidence: crate::evidence::EvidenceRegister,
     pub rules: crate::rules::RuleBook,
     pub program: crate::program::Program,
+    pub program_graph: crate::program::ProgramGraph,
+    pub design_locks: crate::governance::DesignLockSet,
+    pub site_constraints: Option<crate::site::SiteConstraints>,
 }
 
 /// Which shard of a [`ShardedHeader`] an operation touched.
@@ -125,6 +128,9 @@ impl ShardedHeader {
                 evidence: header.evidence.clone(),
                 rules: header.rules.clone(),
                 program: header.program.clone(),
+                program_graph: header.program_graph.clone(),
+                design_locks: header.design_locks.clone(),
+                site_constraints: header.site_constraints.clone(),
             }),
         }
     }
@@ -143,6 +149,9 @@ impl ShardedHeader {
             evidence: self.governance.evidence.clone(),
             rules: self.governance.rules.clone(),
             program: self.governance.program.clone(),
+            program_graph: self.governance.program_graph.clone(),
+            design_locks: self.governance.design_locks.clone(),
+            site_constraints: self.governance.site_constraints.clone(),
             site: self.spatial.site.clone(),
             drawings: self.views.drawings.clone(),
             edit_state: self.core.edit_state.clone(),
@@ -177,6 +186,15 @@ impl ShardedHeader {
         project.evidence.clone_from(&self.governance.evidence);
         project.rules.clone_from(&self.governance.rules);
         project.program.clone_from(&self.governance.program);
+        project
+            .program_graph
+            .clone_from(&self.governance.program_graph);
+        project
+            .design_locks
+            .clone_from(&self.governance.design_locks);
+        project
+            .site_constraints
+            .clone_from(&self.governance.site_constraints);
         project.site.clone_from(&self.spatial.site);
         project.drawings.clone_from(&self.views.drawings);
         project.edit_state.clone_from(&self.core.edit_state);

@@ -1,0 +1,211 @@
+{
+  "query": "IfcWall",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 29,
+  "entities": [
+    {
+      "id": 34,
+      "type": "IfcWall",
+      "global_id": "23siiPMdMaT42E4qnAi5mE",
+      "name": "V.L0.Ext.S",
+      "values": {}
+    },
+    {
+      "id": 44,
+      "type": "IfcWall",
+      "global_id": "2o4dB1r6WOI8I$540MJjsC",
+      "name": "V.L0.Ext.E",
+      "values": {}
+    },
+    {
+      "id": 54,
+      "type": "IfcWall",
+      "global_id": "34MTGJrHAq9FR8aYoN9RPy",
+      "name": "V.L0.Ext.N",
+      "values": {}
+    },
+    {
+      "id": 64,
+      "type": "IfcWall",
+      "global_id": "3Yudt3W6Bhb0l7T$9lJp$Y",
+      "name": "V.L0.Ext.W",
+      "values": {}
+    },
+    {
+      "id": 74,
+      "type": "IfcWall",
+      "global_id": "0ymIeGlC6aVOaeogyBBN$2",
+      "name": "V.L0.Int.DayCorridor",
+      "values": {}
+    },
+    {
+      "id": 84,
+      "type": "IfcWall",
+      "global_id": "3U3s4oHAU0FpevZN8AQyoV",
+      "name": "V.L0.Int.HallCorridor",
+      "values": {}
+    },
+    {
+      "id": 94,
+      "type": "IfcWall",
+      "global_id": "3y5$4NZ4rvbgG3yDwrPoQp",
+      "name": "V.L0.Int.EastBedrooms",
+      "values": {}
+    },
+    {
+      "id": 104,
+      "type": "IfcWall",
+      "global_id": "1ngO9xFGug_kKt4JyTSQvr",
+      "name": "V.L0.Int.EastDivider",
+      "values": {}
+    },
+    {
+      "id": 114,
+      "type": "IfcWall",
+      "global_id": "2DKsaQRlWvNRRRTsdgvval",
+      "name": "V.L0.Int.DayDivider",
+      "values": {}
+    },
+    {
+      "id": 124,
+      "type": "IfcWall",
+      "global_id": "3$q0E6cajxgwuodcujpxn9",
+      "name": "V.L0.Int.DiningKitchen",
+      "values": {}
+    },
+    {
+      "id": 134,
+      "type": "IfcWall",
+      "global_id": "21ea7w4OruEV89dyeO9Ek2",
+      "name": "V.L0.Int.BathSouth",
+      "values": {}
+    },
+    {
+      "id": 144,
+      "type": "IfcWall",
+      "global_id": "2_DmkrwVYVRL2lD3H0T$Z6",
+      "name": "V.L0.Int.BathDivider",
+      "values": {}
+    },
+    {
+      "id": 163,
+      "type": "IfcWall",
+      "global_id": "3ud$_xZD_H6rW5tFxEN36K",
+      "name": "V.L1.Ext.S",
+      "values": {}
+    },
+    {
+      "id": 173,
+      "type": "IfcWall",
+      "global_id": "1WMHlGG527G3kmQQapqgDV",
+      "name": "V.L1.Ext.E",
+      "values": {}
+    },
+    {
+      "id": 183,
+      "type": "IfcWall",
+      "global_id": "2$f_uxZ4B1sqobdzvPziGw",
+      "name": "V.L1.Ext.N",
+      "values": {}
+    },
+    {
+      "id": 193,
+      "type": "IfcWall",
+      "global_id": "0_0mlQJAGjZQSKQezr2DMS",
+      "name": "V.L1.Ext.W",
+      "values": {}
+    },
+    {
+      "id": 203,
+      "type": "IfcWall",
+      "global_id": "25SG52$$SgO0UInw93ghEd",
+      "name": "V.L1.Int.DayCorridor",
+      "values": {}
+    },
+    {
+      "id": 213,
+      "type": "IfcWall",
+      "global_id": "1WUATTmYT$wPLJMJS4DpUx",
+      "name": "V.L1.Int.HallCorridor",
+      "values": {}
+    },
+    {
+      "id": 223,
+      "type": "IfcWall",
+      "global_id": "3R45IwAtSvveBHGJqGUM9V",
+      "name": "V.L1.Int.EastBedrooms",
+      "values": {}
+    },
+    {
+      "id": 233,
+      "type": "IfcWall",
+      "global_id": "0jtxXLJASq3GyZjJjRWL20",
+      "name": "V.L1.Int.EastDivider",
+      "values": {}
+    },
+    {
+      "id": 243,
+      "type": "IfcWall",
+      "global_id": "2jJZ9WB5KKIlCd0l$5wnp0",
+      "name": "V.L1.Int.DayDivider",
+      "values": {}
+    },
+    {
+      "id": 253,
+      "type": "IfcWall",
+      "global_id": "00fDd7YlRoSllwKzv9Mavf",
+      "name": "V.L1.Int.BathSouth",
+      "values": {}
+    },
+    {
+      "id": 275,
+      "type": "IfcWall",
+      "global_id": "1QxO7OblsELTh$FbY7JEoF",
+      "name": "V.L1.Guard.W",
+      "values": {}
+    },
+    {
+      "id": 285,
+      "type": "IfcWall",
+      "global_id": "1xWL2r$tSjZikoyLsTA$88",
+      "name": "V.L1.Guard.E",
+      "values": {}
+    },
+    {
+      "id": 295,
+      "type": "IfcWall",
+      "global_id": "1lg4pNC_IFWyy$iD39Uz_t",
+      "name": "V.L1.Guard.S",
+      "values": {}
+    },
+    {
+      "id": 311,
+      "type": "IfcWall",
+      "global_id": "3qjkGPnJzBSeOf1oxSixJB",
+      "name": "V.Roof.Parapet.S",
+      "values": {}
+    },
+    {
+      "id": 321,
+      "type": "IfcWall",
+      "global_id": "2a3Nwy0ZA_EF8WoNIH24Ca",
+      "name": "V.Roof.Parapet.E",
+      "values": {}
+    },
+    {
+      "id": 331,
+      "type": "IfcWall",
+      "global_id": "1vNlHwHvVoLTOYcGUWtQ4h",
+      "name": "V.Roof.Parapet.N",
+      "values": {}
+    },
+    {
+      "id": 341,
+      "type": "IfcWall",
+      "global_id": "1S01FBazeLUXyOKN4nmWP1",
+      "name": "V.Roof.Parapet.W",
+      "values": {}
+    }
+  ]
+}

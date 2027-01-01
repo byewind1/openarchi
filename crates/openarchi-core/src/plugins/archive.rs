@@ -137,7 +137,7 @@ impl Archive {
         };
         let bytes = serde_json::to_vec_pretty(&wire).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > crate::storage::MAX_PROJECT_BYTES {
-            return Err("Project exceeds 32 MB demo limit".into());
+            return Err("Project exceeds 1 GB limit".into());
         }
         Ok(Self(Arc::new(Validated {
             wire,

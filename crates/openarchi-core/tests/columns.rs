@@ -422,8 +422,7 @@ fn circular_column_model_history_files_and_exact_pick() {
     ));
     storage::save(&editor.project, &path).unwrap();
     assert_eq!(storage::load(&path).unwrap(), editor.project);
-    let wire: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let wire: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     let shape = &wire["elements"][0]["shape"];
     assert_eq!(shape["section"], "Circular");
     assert_eq!(shape["diameter"].as_f64().unwrap() as f64, 1.2_f64);

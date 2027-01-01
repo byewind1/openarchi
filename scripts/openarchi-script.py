@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-SDK_VERSION = '0.4.0'
+SDK_VERSION = '0.5.0'
 # Unit-variant methods take no params at all; `{}` would be rejected by the host.
 NO_PARAM_METHODS = frozenset({'get_target', 'list_instances', 'get_native_schema'})
 MAX_SCRIPT_SOURCE_BYTES = 16384
@@ -365,7 +365,7 @@ def workflow(args, call, persist):
     if action == 'capabilities':
         result=host('get_native_schema',{})
         if 'error' in result:return result
-        return {'result':{'script_version':result['result'].get('script_version'),'sdk_version':'0.4.0',
+        return {'result':{'script_version':result['result'].get('script_version'),'sdk_version':SDK_VERSION,
                           'source_version':result['result'].get('script_max_source_version',1),
                           'types':['concept_mass','wall','slab','opening','column','beam','roof','curtain_wall','stair','ramp','railing','void_opening','corner_window','zone','grid_element','gsm_object'],
                           'max_outputs':result['result'].get('script_max_outputs',32),

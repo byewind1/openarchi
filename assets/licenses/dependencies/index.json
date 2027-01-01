@@ -1191,8 +1191,7 @@
     "source": "https://crates.io/api/v1/crates/dashu-base/0.5.1/download",
     "texts": [
       "dashu-base-0.5.1/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "dashu-int",
@@ -1219,8 +1218,7 @@
     "source": "https://crates.io/api/v1/crates/dashu-ratio/0.5.1/download",
     "texts": [
       "dashu-ratio-0.5.1/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "data-url",
@@ -1628,6 +1626,8 @@
     "repository": "https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts",
     "source": "https://crates.io/api/v1/crates/epaint_default_fonts/0.36.2/download",
     "texts": [
+      "epaint_default_fonts-0.36.2/LICENSE-APACHE",
+      "epaint_default_fonts-0.36.2/emoji-icon-font-mit-license.txt",
       "epaint_default_fonts-0.36.2/Hack-Regular.txt",
       "epaint_default_fonts-0.36.2/OFL.txt",
       "epaint_default_fonts-0.36.2/LICENSE-MIT",
@@ -2074,8 +2074,7 @@
     "source": "https://crates.io/api/v1/crates/geo/0.33.1/download",
     "texts": [
       "geo-0.33.1/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "geo-types",
@@ -2154,8 +2153,7 @@
     "source": "https://crates.io/api/v1/crates/gl_generator/0.14.0/download",
     "texts": [
       "gl_generator-0.14.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "glam",
@@ -2396,8 +2394,7 @@
     "source": "https://crates.io/api/v1/crates/i_overlay/4.5.2/download",
     "texts": [
       "i_overlay-4.5.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "i_shape",
@@ -2622,8 +2619,7 @@
     "source": "https://crates.io/api/v1/crates/jni/0.22.4/download",
     "texts": [
       "jni-0.22.4/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "jni-macros",
@@ -2634,8 +2630,7 @@
     "source": "https://crates.io/api/v1/crates/jni-macros/0.22.4/download",
     "texts": [
       "jni-macros-0.22.4/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "jni-sys",
@@ -2677,8 +2672,7 @@
     "source": "https://crates.io/api/v1/crates/jni-sys-macros/0.4.1/download",
     "texts": [
       "jni-sys-macros-0.4.1/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "jobserver",
@@ -2737,8 +2731,7 @@
     "source": "https://crates.io/api/v1/crates/khronos_api/3.1.0/download",
     "texts": [
       "khronos_api-3.1.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "kurbo",
@@ -2834,21 +2827,6 @@
   },
   {
     "name": "linux-raw-sys",
-    "version": "0.12.1",
-    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-    "authors": [
-      "Dan Gohman <dev@sunfishcode.online>"
-    ],
-    "repository": "https://github.com/sunfishcode/linux-raw-sys",
-    "source": "https://crates.io/api/v1/crates/linux-raw-sys/0.12.1/download",
-    "texts": [
-      "linux-raw-sys-0.12.1/LICENSE-APACHE",
-      "linux-raw-sys-0.12.1/LICENSE-Apache-2.0_WITH_LLVM-exception",
-      "linux-raw-sys-0.12.1/LICENSE-MIT"
-    ]
-  },
-  {
-    "name": "linux-raw-sys",
     "version": "0.4.15",
     "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
     "authors": [
@@ -2860,6 +2838,21 @@
       "linux-raw-sys-0.4.15/LICENSE-APACHE",
       "linux-raw-sys-0.4.15/LICENSE-Apache-2.0_WITH_LLVM-exception",
       "linux-raw-sys-0.4.15/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "linux-raw-sys",
+    "version": "0.12.1",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+    "authors": [
+      "Dan Gohman <dev@sunfishcode.online>"
+    ],
+    "repository": "https://github.com/sunfishcode/linux-raw-sys",
+    "source": "https://crates.io/api/v1/crates/linux-raw-sys/0.12.1/download",
+    "texts": [
+      "linux-raw-sys-0.12.1/LICENSE-APACHE",
+      "linux-raw-sys-0.12.1/LICENSE-Apache-2.0_WITH_LLVM-exception",
+      "linux-raw-sys-0.12.1/LICENSE-MIT"
     ]
   },
   {
@@ -3092,8 +3085,7 @@
     "source": "https://crates.io/api/v1/crates/ndk/0.9.0/download",
     "texts": [
       "ndk-0.9.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "ndk-context",
@@ -3106,8 +3098,7 @@
     "source": "https://crates.io/api/v1/crates/ndk-context/0.1.1/download",
     "texts": [
       "ndk-context-0.1.1/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "ndk-sys",
@@ -3120,8 +3111,7 @@
     "source": "https://crates.io/api/v1/crates/ndk-sys/0.6.0+11769913/download",
     "texts": [
       "ndk-sys-0.6.0+11769913/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "new_debug_unreachable",
@@ -3270,8 +3260,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-app-kit/0.3.2/download",
     "texts": [
       "objc2-app-kit-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-cloud-kit",
@@ -3293,8 +3282,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-cloud-kit/0.3.2/download",
     "texts": [
       "objc2-cloud-kit-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-contacts",
@@ -3327,8 +3315,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-data/0.3.2/download",
     "texts": [
       "objc2-core-data-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-core-foundation",
@@ -3339,8 +3326,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-foundation/0.3.2/download",
     "texts": [
       "objc2-core-foundation-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-core-graphics",
@@ -3351,8 +3337,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-graphics/0.3.2/download",
     "texts": [
       "objc2-core-graphics-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-core-image",
@@ -3374,8 +3359,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-image/0.3.2/download",
     "texts": [
       "objc2-core-image-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-core-location",
@@ -3397,8 +3381,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-text/0.3.2/download",
     "texts": [
       "objc2-core-text-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-core-video",
@@ -3409,8 +3392,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-core-video/0.3.2/download",
     "texts": [
       "objc2-core-video-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-encode",
@@ -3458,8 +3440,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-io-surface/0.3.2/download",
     "texts": [
       "objc2-io-surface-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-link-presentation",
@@ -3492,8 +3473,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-metal/0.3.2/download",
     "texts": [
       "objc2-metal-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-quartz-core",
@@ -3515,8 +3495,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-quartz-core/0.3.2/download",
     "texts": [
       "objc2-quartz-core-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-symbols",
@@ -3549,8 +3528,7 @@
     "source": "https://crates.io/api/v1/crates/objc2-ui-kit/0.3.2/download",
     "texts": [
       "objc2-ui-kit-0.3.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "objc2-uniform-type-identifiers",
@@ -3587,6 +3565,30 @@
       "once_cell-1.21.4/LICENSE-APACHE",
       "once_cell-1.21.4/LICENSE-MIT"
     ]
+  },
+  {
+    "name": "openarchi-cli",
+    "version": "0.6.0-rc.1",
+    "license": "Apache-2.0",
+    "authors": [],
+    "repository": null,
+    "source": "https://crates.io/api/v1/crates/openarchi-cli/0.6.0-rc.1/download",
+    "texts": [
+      "openarchi-cli-0.6.0-rc.1/LICENSE-APACHE"
+    ],
+    "distribution_license": "Apache-2.0"
+  },
+  {
+    "name": "openarchi-core",
+    "version": "0.6.0-rc.1",
+    "license": "Apache-2.0",
+    "authors": [],
+    "repository": null,
+    "source": "https://crates.io/api/v1/crates/openarchi-core/0.6.0-rc.1/download",
+    "texts": [
+      "openarchi-core-0.6.0-rc.1/LICENSE-APACHE"
+    ],
+    "distribution_license": "Apache-2.0"
   },
   {
     "name": "orbclient",
@@ -4125,8 +4127,7 @@
     "source": "https://crates.io/api/v1/crates/profiling/1.0.18/download",
     "texts": [
       "profiling-1.0.18/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "pxfm",
@@ -4202,8 +4203,7 @@
     "source": "https://crates.io/api/v1/crates/r-efi/5.3.0/download",
     "texts": [
       "r-efi-5.3.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "r-efi",
@@ -4214,22 +4214,6 @@
     "source": "https://crates.io/api/v1/crates/r-efi/6.0.0/download",
     "texts": [
       "r-efi-6.0.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
-  },
-  {
-    "name": "rand",
-    "version": "0.10.3",
-    "license": "MIT OR Apache-2.0",
-    "authors": [
-      "The Rand Project Developers",
-      "The Rust Project Developers"
-    ],
-    "repository": "https://github.com/rust-random/rand",
-    "source": "https://crates.io/api/v1/crates/rand/0.10.3/download",
-    "texts": [
-      "rand-0.10.3/LICENSE-APACHE",
-      "rand-0.10.3/LICENSE-MIT"
     ]
   },
   {
@@ -4245,6 +4229,21 @@
     "texts": [
       "rand-0.9.5/LICENSE-APACHE",
       "rand-0.9.5/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "rand",
+    "version": "0.10.3",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The Rand Project Developers",
+      "The Rust Project Developers"
+    ],
+    "repository": "https://github.com/rust-random/rand",
+    "source": "https://crates.io/api/v1/crates/rand/0.10.3/download",
+    "texts": [
+      "rand-0.10.3/LICENSE-APACHE",
+      "rand-0.10.3/LICENSE-MIT"
     ]
   },
   {
@@ -4265,20 +4264,6 @@
   },
   {
     "name": "rand_core",
-    "version": "0.10.1",
-    "license": "MIT OR Apache-2.0",
-    "authors": [
-      "The Rand Project Developers"
-    ],
-    "repository": "https://github.com/rust-random/rand_core",
-    "source": "https://crates.io/api/v1/crates/rand_core/0.10.1/download",
-    "texts": [
-      "rand_core-0.10.1/LICENSE-APACHE",
-      "rand_core-0.10.1/LICENSE-MIT"
-    ]
-  },
-  {
-    "name": "rand_core",
     "version": "0.9.5",
     "license": "MIT OR Apache-2.0",
     "authors": [
@@ -4290,6 +4275,20 @@
     "texts": [
       "rand_core-0.9.5/LICENSE-APACHE",
       "rand_core-0.9.5/LICENSE-MIT"
+    ]
+  },
+  {
+    "name": "rand_core",
+    "version": "0.10.1",
+    "license": "MIT OR Apache-2.0",
+    "authors": [
+      "The Rand Project Developers"
+    ],
+    "repository": "https://github.com/rust-random/rand_core",
+    "source": "https://crates.io/api/v1/crates/rand_core/0.10.1/download",
+    "texts": [
+      "rand_core-0.10.1/LICENSE-APACHE",
+      "rand_core-0.10.1/LICENSE-MIT"
     ]
   },
   {
@@ -4546,8 +4545,7 @@
     "source": "https://crates.io/api/v1/crates/rstar/0.12.2/download",
     "texts": [
       "rstar-0.12.2/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "rustc-hash",
@@ -4758,8 +4756,8 @@
     "repository": "https://github.com/servo/stylo",
     "source": "https://crates.io/api/v1/crates/selectors/0.41.0/download",
     "texts": [
-      "selectors-0.41.0/LICENSE-MPL-2.0",
-      "selectors-0.41.0/ATTRIBUTION.txt"
+      "selectors-0.41.0/ATTRIBUTION.txt",
+      "selectors-0.41.0/LICENSE-MPL-2.0"
     ]
   },
   {
@@ -5153,8 +5151,7 @@
     "source": "https://crates.io/api/v1/crates/spirv/0.4.0+sdk-1.4.341.0/download",
     "texts": [
       "spirv-0.4.0+sdk-1.4.341.0/LICENSE-APACHE"
-    ],
-    "distribution_license": "Apache-2.0"
+    ]
   },
   {
     "name": "stable_deref_trait",
@@ -7193,6 +7190,49 @@
     "source": "https://crates.io/api/v1/crates/zopfli/0.8.4/download",
     "texts": [
       "zopfli-0.8.4/COPYING"
+    ]
+  },
+  {
+    "name": "zstd",
+    "version": "0.13.6",
+    "license": "BSD-3-Clause",
+    "authors": [
+      "Alexandre Bury <alexandre.bury@gmail.com>"
+    ],
+    "repository": "https://github.com/gyscos/zstd-rs",
+    "source": "https://crates.io/api/v1/crates/zstd/0.13.6/download",
+    "texts": [
+      "zstd-0.13.6/LICENSE"
+    ]
+  },
+  {
+    "name": "zstd-safe",
+    "version": "7.4.2",
+    "license": "BSD-3-Clause",
+    "authors": [
+      "Alexandre Bury <alexandre.bury@gmail.com>"
+    ],
+    "repository": "https://github.com/gyscos/zstd-rs",
+    "source": "https://crates.io/api/v1/crates/zstd-safe/7.4.2/download",
+    "texts": [
+      "zstd-safe-7.4.2/LICENSE"
+    ]
+  },
+  {
+    "name": "zstd-sys",
+    "version": "2.2.1+zstd.1.6.0",
+    "license": "BSD-3-Clause AND BSD-2-Clause",
+    "authors": [
+      "Alexandre Bury <alexandre.bury@gmail.com>"
+    ],
+    "repository": "https://github.com/gyscos/zstd-rs",
+    "source": "https://crates.io/api/v1/crates/zstd-sys/2.2.1+zstd.1.6.0/download",
+    "texts": [
+      "zstd-sys-2.2.1+zstd.1.6.0/LICENSE",
+      "zstd-sys-2.2.1+zstd.1.6.0/LICENSE.BSD-2-Clause",
+      "zstd-sys-2.2.1+zstd.1.6.0/LICENSE.BSD-3-Clause",
+      "zstd-sys-2.2.1+zstd.1.6.0/zstd/COPYING",
+      "zstd-sys-2.2.1+zstd.1.6.0/zstd/LICENSE"
     ]
   },
   {

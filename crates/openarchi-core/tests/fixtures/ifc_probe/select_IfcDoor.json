@@ -1,0 +1,120 @@
+{
+  "query": "IfcDoor",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 16,
+  "entities": [
+    {
+      "id": 720,
+      "type": "IfcDoor",
+      "global_id": "19QwKywpxelIuzVjjH5UxW",
+      "name": "V.L0.Door.Entry",
+      "values": {}
+    },
+    {
+      "id": 734,
+      "type": "IfcDoor",
+      "global_id": "1CBojAoMoq0BgBFyaFIE6H",
+      "name": "V.L0.Door.Living",
+      "values": {}
+    },
+    {
+      "id": 748,
+      "type": "IfcDoor",
+      "global_id": "0okDZx2Jt9FsYcHjgBSxas",
+      "name": "V.L0.Door.Master",
+      "values": {}
+    },
+    {
+      "id": 762,
+      "type": "IfcDoor",
+      "global_id": "1ylYTUyoNvQpmB_zxpb5lK",
+      "name": "V.L0.Door.Guest",
+      "values": {}
+    },
+    {
+      "id": 776,
+      "type": "IfcDoor",
+      "global_id": "0D_$p0wAwzAiO9T8rV8YxF",
+      "name": "V.L0.Door.Hall",
+      "values": {}
+    },
+    {
+      "id": 790,
+      "type": "IfcDoor",
+      "global_id": "0nLCJDADkCUJzGKFHIc7qj",
+      "name": "V.L1.Door.Living",
+      "values": {}
+    },
+    {
+      "id": 804,
+      "type": "IfcDoor",
+      "global_id": "1QDwx3BStdA2oOWMd8Gluh",
+      "name": "V.L1.Door.BedSE",
+      "values": {}
+    },
+    {
+      "id": 818,
+      "type": "IfcDoor",
+      "global_id": "23lWyMm_FoQCEkqWbQuoJ$",
+      "name": "V.L1.Door.BedNE",
+      "values": {}
+    },
+    {
+      "id": 832,
+      "type": "IfcDoor",
+      "global_id": "1AJBOkyXSvss1SHybFbSBQ",
+      "name": "V.L1.Door.Hall",
+      "values": {}
+    },
+    {
+      "id": 846,
+      "type": "IfcDoor",
+      "global_id": "3bbfRc6TAqBrBWJJN3q9tX",
+      "name": "V.L0.Door.Dining",
+      "values": {}
+    },
+    {
+      "id": 860,
+      "type": "IfcDoor",
+      "global_id": "1Kk2XcfKLJaE$Le3ogJCXg",
+      "name": "V.L0.Door.Kitchen",
+      "values": {}
+    },
+    {
+      "id": 874,
+      "type": "IfcDoor",
+      "global_id": "0mcMVO$FmRnudlzvjaIRbF",
+      "name": "V.L0.Door.DiningKitchen",
+      "values": {}
+    },
+    {
+      "id": 888,
+      "type": "IfcDoor",
+      "global_id": "1bnNvmyZZrYfJc4VVCYsGY",
+      "name": "V.L0.Door.Bath1",
+      "values": {}
+    },
+    {
+      "id": 902,
+      "type": "IfcDoor",
+      "global_id": "0ynWoZ9pAmNpcI3d4_MMeJ",
+      "name": "V.L0.Door.Bath2",
+      "values": {}
+    },
+    {
+      "id": 916,
+      "type": "IfcDoor",
+      "global_id": "1cWFV25qy7yFrS5axVi_Pj",
+      "name": "V.L1.Door.BedNW",
+      "values": {}
+    },
+    {
+      "id": 930,
+      "type": "IfcDoor",
+      "global_id": "2HoPUOgroD5c$2i5y9JFzH",
+      "name": "V.L1.Door.Bath",
+      "values": {}
+    }
+  ]
+}

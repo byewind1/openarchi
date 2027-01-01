@@ -1322,6 +1322,25 @@ fn shaded_preview(
     }
 }
 
+fn default_elevation_sun(side: ElevationSide) -> V {
+    match side {
+        ElevationSide::South => V::new(0.36, -0.48, 0.80).normalize(),
+        ElevationSide::North => V::new(-0.36, 0.48, 0.80).normalize(),
+        ElevationSide::East => V::new(0.48, -0.36, 0.80).normalize(),
+        ElevationSide::West => V::new(-0.48, -0.36, 0.80).normalize(),
+    }
+}
+
+fn sun_for_view(view: &View, explicit_sun: Option<[f64; 3]>) -> Result<V, SnapshotError> {
+    if explicit_sun.is_some() {
+        return sun_from_request(explicit_sun);
+    }
+    match view {
+        View::Elevation { side, .. } => Ok(default_elevation_sun(*side)),
+        _ => sun_from_request(None),
+    }
+}
+
 fn sun_from_request(sun: Option<[f64; 3]>) -> Result<V, SnapshotError> {
     let Some(sun) = sun else {
         return Ok(V::new(0.36, -0.48, 0.80).normalize());
@@ -1561,6 +1580,7 @@ fn view_page_name(view: &View) -> String {
 struct RenderedView {
     preview: output::Preview,
     scale: Option<u32>,
+    plan_crop_m: Option<[f64; 4]>,
     warnings: Vec<String>,
 }
 
@@ -1590,6 +1610,7 @@ fn render_single_view(
             Ok(RenderedView {
                 preview,
                 scale: None,
+                plan_crop_m: None,
                 warnings: Vec::new(),
             })
         }
@@ -1622,6 +1643,7 @@ fn render_single_view(
             Ok(RenderedView {
                 preview,
                 scale: *scale,
+                plan_crop_m: None,
                 warnings: Vec::new(),
             })
         }
@@ -1641,6 +1663,7 @@ fn render_single_view(
             Ok(RenderedView {
                 preview,
                 scale: None,
+                plan_crop_m: None,
                 warnings: Vec::new(),
             })
         }
@@ -1655,6 +1678,7 @@ fn render_single_view(
             let scene = view_scene(project, view, show_zones)?;
             let warnings = scene.warnings.clone();
             let scale = scene.scale;
+            let plan_crop_m = matches!(view, View::Plan { .. }).then_some(scene.crop_m);
             let page = output::Page {
                 layout_id: 0,
                 view_id: 0,
@@ -1679,6 +1703,7 @@ fn render_single_view(
             Ok(RenderedView {
                 preview,
                 scale: Some(scale),
+                plan_crop_m,
                 warnings,
             })
         }
@@ -1748,7 +1773,7 @@ fn render_sheet(
     cells: &[SheetCell],
     request_style: RenderStyle,
     max_width: u32,
-    sun: V,
+    explicit_sun: Option<[f64; 3]>,
     shadows: bool,
     show_zones: bool,
 ) -> Result<output::Preview, SnapshotError> {
@@ -1779,8 +1804,9 @@ fn render_sheet(
                 _ => request_style,
             },
         };
+        let cell_sun = sun_for_view(&cell.view, explicit_sun)?;
         let rendered = render_single_view(
-            project, &cell.view, style, cw as u32, sun, shadows, show_zones,
+            project, &cell.view, style, cw as u32, cell_sun, shadows, show_zones,
         )?;
         let cell_w = if index % 2 == 0 { cw } else { width - cw };
         let cell_h = if index < 2 { ch } else { height - ch };
@@ -2247,7 +2273,7 @@ fn arch_review_preview(
         &cells,
         RenderStyle::Shaded,
         max_width,
-        sun,
+        Some(sun.to_array()),
         shadows,
         show_zones,
     )
@@ -2366,6 +2392,53 @@ fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
     )))
 }
 
+/// Shared `pub(crate)` bridge for OADP annotated snapshots. Keeps
+/// [`render`] and Control Pack output byte-for-byte unchanged.
+pub(crate) fn render_base_preview(
+    project: &Project,
+    view: &View,
+    render_style: RenderStyle,
+    max_width: u32,
+    show_zones: bool,
+) -> Result<
+    (
+        u32,
+        u32,
+        Vec<u8>,
+        Option<u32>,
+        Option<[f64; 4]>,
+        Vec<String>,
+    ),
+    SnapshotError,
+> {
+    let sun = sun_for_view(view, None)?;
+    let rendered = render_single_view(
+        project,
+        view,
+        render_style,
+        max_width,
+        sun,
+        true,
+        show_zones,
+    )?;
+    Ok((
+        rendered.preview.width,
+        rendered.preview.height,
+        rendered.preview.rgba,
+        rendered.scale,
+        rendered.plan_crop_m,
+        rendered.warnings,
+    ))
+}
+
+pub(crate) fn checked_png_output_path(raw: &str) -> Result<PathBuf, SnapshotError> {
+    checked_output_path(raw)
+}
+
+pub(crate) fn write_png_atomically(destination: &Path, bytes: &[u8]) -> Result<(), SnapshotError> {
+    atomic_write(destination, bytes)
+}
+
 /// Render one PNG snapshot. `target` and `expected_revision` are validated by
 /// the IPC dispatcher before this pure module runs; this function only reads
 /// the project and writes the requested output file atomically.
@@ -2404,7 +2477,7 @@ pub fn render(project: &Project, request: &Request) -> Result<Value, SnapshotErr
     if let Some(crop) = request.crop {
         validate_zoom_crop(crop)?;
     }
-    let sun = sun_from_request(request.sun_direction)?;
+    let _ = sun_from_request(request.sun_direction)?;
     let shadows = request.shadows.unwrap_or(true);
     let destination = checked_output_path(&request.output_path)?;
     let rendered = match &request.view {
@@ -2414,22 +2487,26 @@ pub fn render(project: &Project, request: &Request) -> Result<Value, SnapshotErr
                 cells,
                 request.render_style,
                 max_width,
-                sun,
+                request.sun_direction,
                 shadows,
                 request.show_zones,
             )?,
             scale: None,
+            plan_crop_m: None,
             warnings: Vec::new(),
         },
-        _ => render_single_view(
-            project,
-            &request.view,
-            request.render_style,
-            max_width,
-            sun,
-            shadows,
-            request.show_zones,
-        )?,
+        _ => {
+            let sun = sun_for_view(&request.view, request.sun_direction)?;
+            render_single_view(
+                project,
+                &request.view,
+                request.render_style,
+                max_width,
+                sun,
+                shadows,
+                request.show_zones,
+            )?
+        }
     };
     let preview = match request.crop {
         Some(crop) => crop_zoom(&rendered.preview, crop)?,
@@ -2829,9 +2906,7 @@ pub fn render_control_channels(
     }
     let width = max_width as usize;
     let height = (f64::from(max_width) * 297. / 420.).ceil() as usize;
-    let light = sun_from_request(sun_direction)?
-        .try_normalize()
-        .unwrap_or(V::new(0.36, -0.48, 0.80).normalize());
+    let light = sun_for_view(view, sun_direction)?;
     match view {
         View::Perspective3d { .. } => {
             let camera = shaded_camera(project, view, None, max_width)?;

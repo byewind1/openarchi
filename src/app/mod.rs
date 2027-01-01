@@ -26,6 +26,26 @@ use eframe::egui::{self, *};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(not(test))]
+pub(super) fn block_on_dialog_future<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Context as TaskContext, Poll, Wake, Waker};
+    struct DialogWaker(std::thread::Thread);
+    impl Wake for DialogWaker {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let mut future = std::pin::pin!(future);
+    let waker = Waker::from(std::sync::Arc::new(DialogWaker(std::thread::current())));
+    let mut task_ctx = TaskContext::from_waker(&waker);
+    loop {
+        match future.as_mut().poll(&mut task_ctx) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
 mod ai_workspace_ui;
 mod audit_ui;
 mod automation_ui;
@@ -56,9 +76,11 @@ mod external_display_order;
 mod figure_ui;
 mod file_io;
 mod gsm_ui;
+mod ifc_import_ui;
 mod info_box;
 mod input_origins;
 mod inspector;
+mod interop_menu;
 mod layers_ui;
 mod mass_edge_ui;
 mod mass_edit_ui;
@@ -85,10 +107,12 @@ mod program_ui;
 mod project_conditions_ui;
 mod project_sources_ui;
 mod publication_ui;
+mod receipt_ui;
 mod runtime_metrics;
 mod schedule_ui;
 mod script_ui;
 mod selection_settings_ui;
+mod skp_import_ui;
 mod story_ui;
 mod toolbox_creation_ui;
 mod viewpoint_ui;
@@ -333,6 +357,8 @@ pub struct AtelierApp {
     zone_3d_display: crate::view_settings::Zone3dDisplayMode,
     plugins_ui: plugins_ui::PluginUi,
     source_ui: project_sources_ui::ProjectSourcesUi,
+    ifc_import: ifc_import_ui::IfcImportUi,
+    skp_import: skp_import_ui::SkpImportUi,
     project_conditions_ui: ProjectConditionsUi,
     program_ui: program_ui::ProgramUi,
     evidence_ui: evidence_ui::EvidenceUi,
@@ -526,8 +552,14 @@ pub struct AtelierApp {
         eframe::egui::Pos2,
     )>,
 }
+#[cfg(test)]
+pub(crate) fn runtime_temp_dir(kind: &str) -> PathBuf {
+    crate::runtime_temp::runtime_dir(kind)
+}
+
 impl AtelierApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::runtime_temp::sweep_runtime_temp_on_startup("desktop");
         Self::style(&cc.egui_ctx);
         let gpu_name = cc
             .wgpu_render_state
@@ -539,13 +571,7 @@ impl AtelierApp {
             .unwrap_or_else(|| "GPU unavailable".into());
         let renderer = cc.wgpu_render_state.clone().map(SceneRenderer::new);
         let mut app = Self::from_renderer(renderer, gpu_name);
-        app.host.document.editor = Editor::new(crate::storage::startup_example());
-        app.path = std::path::Path::new(&app.path)
-            .with_file_name("nanting-villa.openarchi.json")
-            .display()
-            .to_string();
-        app.view = View::Model;
-        app.fit();
+        app.start_blank_document();
         #[cfg(unix)]
         if let Some(endpoint) = &mut app.automation {
             let ctx = cc.egui_ctx.clone();
@@ -560,7 +586,6 @@ impl AtelierApp {
             .send_viewport_cmd(egui::ViewportCommand::Title(app.sent_title.clone()));
         if let Some(config) = crate::platform::config_dir() {
             app.project_open.initialize(&config);
-            app.resume_saved_project_on_startup();
             app.initialize_recovery(&config);
             app.initialize_work_mode(&config);
             app.initialize_source_connections(&config);
@@ -595,14 +620,33 @@ impl AtelierApp {
         // the saved work-mode.json explicitly recorded AI collaboration.
         app.ai_workspace.enabled = app.workbench.environment.ai_collaboration.unwrap_or(false);
         app.workspace_mode = app.workbench.environment.workspace_mode;
-        app.zone_3d_display = app.workbench.environment.zone_3d_display;
-        app.host
+        app.apply_startup_view_preferences();
+        app
+    }
+    /// Startup view preferences are not a user edit; keep the blank baseline clean.
+    fn apply_startup_view_preferences(&mut self) {
+        self.zone_3d_display = self.workbench.environment.zone_3d_display;
+        self.host
             .document
             .editor
             .project
             .plan_options
-            .zone_3d_display = app.zone_3d_display;
-        app
+            .zone_3d_display = self.zone_3d_display;
+        let startup_blank = !self.path_confirmed
+            && self.path.is_empty()
+            && !self.recovery_open
+            && self.host.document.editor.project.elements.is_empty()
+            && !self.host.document.editor.recovered_unsaved;
+        if startup_blank {
+            self.host.document.editor.mark_saved();
+        }
+    }
+    /// Desktop startup always opens an empty, unsaved document.
+    fn start_blank_document(&mut self) {
+        self.host.document.editor = Editor::new(Project::default());
+        self.path.clear();
+        self.view = View::Model;
+        self.fit();
     }
     fn from_renderer(renderer: Option<SceneRenderer>, gpu_name: String) -> Self {
         let directory = std::env::current_dir()
@@ -651,7 +695,7 @@ impl AtelierApp {
             mass_spaces_ui: Default::default(),
             reference_ui: Default::default(),
             cloud_drawing: Default::default(),
-            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), workspace_mode: crate::workbench::WorkspaceMode::Full, zone_3d_display: crate::view_settings::Zone3dDisplayMode::Hidden, source_ui: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
+            host, measurement_ui: Default::default(), plugins_ui: Default::default(), workbench: Default::default(), workspace_mode: crate::workbench::WorkspaceMode::Full, zone_3d_display: crate::view_settings::Zone3dDisplayMode::Hidden, source_ui: Default::default(), ifc_import: Default::default(), skp_import: Default::default(), project_conditions_ui: Default::default(), program_ui: Default::default(), evidence_ui: Default::default(), rules_ui: Default::default(), checks_ui: Default::default(), terrain_ui: Default::default(), site_dialog: None, renderer, camera: Camera::default(), navigation: Default::default(),
             view: View::Plan, tab: Tab::Properties, preview_tool: None,
             preview_element_id: "OA-001".into(), preview_layer: "03 Plans - Preliminary".into(),
             preview_offset: 0.,
@@ -2243,6 +2287,15 @@ impl AtelierApp {
             self.file_action = Some(FileAction::Save);
             return;
         }
+        if let Some(
+            action @ (interop_menu::InteropAction::ImportIfc
+            | interop_menu::InteropAction::ImportCad
+            | interop_menu::InteropAction::ImportSkp),
+        ) = interop_menu::interop_action_for_label(&command)
+        {
+            self.perform_interop_import(action, None);
+            return;
+        }
         if matches!(command.as_str(), "Column" | "Beam" | "Roof") {
             self.activate_named_tool(&command);
             return;
@@ -2787,7 +2840,9 @@ impl AtelierApp {
                 || self.command_dialog.is_some()
                 || self.orientation_pick_active
                 || self.plan_option_dialog.is_some()
-                || self.file_action.is_some();
+                || self.file_action.is_some()
+                || self.ifc_import.open
+                || self.skp_import.open;
             let operation_in_progress =
                 self.host.document.editor.model_input_active() || auxiliary_input_active;
             let drawing_escape = self
@@ -2861,6 +2916,8 @@ impl AtelierApp {
         }
         if ctx.egui_wants_keyboard_input()
             || self.file_action.is_some()
+            || self.ifc_import.open
+            || self.skp_import.open
             || self.help
             || self.close_prompt
             || self.recovery_open
@@ -3306,6 +3363,8 @@ impl AtelierApp {
         self.cancel_pointer_drag_outside_scope();
         if !file_open_cancelled
             && self.file_action.is_none()
+            && !self.ifc_import.open
+            && !self.skp_import.open
             && self.site_dialog.is_none()
             && !self.help
             && !self.close_prompt
@@ -3608,6 +3667,8 @@ impl AtelierApp {
             }
         });
         self.publication_window(&ctx);
+        self.ifc_import_window(&ctx);
+        self.skp_import_window(&ctx);
         self.file_window(&ctx);
         self.drawings_window(&ctx);
         self.schedule_window(&ctx);
@@ -4097,6 +4158,8 @@ impl eframe::App for AtelierApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let started = self.runtime_metrics.as_ref().map(|_| Instant::now());
         self.workspace(ui);
+        #[cfg(unix)]
+        self.sync_live_viewport_camera();
         self.runtime_sample("ui", started, ui.ctx());
     }
 
@@ -4106,6 +4169,7 @@ impl eframe::App for AtelierApp {
     /// structured, credential-free exit record.
     fn on_exit(&mut self) {
         let adapter = self.mcp_settings.shutdown();
+        crate::runtime_temp::cleanup_session();
         let record = serde_json::json!({
             "event": "openarchi_exit",
             "version": env!("CARGO_PKG_VERSION"),
@@ -4135,7 +4199,25 @@ impl AtelierApp {
         }
     }
     #[cfg(unix)]
+    fn sync_live_viewport_camera(&mut self) {
+        if let Some(endpoint) = &mut self.automation {
+            let view_kind = match self.view {
+                View::Model => "model_3d",
+                View::Split => "split_3d",
+                View::Plan => "plan_2d",
+                View::Figure(_) => "figure_2d",
+            };
+            let aspect = self.last_canvas_aspect.clamp(0.01, 100.0);
+            endpoint.set_viewport_camera(openarchi_core::viewpoint_api::capture_legacy_viewport(
+                view_kind,
+                &self.camera,
+                aspect,
+            ));
+        }
+    }
+    #[cfg(unix)]
     fn poll_automation(&mut self, ctx: &Context) {
+        self.sync_live_viewport_camera();
         self.refresh_mcp_permissions();
         self.host.set_remote_interaction_blocked(
             self.workbench_pointer_active()
@@ -4250,6 +4332,9 @@ mod w1_atomic_settings_tests {
                 min: Point::new(x, 0.),
                 max: Point::new(x + 4., 4.),
                 thickness,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         )
     }

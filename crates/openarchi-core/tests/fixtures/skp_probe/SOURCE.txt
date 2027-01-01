@@ -1,0 +1,6 @@
+Source: OpenSKP (https://github.com/iamahsanmehmood/openskp)
+File:   examples/web-viewer/samples/modern_house.skp (52,308 bytes, main @ 98a9977)
+Made by: examples/web-viewer/samples/make_modern_house.py in the same repository.
+License: MIT — Copyright (c) 2024-2026 Ahsan Mehmood (see the OpenSKP LICENSE file).
+Note:   OpenSKP was built by reverse engineering the SketchUp binary format and is
+        not affiliated with or endorsed by Trimble Inc. or SketchUp.

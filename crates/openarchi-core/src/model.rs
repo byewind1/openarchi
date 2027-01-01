@@ -181,6 +181,15 @@ pub enum Shape {
         min: Point,
         max: Point,
         thickness: f64,
+        /// Site/water feature geometry excluded from footprint/GFA/FAR/coverage.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_from_gfa: bool,
+        /// Outer-plan corner fillet radius in metres; 0 keeps sharp corners.
+        #[serde(default, skip_serializing_if = "slab_feature_zero")]
+        corner_radius: f64,
+        /// Top-edge 45-degree bevel size in metres; 0 keeps a sharp top edge.
+        #[serde(default, skip_serializing_if = "slab_feature_zero")]
+        top_chamfer: f64,
     },
     Stair {
         spec: StairSpec,
@@ -269,6 +278,15 @@ pub enum WallContour {
     },
 }
 
+/// Optional OADP compiler provenance linking generated BIM elements back to
+/// source zone keys and a canonical edge identifier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompiledFrom {
+    pub zone_keys: Vec<String>,
+    pub edge_id: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Element {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -306,6 +324,14 @@ pub struct Element {
     /// Governance scope label used by allowed-scope mutation policies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// Optional OADP compiler provenance linking generated elements back to source
+    /// zone keys and canonical edge identifier. Presence opts into schema v66.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compiled_from: Option<CompiledFrom>,
+    /// Marks a compiled element as manually overridden so recompilation preserves
+    /// it instead of regenerating or deleting it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual_override: bool,
     pub shape: Shape,
 }
 impl Element {
@@ -317,6 +343,18 @@ impl Element {
             }
             Shape::Zone { spec } => Some((spec.outline.clone(), spec.holes.clone())),
             _ => None,
+        }
+    }
+
+    /// True when this Slab/ConceptMass is marked as site/water geometry that
+    /// must not inflate footprint, GFA, FAR or coverage statistics.
+    pub fn is_excluded_from_gfa(&self) -> bool {
+        match &self.shape {
+            Shape::Slab {
+                exclude_from_gfa, ..
+            } => *exclude_from_gfa,
+            Shape::ConceptMass { spec } => spec.exclude_from_gfa,
+            _ => false,
         }
     }
 
@@ -520,8 +558,20 @@ pub struct Project {
     pub rules: crate::rules::RuleBook,
     #[serde(default, skip_serializing_if = "crate::program::Program::is_empty")]
     pub program: crate::program::Program,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::program::ProgramGraph::is_empty"
+    )]
+    pub program_graph: crate::program::ProgramGraph,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::governance::DesignLockSet::is_empty"
+    )]
+    pub design_locks: crate::governance::DesignLockSet,
     #[serde(default, skip_serializing_if = "crate::site::SiteContext::is_unknown")]
     pub site: crate::site::SiteContext,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_constraints: Option<crate::site::SiteConstraints>,
     #[serde(default)]
     pub drawings: crate::drawings::DrawingDocument,
     #[serde(default)]
@@ -556,6 +606,17 @@ pub struct Project {
     /// empty so canonical project hashes of pre-schedule artifacts stay stable.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub schedules: Vec<crate::schedule::ScheduleDefinition>,
+    /// IFC semantic reading layer (spatial tree, element records, structured
+    /// Brep topology, relationships and property sets). Skipped when empty.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::ifc_semantic::IfcSemanticLayer::is_empty"
+    )]
+    pub ifc_semantics: crate::ifc_semantic::IfcSemanticLayer,
+    /// Transient CPU-precomputed Brep display triangles (never serialized;
+    /// rebuilt from the semantic Brep topology at import/load time).
+    #[serde(skip)]
+    pub ifc_brep_display: crate::ifc_brep_display::IfcBrepDisplayCache,
 }
 impl Default for Project {
     fn default() -> Self {
@@ -568,7 +629,10 @@ impl Default for Project {
             evidence: crate::evidence::EvidenceRegister::default(),
             rules: crate::rules::RuleBook::default(),
             site: crate::site::SiteContext::default(),
+            site_constraints: None,
             program: crate::program::Program::default(),
+            program_graph: crate::program::ProgramGraph::default(),
+            design_locks: crate::governance::DesignLockSet::default(),
             drawings: crate::drawings::DrawingDocument::default(),
             edit_state: crate::editing::EditState::default(),
             grid_settings: crate::grids::GridSettings::default(),
@@ -583,6 +647,8 @@ impl Default for Project {
             next_id: 1,
             transfer_settings: crate::transfer::TransferSettings::default(),
             schedules: Vec::new(),
+            ifc_semantics: crate::ifc_semantic::IfcSemanticLayer::default(),
+            ifc_brep_display: crate::ifc_brep_display::IfcBrepDisplayCache::default(),
             stories: vec![
                 Story {
                     id: 0,
@@ -630,6 +696,36 @@ impl InputFailure {
             message,
         ))
     }
+}
+
+pub const SLAB_MIN_THICKNESS_M: f64 = 0.01;
+pub const SLAB_MAX_THICKNESS_M: f64 = 5.0;
+
+fn slab_feature_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+pub fn validate_slab_thickness(thickness: f64) -> Result<(), String> {
+    if !thickness.is_finite() {
+        return Err(format!(
+            "Slab thickness must be finite and within [{SLAB_MIN_THICKNESS_M:.2}, {SLAB_MAX_THICKNESS_M:.2}] m (got {thickness}); pass a finite thickness such as 0.15-0.30 m for floors/roofs or <= {SLAB_MAX_THICKNESS_M:.2} m for thick plinths"
+        ));
+    }
+    if !(SLAB_MIN_THICKNESS_M..=SLAB_MAX_THICKNESS_M).contains(&thickness) {
+        let fix = if thickness > SLAB_MAX_THICKNESS_M {
+            format!(
+                "reduce thickness to <= {SLAB_MAX_THICKNESS_M:.2} m, or split a thick plinth/foundation into stacked slabs or a concept_mass/morph solid"
+            )
+        } else {
+            format!(
+                "increase thickness to at least {SLAB_MIN_THICKNESS_M:.2} m (typical architectural slab thickness is 0.12-0.30 m)"
+            )
+        };
+        return Err(format!(
+            "Slab thickness {thickness:.3} m is outside the valid range [{SLAB_MIN_THICKNESS_M:.2}, {SLAB_MAX_THICKNESS_M:.2}] m; {fix}"
+        ));
+    }
+    Ok(())
 }
 
 impl Project {
@@ -709,6 +805,8 @@ impl Project {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape,
         });
         id
@@ -981,13 +1079,19 @@ impl Project {
         self.trace.validate()?;
         self.design_process.validate()?;
         self.site.validate()?;
+        if let Some(sc) = &self.site_constraints {
+            sc.validate()?;
+        }
         self.program.validate()?;
+        self.program_graph.validate()?;
+        self.design_locks.validate()?;
         self.evidence.validate()?;
         self.rules.validate()?;
         crate::constraints::validate_project(self)?;
         crate::site::boundary::outline(self)?;
         crate::site::boundary::outline_for(self, crate::site::boundary::Role::ControlRegion)?;
         self.drawings.validate(&self.stories)?;
+        self.ifc_semantics.validate()?;
         crate::external::validate(self)?;
         crate::gsm::catalog::validate_registrations(&self.gsm_libraries)?;
         self.surfaces.validate()?;
@@ -1024,6 +1128,19 @@ impl Project {
                         || !matches!(e.shape, Shape::Polyline { .. } | Shape::Drafting { .. })
                     {
                         return Err("Worksheets contain only 2D drawing elements".into());
+                    }
+                }
+                if let Some(cf) = &e.compiled_from {
+                    if cf.zone_keys.is_empty()
+                        || cf.zone_keys.len() > 16
+                        || cf
+                            .zone_keys
+                            .iter()
+                            .any(|k| k.trim().is_empty() || k.len() > 96)
+                        || cf.edge_id.trim().is_empty()
+                        || cf.edge_id.len() > 128
+                    {
+                        return Err("Invalid compiled_from provenance metadata".into());
                     }
                 }
                 if e.id == 0
@@ -1151,24 +1268,42 @@ impl Project {
                         min,
                         max,
                         thickness,
+                        ..
                     } => {
-                        point_ok(min)
-                            && point_ok(max)
-                            && crate::precision::axis_meets_minimum(
-                                min.x,
-                                max.x,
-                                crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m,
-                            )
-                            && crate::precision::axis_meets_minimum(
-                                min.y,
-                                max.y,
-                                crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m,
-                            )
-                            && thickness.is_finite()
-                            && (0.01..=5.).contains(&thickness)
+                        validate_slab_thickness(thickness)?;
+                        if !point_ok(min) || !point_ok(max) {
+                            return Err(format!(
+                                "Slab '{}' coordinates must be finite and within the local modeling range",
+                                e.name
+                            ));
+                        }
+                        let min_edge =
+                            crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m;
+                        if !crate::precision::axis_meets_minimum(min.x, max.x, min_edge)
+                            || !crate::precision::axis_meets_minimum(min.y, max.y, min_edge)
+                        {
+                            return Err(format!(
+                                "Slab '{}' width ({:.4} m) and depth ({:.4} m) must each be at least {:.3} m; enlarge the slab outline",
+                                e.name,
+                                (max.x - min.x).abs(),
+                                (max.y - min.y).abs(),
+                                min_edge
+                            ));
+                        }
+                        crate::slab_geometry::validate_element_slab_features(e)
+                            .map_err(|msg| format!("Slab '{}': {msg}", e.name))?;
+                        true
                     }
                     Shape::Stair { ref spec } => {
-                        point_ok(spec.start) && point_ok(spec.end) && spec.validate().is_ok()
+                        if !point_ok(spec.start) || !point_ok(spec.end) {
+                            return Err(format!(
+                                "Stair '{}' endpoints must be finite and within the local modeling range",
+                                e.name
+                            ));
+                        }
+                        spec.validate()
+                            .map_err(|msg| format!("Stair '{}': {msg}", e.name))?;
+                        true
                     }
                     Shape::Ramp { ref spec } => {
                         point_ok(spec.start) && point_ok(spec.end) && spec.validate().is_ok()
@@ -1348,6 +1483,9 @@ impl Project {
                 min: Point::new(-0.2, -0.2),
                 max: Point::new(12.2, 8.2),
                 thickness: 0.28,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
             RenovationStatus::Existing,
         );
@@ -1388,6 +1526,9 @@ impl Project {
                 min: Point::new(0.3, -2.3),
                 max: Point::new(7.2, -0.3),
                 thickness: 0.16,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
             RenovationStatus::Existing,
         );
@@ -1400,6 +1541,9 @@ impl Project {
                 min: Point::new(8.4, -2.3),
                 max: Point::new(12.0, -0.3),
                 thickness: 0.16,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
             RenovationStatus::New,
         );

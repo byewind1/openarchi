@@ -109,6 +109,26 @@ mod native_project_open_flow {
         let at = text_center(&out.shapes, app.language.translate(label)).expect(label);
         layers_click(ctx, app, at);
     }
+    #[test]
+    fn desktop_startup_defaults_to_blank_untitled_project() {
+        let (root, target) = fixture();
+        let profile = root.join("profile");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(
+            profile.join("last-project.json"),
+            serde_json::to_vec(&target).unwrap(),
+        )
+        .unwrap();
+        let mut app = AtelierApp::from_renderer(None, "desktop-startup".into());
+        app.start_blank_document();
+        app.project_open.initialize(&profile);
+        assert_eq!(app.document_title(), "Untitled");
+        assert!(app.path.is_empty());
+        assert!(!app.path_confirmed);
+        assert!(app.host.document.editor.project.elements.is_empty());
+        assert!(app.file_action.is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     fn fixture() -> (PathBuf, PathBuf) {
         let root =
             std::env::temp_dir().join(format!("oa-file-open-{}", storage::new_document_identity()));
@@ -189,7 +209,7 @@ mod native_project_open_flow {
             app.project_open.choices.push_back(None);
             button(&ctx, &mut app, "Save");
             assert_eq!(app.host.document.editor.project, before);
-            assert!(app.file_action.is_some());
+            assert!(matches!(app.file_action, Some(FileAction::Open)));
             // Saving under a nonexistent parent fails; selection and old project survive.
             app.project_open
                 .choices
@@ -217,6 +237,270 @@ mod native_project_open_flow {
             assert_eq!(storage::load(&target).unwrap().name, "Selected project");
             std::fs::remove_dir_all(&root).unwrap();
         }
+    }
+    #[test]
+    fn blank_project_open_skips_replacement_prompt_and_dirty_project_keeps_it() {
+        for lang in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (root, target) = fixture();
+            let (ctx, mut app) = setup();
+            app.language = lang;
+            assert!(!app.host.document.editor.dirty());
+            choose(&ctx, &mut app, Some(target.clone()));
+            assert!(!app.project_open.confirm_unsaved);
+            assert!(app.file_action.is_none(), "{}", app.file_error);
+            assert_eq!(app.host.document.editor.project.name, "Selected project");
+            assert_eq!(app.path, target.display().to_string());
+            let (ctx, mut dirty) = setup();
+            dirty.language = lang;
+            shortcut_test_wall(&mut dirty);
+            let before = dirty.host.document.editor.project.clone();
+            choose(&ctx, &mut dirty, Some(target.clone()));
+            assert!(dirty.project_open.confirm_unsaved);
+            assert!(matches!(dirty.file_action, Some(FileAction::Open)));
+            assert_eq!(dirty.host.document.editor.project, before);
+            button(&ctx, &mut dirty, "Cancel");
+            assert!(dirty.file_action.is_none());
+            assert_eq!(dirty.host.document.editor.project, before);
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+    #[test]
+    fn empty_branch_skips_prompts_and_changed_branch_still_prompts_bilingual() {
+        for lang in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (root, target) = fixture();
+            let (ctx, mut app) = setup();
+            app.language = lang;
+            let summary = app.host.fork_branch("Empty branch").unwrap();
+            assert_eq!(summary.changed_element_count, 0);
+            assert!(!app.host.document.editor.dirty());
+            choose(&ctx, &mut app, Some(target.clone()));
+            assert!(!app.project_open.confirm_unsaved);
+            assert!(app.file_action.is_none(), "{}", app.file_error);
+            let (ctx, mut fresh) = setup();
+            fresh.language = lang;
+            fresh.host.fork_branch("Empty branch").unwrap();
+            fresh.file_action = Some(FileAction::New);
+            for _ in 0..3 {
+                layers_frame_output(&ctx, &mut fresh, vec![]);
+            }
+            let out = layers_frame_output(&ctx, &mut fresh, vec![]);
+            assert!(
+                text_center(
+                    &out.shapes,
+                    lang.translate(
+                        "Unsaved changes will be replaced. Save first if you need them."
+                    )
+                )
+                .is_none()
+            );
+            assert!(text_center(&out.shapes, lang.translate("Create / replace")).is_none());
+            assert!(text_center(&out.shapes, lang.translate("Create")).is_some());
+            let (ctx, mut changed) = setup();
+            changed.language = lang;
+            changed.host.fork_branch("Changed branch").unwrap();
+            changed
+                .host
+                .switch_branch(openarchi_core::application_host::BranchTarget::named(
+                    "Changed branch",
+                ))
+                .unwrap();
+            changed.host.document.editor.project.add(
+                0,
+                Material::Plaster,
+                Shape::Wall {
+                    start: Point::new(0., 0.),
+                    end: Point::new(2., 0.),
+                    thickness: 0.2,
+                    height: 3.,
+                },
+            );
+            changed
+                .host
+                .switch_branch(openarchi_core::application_host::BranchTarget::Base)
+                .unwrap();
+            assert!(!changed.host.document.editor.dirty());
+            assert!(
+                changed
+                    .host
+                    .list_branches()
+                    .iter()
+                    .any(|branch| branch.changed_element_count > 0)
+            );
+            let before = changed.host.document.editor.project.clone();
+            choose(&ctx, &mut changed, Some(target.clone()));
+            assert!(changed.project_open.confirm_unsaved);
+            assert!(matches!(changed.file_action, Some(FileAction::Open)));
+            assert_eq!(changed.host.document.editor.project, before);
+            button(&ctx, &mut changed, "Cancel");
+            changed.file_action = Some(FileAction::New);
+            for _ in 0..3 {
+                layers_frame_output(&ctx, &mut changed, vec![]);
+            }
+            let out = layers_frame_output(&ctx, &mut changed, vec![]);
+            assert!(text_center(&out.shapes, lang.translate("Create / replace")).is_some());
+            let mut texts = Vec::new();
+            collect_text(&out.shapes, &mut texts);
+            assert!(texts.iter().any(|text| {
+                text.contains(lang.translate("Unmerged in-memory design branches will be lost"))
+            }));
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+    #[test]
+    fn empty_recovery_snapshot_stays_clean_but_changed_snapshot_remains_dirty() {
+        let (root, target) = fixture();
+        let profile = root.join("profile");
+        let empty = Project {
+            name: "Untitled project".into(),
+            ..Project::default()
+        };
+        let slot = crate::recovery::RecoverySlot::create(&profile.join("recoveries")).unwrap();
+        slot.write(&empty).unwrap();
+        drop(slot);
+        let (ctx, mut app) = setup();
+        app.project_open.initialize(&profile);
+        app.initialize_recovery(&profile);
+        assert!(app.recovery_open);
+        assert_eq!(app.recovery_choice, Some(0));
+        app.resolve_recovery(true).unwrap();
+        assert!(!app.host.document.editor.dirty());
+        choose(&ctx, &mut app, Some(target.clone()));
+        assert!(!app.project_open.confirm_unsaved);
+        assert!(app.file_action.is_none(), "{}", app.file_error);
+        assert_eq!(app.host.document.editor.project.name, "Selected project");
+        let (root2, target2) = fixture();
+        let profile2 = root2.join("profile");
+        let mut changed = Project {
+            name: "Recovered edit".into(),
+            ..Project::default()
+        };
+        changed.add(
+            0,
+            Material::Plaster,
+            Shape::Wall {
+                start: Point::new(0., 0.),
+                end: Point::new(2., 0.),
+                thickness: 0.2,
+                height: 3.,
+            },
+        );
+        let slot = crate::recovery::RecoverySlot::create(&profile2.join("recoveries")).unwrap();
+        slot.write(&changed).unwrap();
+        drop(slot);
+        let (ctx2, mut dirty) = setup();
+        dirty.project_open.initialize(&profile2);
+        dirty.initialize_recovery(&profile2);
+        assert!(dirty.recovery_open);
+        dirty.resolve_recovery(true).unwrap();
+        assert!(dirty.host.document.editor.dirty());
+        choose(&ctx2, &mut dirty, Some(target2.clone()));
+        assert!(dirty.project_open.confirm_unsaved);
+        assert!(matches!(dirty.file_action, Some(FileAction::Open)));
+        assert_eq!(dirty.host.document.editor.project.elements.len(), 1);
+        button(&ctx2, &mut dirty, "Cancel");
+        assert_eq!(dirty.host.document.editor.project.elements.len(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&root2).unwrap();
+    }
+    #[test]
+    fn startup_view_preference_keeps_blank_document_clean_until_user_edit() {
+        for lang in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (root, target) = fixture();
+            let (ctx, mut app) = setup();
+            app.language = lang;
+            app.start_blank_document();
+            app.workbench.environment.zone_3d_display =
+                crate::view_settings::Zone3dDisplayMode::Translucent;
+            app.apply_startup_view_preferences();
+            assert_eq!(
+                app.zone_3d_display,
+                crate::view_settings::Zone3dDisplayMode::Translucent
+            );
+            assert_eq!(
+                app.host
+                    .document
+                    .editor
+                    .project
+                    .plan_options
+                    .zone_3d_display,
+                crate::view_settings::Zone3dDisplayMode::Translucent
+            );
+            assert!(!app.host.document.editor.dirty());
+            choose(&ctx, &mut app, Some(target.clone()));
+            assert!(!app.project_open.confirm_unsaved);
+            assert!(app.file_action.is_none(), "{}", app.file_error);
+            assert_eq!(app.host.document.editor.project.name, "Selected project");
+            let (ctx, mut edited) = setup();
+            edited.language = lang;
+            edited.start_blank_document();
+            edited.workbench.environment.zone_3d_display =
+                crate::view_settings::Zone3dDisplayMode::Translucent;
+            edited.apply_startup_view_preferences();
+            shortcut_test_wall(&mut edited);
+            assert!(edited.host.document.editor.dirty());
+            let before = edited.host.document.editor.project.clone();
+            choose(&ctx, &mut edited, Some(target.clone()));
+            assert!(edited.project_open.confirm_unsaved);
+            assert!(matches!(edited.file_action, Some(FileAction::Open)));
+            assert_eq!(edited.host.document.editor.project, before);
+            button(&ctx, &mut edited, "Cancel");
+            assert_eq!(edited.host.document.editor.project, before);
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+    #[test]
+    fn first_save_and_save_as_use_native_picker_without_manual_path_modal() {
+        let (root, _) = fixture();
+        let (ctx, mut app) = setup();
+        shortcut_test_wall(&mut app);
+        let first = root.join("native-first.openarchi.json");
+        app.project_open.choices.push_back(Some(first.clone()));
+        layers_frame_output(&ctx, &mut app, vec![key(Key::S, Modifiers::COMMAND)]);
+        layers_frame_output(&ctx, &mut app, vec![]);
+        assert!(first.exists(), "{}", app.file_error);
+        assert!(app.path_confirmed);
+        assert_eq!(app.path, first.display().to_string());
+        assert!(app.file_action.is_none());
+        assert!(app.file_dialog_path.is_none());
+        assert!(
+            ctx.memory(|m| m.area_rect(Id::new("project_file_dialog")))
+                .is_none(),
+            "first save must not open the manual path modal"
+        );
+        let second = root.join("native-save-as.openarchi.json");
+        app.project_open.choices.push_back(Some(second.clone()));
+        layers_frame_output(
+            &ctx,
+            &mut app,
+            vec![key(Key::S, Modifiers::COMMAND | Modifiers::SHIFT)],
+        );
+        layers_frame_output(&ctx, &mut app, vec![]);
+        assert!(second.exists(), "{}", app.file_error);
+        assert_eq!(app.path, second.display().to_string());
+        assert_eq!(
+            storage::load(&first).unwrap(),
+            storage::load(&second).unwrap()
+        );
+        assert!(app.file_action.is_none());
+        assert!(app.file_dialog_path.is_none());
+        assert!(
+            ctx.memory(|m| m.area_rect(Id::new("project_file_dialog")))
+                .is_none(),
+            "Save As must not open the manual path modal"
+        );
+        // Cancelling the native picker changes nothing and reports no error.
+        let unchanged = app.path.clone();
+        app.project_open.choices.push_back(None);
+        layers_frame_output(
+            &ctx,
+            &mut app,
+            vec![key(Key::S, Modifiers::COMMAND | Modifiers::SHIFT)],
+        );
+        layers_frame_output(&ctx, &mut app, vec![]);
+        assert!(app.file_error.is_empty());
+        assert_eq!(app.path, unchanged);
+        assert!(app.file_action.is_none());
+        std::fs::remove_dir_all(&root).unwrap();
     }
     #[test]
     fn open_recent_directory_persists_and_bad_target_cannot_change_it_or_editor() {
@@ -259,7 +543,7 @@ mod native_project_open_flow {
             app.language = lang;
             open_test_project(&ctx, &mut app, &input);
             assert_eq!(app.host.document.editor.project, expected);
-            let out = root.join(format!("干校-打开链路-{}.openarchi.json", lang.label()));
+            let out = root.join(format!("roundtrip-open-{}.openarchi.json", lang.label()));
             app.save_project_to(&out.to_string_lossy()).unwrap();
             let stored = Editor::from_stored_document(&out).unwrap().project;
             let mut bound_expected = expected.clone();

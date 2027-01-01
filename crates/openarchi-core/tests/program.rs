@@ -196,7 +196,7 @@ fn shared_transaction_preserves_geometry_undo_reopen_and_version_markers() {
     let out = f.0.join("model.json");
     storage::save_document(&after, &out, host.document.editor.project_identity()).unwrap();
     assert_eq!(Editor::from_stored_document(&out).unwrap().project, after);
-    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    let mut value: serde_json::Value = openarchi_core::storage::load_json_value(&out).unwrap();
     assert_eq!(value["schema_version"], 4);
     value["schema_version"] = serde_json::json!(2);
     assert!(

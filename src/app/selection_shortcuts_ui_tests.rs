@@ -6,6 +6,9 @@ fn shortcut_slab(app: &mut AtelierApp) -> u64 {
             min: Point::new(-2., -2.),
             max: Point::new(2., 2.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     )
 }

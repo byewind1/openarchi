@@ -373,6 +373,9 @@ fn repaired_project(d: &Defects) -> Project {
             min: Point::new(20.5, 0.5),
             max: Point::new(24.5, 1.5),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     project
@@ -766,6 +769,9 @@ fn clean_two_storey_building() -> Project {
             min: Point::new(0.0, 0.0),
             max: Point::new(9.0, 6.0),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     // Normal beams extrude downward from top_offset: never BELOW_STORY_BASE.
@@ -858,6 +864,7 @@ fn clean_two_storey_building() -> Project {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: openarchi_core::stairs::StairKind::Straight,
+                bottom_offset: 0.0,
             },
         },
     );
@@ -869,6 +876,9 @@ fn clean_two_storey_building() -> Project {
             min: Point::new(-1.25, 0.0),
             max: Point::new(4.4, 6.0),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     project.add(
@@ -878,6 +888,9 @@ fn clean_two_storey_building() -> Project {
             min: Point::new(4.6, 0.0),
             max: Point::new(10.25, 6.0),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     for (x, y) in [(0.0, 0.0), (9.0, 0.0), (0.0, 6.0), (9.0, 6.0)] {

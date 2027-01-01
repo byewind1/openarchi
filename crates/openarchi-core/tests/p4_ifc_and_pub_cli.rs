@@ -169,6 +169,9 @@ fn acceptance_project(root: &Path) -> Project {
             min: Point::new(0., 0.),
             max: Point::new(20., 20.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     let axes = [0., 5., 10., 15., 20.];
@@ -231,6 +234,7 @@ fn acceptance_project(root: &Path) -> Project {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: StairKind::UTurn,
+                bottom_offset: 0.0,
             },
         },
     );
@@ -247,6 +251,7 @@ fn acceptance_project(root: &Path) -> Project {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: StairKind::LTurn,
+                bottom_offset: 0.0,
             },
         },
     );

@@ -47,7 +47,7 @@ fn save_and_check(host: &ApplicationHost, path: &Path) {
         host.document.editor.project_identity(),
     )
     .unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(path).unwrap();
     assert_eq!(
         raw["schema_version"], 48,
         "Native Railing must use format 48"

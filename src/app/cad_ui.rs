@@ -20,6 +20,7 @@ pub(super) struct CadUi {
     pub(super) file_choices: std::collections::VecDeque<Option<PathBuf>>,
     #[cfg(test)]
     pub(super) picker_requests: usize,
+    picker_pending: Option<(bool, Receiver<Option<PathBuf>>)>,
     pub error: String,
     canvas_selected: bool,
     edit: Option<CadCanvasEdit>,
@@ -43,6 +44,8 @@ pub(super) struct CadUi {
     settings: bool,
     update_source: Option<u64>,
     alignment_reviewed: bool,
+    source_diff: Option<cad::CadSourceDiff>,
+    pub(super) receipt: Option<openarchi_core::receipt::Receipt>,
     #[cfg(test)]
     pub rects: std::collections::HashMap<String, Rect>,
 }
@@ -113,17 +116,18 @@ impl AtelierApp {
         if let Some(v) = std::env::var_os("OPENARCHI_DWG2DXF") {
             candidates.push(v.to_string_lossy().into_owned());
         }
+        let binary = if cfg!(windows) {
+            "dwg2dxf.exe"
+        } else {
+            "dwg2dxf"
+        };
         candidates.extend(
-            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|dir| {
-                dir.join(if cfg!(windows) {
-                    "dwg2dxf.exe"
-                } else {
-                    "dwg2dxf"
-                })
-                .display()
-                .to_string()
-            }),
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .map(|dir| dir.join(binary).display().to_string()),
         );
+        if let Some(cargo_binary) = crate::platform::cargo_bin_path(binary) {
+            candidates.push(cargo_binary.display().to_string());
+        }
         candidates
             .into_iter()
             .find(|p| !p.trim().is_empty() && std::path::Path::new(p.trim()).is_file())
@@ -284,13 +288,45 @@ impl AtelierApp {
                 self.cad_ui.partial,
             )?
         };
-        self.host.dispatch(
+        let before_drawings = self.host.document.editor.project.drawings.clone();
+        let operation = if self.cad_ui.update_source.is_some() {
+            "cad.replace_source"
+        } else {
+            "cad.attach"
+        };
+        let change = self.host.dispatch(
             base,
             crate::application_host::HostCommand::Apply {
                 request_id: storage::new_document_identity(),
                 commands: vec![crate::command::ModelCommand::SetDrawings { document: doc }],
             },
         )?;
+        let after_drawings = &self.host.document.editor.project.drawings;
+        if let Some(underlay) = after_drawings.cad_underlays.iter().find(|u| u.id == id)
+            && let Some(source) = after_drawings
+                .cad_sources
+                .iter()
+                .find(|s| s.id == underlay.source)
+        {
+            let undo_ref = change
+                .as_ref()
+                .map(|receipt| {
+                    openarchi_core::receipt::ReceiptUndoRef::from_command(
+                        receipt.request_id.clone(),
+                        receipt.revision_before,
+                        receipt.revision_after,
+                    )
+                })
+                .unwrap_or_default();
+            self.cad_ui.receipt = Some(cad::import_receipt(
+                operation,
+                &before_drawings,
+                after_drawings,
+                source,
+                id,
+                undo_ref,
+            ));
+        }
         self.cad_ui.selected = Some(id);
         self.cad_ui.canvas_selected = true;
         self.cad_ui.settings = true;
@@ -313,7 +349,7 @@ impl AtelierApp {
         self.host.document.editor.set_tool(Tool::Select);
         Ok(())
     }
-    pub(super) fn begin_external_drawing(&mut self) {
+    fn reset_external_drawing_import_state(&mut self) {
         self.drawings_ui.cancel();
         self.cad_ui.pending = None;
         self.cad_ui.preview = None;
@@ -321,31 +357,129 @@ impl AtelierApp {
         self.cad_ui.open = false;
         self.cad_ui.update_source = None;
         self.cad_ui.alignment_reviewed = false;
+        self.cad_ui.source_diff = None;
         self.cad_ui.unit_confirmed = false;
         self.cad_ui.partial = false;
         self.cad_ui.error.clear();
+        self.cad_ui.receipt = None;
         self.cad_ui.settings = false;
         self.cad_ui.converter = self.cad_configured_converter();
+    }
+
+    fn request_external_drawing_picker(&mut self, cad_only: bool, ctx: Option<&Context>) {
         #[cfg(test)]
-        let selected = {
+        {
             self.cad_ui.picker_requests += 1;
-            self.cad_ui.file_choices.pop_front().flatten()
-        };
+            let selected = self.cad_ui.file_choices.pop_front().flatten();
+            self.finish_external_drawing_picker(cad_only, selected, ctx);
+        }
         #[cfg(not(test))]
-        let selected = rfd::FileDialog::new()
-            .set_title(self.language.translate("Place External Drawing…"))
-            .add_filter(
-                "PNG / JPEG / DWG / DXF",
-                &["png", "jpg", "jpeg", "dwg", "dxf"],
-            )
-            .pick_file();
-        if let Some(path) = selected {
+        {
+            if self.cad_ui.picker_pending.is_some() {
+                return;
+            }
+            let dialog =
+                rfd::AsyncFileDialog::new().set_title(self.language.translate(if cad_only {
+                    "Import DWG / DXF…"
+                } else {
+                    "Place External Drawing…"
+                }));
+            let dialog = if cad_only {
+                dialog.add_filter("DWG / DXF", &["dwg", "dxf"])
+            } else {
+                dialog.add_filter(
+                    "PNG / JPEG / DWG / DXF",
+                    &["png", "jpg", "jpeg", "dwg", "dxf"],
+                )
+            };
+            let future = dialog.pick_file();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let selected =
+                    super::block_on_dialog_future(future).map(|file| file.path().to_path_buf());
+                let _ = tx.send(selected);
+            });
+            self.cad_ui.picker_pending = Some((cad_only, rx));
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn finish_external_drawing_picker(
+        &mut self,
+        cad_only: bool,
+        selected: Option<PathBuf>,
+        ctx: Option<&Context>,
+    ) {
+        if cad_only {
+            let Some(path) = selected else {
+                return;
+            };
+            if !cad_path_allowed(&path) {
+                self.cad_ui.error = self
+                    .language
+                    .translate("Choose DWG or ASCII DXF")
+                    .to_owned();
+                self.drawings_ui.open = true;
+                return;
+            }
+            self.drawings_ui.path = path.display().to_string();
+            self.cad_ui.path = self.drawings_ui.path.clone();
+            if let Err(error) = self.preview_external_drawing() {
+                self.cad_ui.error = error;
+                self.drawings_ui.open = true;
+            }
+        } else if let Some(path) = selected {
             self.drawings_ui.path = path.display().to_string();
             if let Err(error) = self.preview_external_drawing() {
                 self.cad_ui.error = error;
                 self.drawings_ui.open = true;
             }
         }
+        if let Some(ctx) = ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    fn poll_external_drawing_picker(&mut self, ctx: &Context) {
+        let Some((cad_only, rx)) = self.cad_ui.picker_pending.as_ref() else {
+            return;
+        };
+        let cad_only = *cad_only;
+        match rx.try_recv() {
+            Ok(selected) => {
+                self.cad_ui.picker_pending = None;
+                self.finish_external_drawing_picker(cad_only, selected, Some(ctx));
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.cad_ui.picker_pending = None;
+                self.finish_external_drawing_picker(cad_only, None, Some(ctx));
+            }
+        }
+    }
+
+    pub(super) fn begin_external_drawing(&mut self) {
+        self.begin_external_drawing_with_context(None);
+    }
+
+    pub(super) fn begin_external_drawing_with_context(&mut self, ctx: Option<&Context>) {
+        self.reset_external_drawing_import_state();
+        self.request_external_drawing_picker(false, ctx);
+    }
+
+    /// Finder-first DWG/DXF entry: opens the native picker filtered to .dwg/.dxf
+    /// and immediately starts the existing CAD preview pipeline.
+    pub(super) fn begin_cad_import_drawing(&mut self) {
+        self.begin_cad_import_drawing_with_context(None);
+    }
+
+    pub(super) fn begin_cad_import_drawing_with_context(&mut self, ctx: Option<&Context>) {
+        self.reset_external_drawing_import_state();
+        self.request_external_drawing_picker(true, ctx);
     }
     pub(super) fn preview_external_drawing(&mut self) -> Result<(), String> {
         let path = PathBuf::from(self.drawings_ui.path.trim());
@@ -430,6 +564,7 @@ impl AtelierApp {
         });
     }
     pub(super) fn cad_window(&mut self, ctx: &Context) {
+        self.poll_external_drawing_picker(ctx);
         self.cad_explode_window(ctx);
         if let Some((base, worksheet, rx)) = &self.cad_ui.pending {
             match rx.try_recv() {
@@ -473,6 +608,29 @@ impl AtelierApp {
                                 ..Default::default()
                             };
                             self.cad_ui.unit_confirmed = false;
+                            if let Some(old_id) = self.cad_ui.update_source {
+                                let old = self
+                                    .host
+                                    .document
+                                    .editor
+                                    .project
+                                    .drawings
+                                    .cad_sources
+                                    .iter()
+                                    .find(|s| s.id == old_id)
+                                    .cloned();
+                                self.cad_ui.source_diff = old.and_then(|old| {
+                                    cad::diff_sources(
+                                        &old,
+                                        &source,
+                                        &self.host.document.editor.project.elements,
+                                        old_id,
+                                    )
+                                    .ok()
+                                });
+                            } else {
+                                self.cad_ui.source_diff = None;
+                            }
                             self.cad_ui.preview = Some((base, worksheet, source));
                             if self.cad_ui.update_source.is_none() {
                                 self.cad_ui.unit_confirmed = true;
@@ -503,6 +661,7 @@ impl AtelierApp {
         }
         self.cad_validate_placement();
         self.external_drawing_import_window(ctx);
+        let source_diff = self.cad_ui.source_diff.clone();
         if self.cad_ui.settings
             && let Some(id) = self.cad_ui.selected
         {
@@ -527,6 +686,8 @@ impl AtelierApp {
                     ui.set_width(470.);
                     ScrollArea::vertical().id_salt("cad_settings_body").max_height((ctx.content_rect().height()-230.).clamp(150.,520.)).show(ui,|ui|{
                         let d=self.cad_ui.draft.as_mut().unwrap();ui.strong(&source.name);
+                        if let Some(diff)=source_diff.as_ref().filter(|diff|diff.source_id==source.id){ Self::cad_source_diff_report(ui,lang,diff); }
+                        Self::cad_layer_mapping_report(ui,lang,&source);
                         ui.checkbox(&mut d.visible,lang.translate("Visible"));
                         if self.host.document.editor.project.trace.settings(crate::trace_document::TraceView::FloorPlan).is_some() {
                             ui.label(lang.translate("3D CAD reference follows the model plan Trace."));
@@ -540,8 +701,9 @@ impl AtelierApp {
                         Self::cad_transform_ui(ui,lang,&mut d.transform,!d.locked);
                         ui.label(lang.translate("3D preview: depth-tested vector paths. Text and hatch fill in 3D are pending."));
                         if let Some(data)=&source.data {let layers:BTreeSet<_>=data.primitives.iter().map(|p|p.layer.clone()).collect();ui.collapsing(lang.translate("Layers"),|ui|{for layer in layers{let mut visible=!d.hidden_layers.contains(&layer);if ui.checkbox(&mut visible,&layer).changed(){if visible{d.hidden_layers.remove(&layer);}else{d.hidden_layers.insert(layer);}}}});}
+                        if let Some(receipt)=self.cad_ui.receipt.as_ref(){ super::receipt_ui::show_receipt(ui,lang,receipt); }
                         Self::cad_report(ui,lang,&source);
-                        if ui.button(lang.translate("Update CAD source…")).clicked(){self.cad_ui.path=source.linked_path.display().to_string();self.cad_ui.update_source=Some(source.id);self.cad_ui.alignment_reviewed=false;self.cad_ui.preview=None;self.cad_ui.open=true;self.cad_ui.settings=false;self.cad_ui.converter=self.cad_configured_converter();}
+                        if ui.button(lang.translate("Update CAD source…")).clicked(){self.cad_ui.path=source.linked_path.display().to_string();self.cad_ui.update_source=Some(source.id);self.cad_ui.alignment_reviewed=false;self.cad_ui.source_diff=None;self.cad_ui.preview=None;self.cad_ui.open=true;self.cad_ui.settings=false;self.cad_ui.converter=self.cad_configured_converter();}
                     });
                     if !self.cad_ui.error.is_empty(){ui.colored_label(Color32::RED,&self.cad_ui.error);}
                     ui.separator();
@@ -581,9 +743,24 @@ impl AtelierApp {
                         });
                     }
                     if !self.cad_ui.error.is_empty() {
-                        ui.colored_label(Color32::RED, lang.translate(&self.cad_ui.error));
+                        egui::Frame::new()
+                            .fill(Color32::from_rgb(253, 236, 234))
+                            .stroke(Stroke::new(1.5, Color32::from_rgb(177, 60, 40)))
+                            .inner_margin(10.)
+                            .corner_radius(theme::RADIUS_SM)
+                            .show(ui, |ui| {
+                                ui.heading(
+                                    RichText::new(lang.translate("Import failed"))
+                                        .color(Color32::from_rgb(177, 60, 40)),
+                                );
+                                ui.add_space(4.);
+                                ui.label(
+                                    RichText::new(lang.translate(&self.cad_ui.error))
+                                        .color(Color32::from_rgb(120, 32, 22)),
+                                );
+                            });
                         if ui.button(lang.translate("Browse…")).clicked() {
-                            self.begin_external_drawing();
+                            self.begin_external_drawing_with_context(Some(ui.ctx()));
                         }
                         if ui
                             .button(lang.translate("DWG / DXF import settings"))
@@ -628,10 +805,12 @@ impl AtelierApp {
                 if let Some(source)=preview {
                     ScrollArea::vertical().id_salt("external_drawing_preview").max_height((ctx.content_rect().height()-390.).clamp(100.,460.)).show(ui,|ui| {
                         ui.label(format!("{} · {} {}",source.name,source.report.rendered_entities,lang.translate("reference entities")));
+                        Self::cad_layer_mapping_report(ui,lang,&source);
                         ui.label(format!("{}: {:?} · INSUNITS {:?}",lang.translate("Native bounds"),source.report.bounds,source.report.units));
                         if let Some(texture)=&self.cad_ui.thumbnail {ui.image((texture.id(),vec2((width-20.).max(200.),180.)));}
                         if let Some(id)=self.cad_ui.update_source {
                             if let Some(old)=self.host.document.editor.project.drawings.cad_sources.iter().find(|s|s.id==id){ui.label(format!("{}: {:?} / {:?} → {:?} / {:?}",lang.translate("Source units / bounds changed"),old.report.units,old.report.bounds,source.report.units,source.report.bounds));if old.report.text_encoding!=source.report.text_encoding {ui.label(lang.translate("Source text decoding changed; review labels and hidden layers"));}}
+                            if let Some(diff)=&self.cad_ui.source_diff { Self::cad_source_diff_report(ui,lang,diff); }
                         }else {
                             if ui.button(lang.translate("Align drawing center to model origin")).clicked()&&let Some(b)=source.report.bounds {self.cad_ui.transform.anchor=[(b[0]+b[2])*0.5,(b[1]+b[3])*0.5];self.cad_ui.transform.xy=Point::default();}
                             Self::cad_transform_ui(ui,lang,&mut self.cad_ui.transform,true);
@@ -644,7 +823,18 @@ impl AtelierApp {
                     ui.checkbox(&mut self.cad_ui.partial,lang.translate("Import supported geometry with the reported losses"));
                 }
                 if self.cad_ui.pending.is_some(){ui.horizontal(|ui|{ui.spinner();ui.label(lang.translate("Converting / parsing in background…"));});}
-                if !self.cad_ui.error.is_empty(){ui.colored_label(Color32::RED,lang.translate(&self.cad_ui.error));}
+                if !self.cad_ui.error.is_empty(){
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(253, 236, 234))
+                        .stroke(Stroke::new(1.5, Color32::from_rgb(177, 60, 40)))
+                        .inner_margin(10.)
+                        .corner_radius(theme::RADIUS_SM)
+                        .show(ui,|ui|{
+                            ui.heading(RichText::new(lang.translate("Import failed")).color(Color32::from_rgb(177,60,40)));
+                            ui.add_space(4.);
+                            ui.label(RichText::new(lang.translate(&self.cad_ui.error)).color(Color32::from_rgb(120,32,22)));
+                        });
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
                     if self.cad_ui.preview.is_some() {
@@ -676,6 +866,103 @@ impl AtelierApp {
         self.cad_ui.partial = false;
         self.cad_ui.error.clear();
         self.cad_ui.update_source = None;
+        self.cad_ui.source_diff = None;
+    }
+    fn cad_source_diff_report(ui: &mut Ui, lang: UiLanguage, diff: &cad::CadSourceDiff) {
+        egui::CollapsingHeader::new(lang.translate("Source update differences"))
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(
+                        Color32::from_rgb(74, 160, 90),
+                        format!("{}: {}", lang.translate("Added"), diff.added),
+                    );
+                    ui.label(format!(
+                        "{}: {}",
+                        lang.translate("Unchanged"),
+                        diff.unchanged
+                    ));
+                    ui.colored_label(
+                        Color32::from_rgb(210, 96, 74),
+                        format!("{}: {}", lang.translate("Conflict"), diff.conflict),
+                    );
+                });
+                egui::ScrollArea::vertical()
+                    .id_salt("cad_source_diff_entries")
+                    .max_height(140.)
+                    .show(ui, |ui| {
+                        for entry in &diff.entries {
+                            let color = match entry.kind {
+                                cad::CadDiffKind::Added => Color32::from_rgb(74, 160, 90),
+                                cad::CadDiffKind::Unchanged => theme::MUTED,
+                                cad::CadDiffKind::Conflict => Color32::from_rgb(210, 96, 74),
+                            };
+                            let kind = match entry.kind {
+                                cad::CadDiffKind::Added => lang.translate("Added"),
+                                cad::CadDiffKind::Unchanged => lang.translate("Unchanged"),
+                                cad::CadDiffKind::Conflict => lang.translate("Conflict"),
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.colored_label(color, kind);
+                                ui.label(format!(
+                                    "{} · {} · {}",
+                                    entry.anchor,
+                                    entry.layer,
+                                    lang.translate(&entry.reason)
+                                ));
+                                if !entry.native_element_ids.is_empty() {
+                                    ui.label(format!(
+                                        "{}: {:?}",
+                                        lang.translate("Anchored elements"),
+                                        entry.native_element_ids
+                                    ));
+                                }
+                            });
+                        }
+                    });
+            });
+    }
+    fn cad_layer_mapping_report(ui: &mut Ui, lang: UiLanguage, source: &Source) {
+        egui::CollapsingHeader::new(lang.translate("Layer mapping"))
+            .default_open(true)
+            .show(ui, |ui| {
+                if source.layer_mapping.is_empty() {
+                    ui.label(lang.translate("No layer mapping recorded"));
+                    return;
+                }
+                egui::Grid::new("cad_layer_mapping_grid")
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.strong(lang.translate("CAD layer"));
+                        ui.strong(lang.translate("OA target layer"));
+                        ui.strong(lang.translate("Entities"));
+                        ui.strong(lang.translate("Source fingerprint"));
+                        ui.end_row();
+                        for (layer, mapping) in &source.layer_mapping {
+                            ui.label(layer);
+                            ui.label(format!(
+                                "{} · {}",
+                                lang.translate(mapping.target.kind_label()),
+                                mapping.target.name()
+                            ));
+                            ui.label(mapping.entity_count.to_string());
+                            let short = mapping.source_sha256.chars().take(12).collect::<String>();
+                            let provenance = mapping
+                                .tool
+                                .as_ref()
+                                .map(|tool| {
+                                    format!(
+                                        "{short} · {} {}",
+                                        tool.version,
+                                        tool.sha256.chars().take(8).collect::<String>()
+                                    )
+                                })
+                                .unwrap_or(short);
+                            ui.label(provenance);
+                            ui.end_row();
+                        }
+                    });
+            });
     }
     fn cad_report(ui: &mut Ui, lang: UiLanguage, source: &Source) {
         if let Some(e) = &source.load_error {
@@ -1204,6 +1491,19 @@ mod tests {
                 app.cad_ui.error
             );
             assert_eq!(app.host.document.editor.project.elements, initial.elements);
+            assert!(
+                !app.host.document.editor.project.drawings.cad_sources[0]
+                    .layer_mapping
+                    .is_empty()
+            );
+            for _ in 0..4 {
+                frame(&ctx, &mut app, vec![]);
+            }
+            let mapping_frame = frame(&ctx, &mut app, vec![]);
+            assert!(
+                text(&mapping_frame.shapes, "Outline").is_some(),
+                "layer mapping table must show the imported CAD layer"
+            );
             click(&ctx, &mut app, language.translate("Show reference in 3D"));
             click(&ctx, &mut app, language.translate("Apply CAD settings"));
             assert!(app.host.document.editor.project.drawings.cad_underlays[0].show_3d);
@@ -2916,7 +3216,113 @@ mod tests {
         assert!(!app.host.document.editor.dirty());
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn cad_source_update_diff_panel_lists_added_unchanged_and_conflicts() {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        let mut app = AtelierApp::from_renderer(None, "CAD diff test".into());
+        app.recovery_slot = None;
+        app.language = UiLanguage::English;
+        let root =
+            std::env::temp_dir().join(format!("oa-cad-diff-{}", storage::new_document_identity()));
+        std::fs::create_dir(&root).unwrap();
+        let old_path = root.join("old.dxf");
+        let new_path = root.join("new.dxf");
+        std::fs::write(
+            &old_path,
+            "0\nSECTION\n2\nENTITIES\n0\nLINE\n5\nA\n8\nWall\n10\n0\n20\n0\n11\n10\n21\n0\n0\nLINE\n5\nB\n8\nWall\n10\n0\n20\n5\n11\n10\n21\n5\n0\nLINE\n5\nC\n8\nOldLayer\n10\n0\n20\n10\n11\n10\n21\n10\n0\nENDSEC\n0\nEOF\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &new_path,
+            "0\nSECTION\n2\nENTITIES\n0\nLINE\n5\nA\n8\nWall\n10\n0\n20\n0\n11\n10\n21\n0\n0\nLINE\n5\nB\n8\nWall\n10\n0\n20\n5\n11\n12\n21\n5\n0\nLINE\n5\nC\n8\nChangedLayer\n10\n0\n20\n10\n11\n10\n21\n10\n0\nLINE\n5\nD\n8\nNewLayer\n10\n0\n20\n20\n11\n10\n21\n20\n0\nENDSEC\n0\nEOF\n",
+        )
+        .unwrap();
+        let old = cad::prepare(&old_path, None, &root.join("cache")).unwrap();
+        let new = cad::prepare(&new_path, None, &root.join("cache")).unwrap();
+        let (doc, worksheet, _) = cad::attach(
+            &crate::drawings::DrawingDocument::default(),
+            old,
+            None,
+            Transform::default(),
+            true,
+        )
+        .unwrap();
+        let source_id = doc.cad_sources[0].id.max(1);
+        let mut project = Project {
+            drawings: doc,
+            ..Project::default()
+        };
+        project.plan_options.active_worksheet = Some(worksheet);
+        app.host.document.editor = Editor::new(project);
+        app.cad_ui.update_source = Some(source_id);
+        app.cad_ui.path = new_path.display().to_string();
+        app.drawings_ui.open = true;
+        app.drawings_ui.path = new_path.display().to_string();
+        let (tx, rx) = mpsc::channel();
+        app.cad_ui.pending = Some((app.host.context(), None, rx));
+        tx.send(Ok((new, None))).unwrap();
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let diff = app
+            .cad_ui
+            .source_diff
+            .as_ref()
+            .expect("source replacement preview computes diff");
+        assert_eq!(diff.added, 1);
+        assert_eq!(diff.unchanged, 1);
+        assert_eq!(diff.conflict, 2);
+        let out = frame(&ctx, &mut app, vec![]);
+        assert!(
+            text(&out.shapes, "Source update differences").is_some(),
+            "diff panel heading must be readable"
+        );
+        assert!(text(&out.shapes, "Added: 1").is_some() || text(&out.shapes, "Added").is_some());
+        assert!(
+            text(&out.shapes, "Conflict").is_some() || text(&out.shapes, "Conflict: 2").is_some()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
     include!("cad_canvas_ui_tests.rs");
     include!("cad_placement_ui_tests.rs");
     include!("cad_frame_consumers_tests.rs");
+}
+
+fn cad_path_allowed(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("dwg") || extension.eq_ignore_ascii_case("dxf")
+        })
+}
+
+#[cfg(test)]
+mod finder_import_tests {
+    use super::*;
+
+    #[test]
+    fn cad_finder_entry_uses_picker_and_filters_dwg_dxf() {
+        let mut app = AtelierApp::from_renderer(None, "CAD finder test".into());
+        app.recovery_slot = None;
+        app.host.document.editor = Editor::new(Project::default());
+        app.cad_ui.file_choices.push_back(None);
+        app.begin_cad_import_drawing();
+        assert_eq!(app.cad_ui.picker_requests, 1);
+        assert!(app.cad_ui.pending.is_none());
+        assert!(app.cad_ui.error.is_empty());
+
+        app.cad_ui
+            .file_choices
+            .push_back(Some(PathBuf::from("/tmp/image.png")));
+        app.begin_cad_import_drawing();
+        assert_eq!(app.cad_ui.picker_requests, 2);
+        assert_eq!(app.cad_ui.error, "Choose DWG or ASCII DXF");
+        assert!(app.drawings_ui.open);
+        assert!(app.cad_ui.pending.is_none());
+
+        assert!(cad_path_allowed(std::path::Path::new("/tmp/a.dwg")));
+        assert!(cad_path_allowed(std::path::Path::new("/tmp/a.DXF")));
+        assert!(!cad_path_allowed(std::path::Path::new("/tmp/a.ifc")));
+    }
 }

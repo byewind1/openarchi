@@ -32,6 +32,9 @@ fn project() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(10., 5.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     project
@@ -521,6 +524,7 @@ fn publication_cad_uses_admitted_geometry_transforms_text_and_exact_frame_withou
         parsed: blob,
         linked_path: "must-not-be-read.dwg".into(),
         report,
+        layer_mapping: Default::default(),
         data: Some(std::sync::Arc::new(data)),
         load_error: None,
     });

@@ -25,6 +25,76 @@ pub struct Prepare {
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct QueryViewportCamera {
+    pub target: Target,
+    pub expected_revision: u64,
+}
+
+/// Read-only snapshot of the desktop 3D viewport camera. Derived presentation
+/// state only: never persisted, never changes the model revision or saved cameras.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ViewportCamera {
+    pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub view_kind: String,
+    pub aspect: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<crate::viewpoints::CameraSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<crate::viewpoints::CameraSnapshot>,
+    pub persisted: bool,
+    pub read_only: bool,
+}
+
+impl ViewportCamera {
+    pub fn unavailable(view_kind: &str, reason: impl Into<String>) -> Self {
+        Self {
+            available: false,
+            reason: Some(reason.into()),
+            view_kind: view_kind.to_owned(),
+            aspect: 16. / 9.,
+            spec: None,
+            snapshot: None,
+            persisted: false,
+            read_only: true,
+        }
+    }
+}
+
+/// Capture the desktop legacy orbit camera as a derived read-only CameraSpec.
+/// `aspect` is the live viewport aspect at capture; saved cameras stay untouched.
+pub fn capture_legacy_viewport(
+    view_kind: &str,
+    camera: &crate::geometry::Camera,
+    aspect: f64,
+) -> ViewportCamera {
+    if !aspect.is_finite() || !(0.01..=100.).contains(&aspect) {
+        return ViewportCamera::unavailable(
+            view_kind,
+            format!("Viewport aspect {aspect} must be within 0.01..100"),
+        );
+    }
+    match crate::viewpoints::CameraSpec::from_legacy(camera, aspect) {
+        Ok(spec) => match spec.snapshot(aspect) {
+            Ok(snapshot) => ViewportCamera {
+                available: true,
+                reason: None,
+                view_kind: view_kind.to_owned(),
+                aspect,
+                spec: Some(spec),
+                snapshot: Some(snapshot),
+                persisted: false,
+                read_only: true,
+            },
+            Err(message) => ViewportCamera::unavailable(view_kind, message),
+        },
+        Err(message) => ViewportCamera::unavailable(view_kind, message),
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct QueryViewpoints {
     pub target: Target,
     pub expected_revision: u64,
@@ -114,6 +184,22 @@ pub fn description(name: &str) -> Option<serde_json::Value> {
                 "scale": [1.0, 10000.0]
             },
             "unsupported": "External PMK/PDF/DWG multi-file drawing linking, interactive polygonal crop handles and layout PDF vector rendering of placed viewpoints are not implemented."
+        }));
+    }
+    if name == "query_viewport_camera" {
+        let schema = serde_json::to_value(schemars::schema_for!(QueryViewportCamera)).ok()?;
+        return Some(serde_json::json!({
+            "name": name,
+            "version": 1,
+            "native_type": false,
+            "read_only": true,
+            "method": "query_viewport_camera",
+            "input_schema": schema,
+            "parameters_schema": schema,
+            "units": {"length": "m", "angle": "degrees"},
+            "semantics": "Read-only query of the live desktop 3D viewport camera derived from the orbit camera at its current aspect. Returns view_kind, aspect, CameraSpec (eye_m/target_m/up/projection) and derived snapshot matrices, persisted=false and read_only=true. Never saves a camera, changes eye/model/revision/selection/undo or moves the viewport. Saved named cameras remain separate in query_cameras; headless hosts return VIEWPORT_CAMERA_UNAVAILABLE.",
+            "limits": {"aspect": [0.01, 100.0]},
+            "unsupported": "No camera mutation, animation, saved-camera write or viewport screenshot is performed by this query."
         }));
     }
     let schema = match name {

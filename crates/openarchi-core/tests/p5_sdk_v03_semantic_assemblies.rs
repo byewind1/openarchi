@@ -120,7 +120,7 @@ fn p5_sdk_v03_semantic_assemblies_acceptance() {
     let accept = repo().join("target/p5-d1-acceptance");
     let result = json_file(&accept.join("p5-d1-scenario-result.json"));
     assert_eq!(result["status"], "passed");
-    assert_eq!(result["sdk_version"], "0.4.0");
+    assert_eq!(result["sdk_version"], "0.5.0");
     assert_eq!(result["audit_first"]["summary"]["error_count"], 0);
     assert_eq!(result["audit_first"]["summary"]["warning_count"], 0);
     assert_eq!(result["audit_final"]["summary"]["error_count"], 0);

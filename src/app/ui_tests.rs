@@ -253,6 +253,8 @@ fn normal_open_keeps_fitted_model_camera_without_navigation_bilingual() {
                     holes: vec![],
                     height: 7.2,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 })
                 .unwrap();
             std::fs::create_dir_all(&scratch).unwrap();
@@ -1213,6 +1215,9 @@ fn select_cursor_uses_arrow_on_body_check_at_nodes_and_triple_ray_on_edges() {
             min: Point::new(4., 0.),
             max: Point::new(6., 2.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
 
@@ -2983,6 +2988,9 @@ fn command_t_opens_independent_element_settings_and_applies_edits() {
             min: Point::new(0., 0.),
             max: Point::new(4., 3.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.host.document.editor.set_selection(vec![id]);
@@ -3217,6 +3225,9 @@ fn slab_tracker_creation_from_toolbox(enter: bool) {
                     min: anchor,
                     max: Point::new(anchor.x + 10., anchor.y + 8.),
                     thickness: 0.2,
+                    exclude_from_gfa: false,
+                    corner_radius: 0.0,
+                    top_chamfer: 0.0,
                 },
                 "Slab tracker must ignore the previous wall method"
             );
@@ -3847,6 +3858,8 @@ fn in_window_view_options_menu_uses_both_languages_without_model_changes() {
             "Shadows",
             "White Model",
             "Wireframe",
+            "Hidden Line",
+            "Line Width",
             "Orbit",
             "Explore Model",
         ] {
@@ -4013,6 +4026,8 @@ fn quick_option_element(layer: crate::layers::ElementLayer, design_option: Optio
         semantic_key: None,
         manual_lock: false,
         scope: None,
+        compiled_from: None,
+        manual_override: false,
         shape: Shape::Wall {
             start: Point::new(0., 0.),
             end: Point::new(4., 0.),
@@ -5063,6 +5078,25 @@ fn clean_base_with_unmerged_branch_intercepts_close_request() {
     let (ctx, mut app) = setup();
     assert!(!app.host.document.editor.dirty());
     app.host.fork_branch("option-a").unwrap();
+    app.host
+        .switch_branch(openarchi_core::application_host::BranchTarget::named(
+            "option-a",
+        ))
+        .unwrap();
+    app.host.document.editor.project.add(
+        0,
+        Material::Plaster,
+        Shape::Wall {
+            start: Point::new(0., 0.),
+            end: Point::new(2., 0.),
+            thickness: 0.2,
+            height: 3.,
+        },
+    );
+    app.host
+        .switch_branch(openarchi_core::application_host::BranchTarget::Base)
+        .unwrap();
+    assert!(!app.host.document.editor.dirty());
     let output = close_frame(&mut app, &ctx);
     assert!(app.close_prompt);
     assert!(!app.allow_close);
@@ -5100,6 +5134,25 @@ fn quit_menu_action_with_unmerged_branch_opens_close_prompt_instead_of_closing()
     let (ctx, mut app) = setup();
     assert!(!app.host.document.editor.dirty());
     app.host.fork_branch("option-q").unwrap();
+    app.host
+        .switch_branch(openarchi_core::application_host::BranchTarget::named(
+            "option-q",
+        ))
+        .unwrap();
+    app.host.document.editor.project.add(
+        0,
+        Material::Plaster,
+        Shape::Wall {
+            start: Point::new(0., 0.),
+            end: Point::new(2., 0.),
+            thickness: 0.2,
+            height: 3.,
+        },
+    );
+    app.host
+        .switch_branch(openarchi_core::application_host::BranchTarget::Base)
+        .unwrap();
+    assert!(!app.host.document.editor.dirty());
     app.perform_menu_action(native_menu::MenuAction::Quit, &ctx);
     assert!(app.close_prompt);
     assert!(!app.allow_close);
@@ -6008,6 +6061,9 @@ fn pick_up_activates_the_matching_tool() {
             min: Point::new(0., 0.),
             max: Point::new(4., 3.),
             thickness: 0.25,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.host.document.editor.mark_saved();
@@ -6317,6 +6373,9 @@ fn injection_rejects_cross_type_and_invalid_geometry() {
             min: Point::new(10., 0.),
             max: Point::new(14., 2.),
             thickness: 0.25,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.host.document.editor.set_selection(vec![wall_id]);
@@ -7053,7 +7112,7 @@ fn shortcut_test_wall(app: &mut AtelierApp) -> u64 {
 #[test]
 fn edit_shortcuts_match_installed_ac29_standard_configuration() {
     let evidence: serde_json::Value = serde_json::from_str(include_str!(
-        "../../tests/fixtures/edit-menu/standard-shortcuts-29.json"
+        "../../docs/features/edit-menu/standard-shortcuts-29.json"
     ))
     .unwrap();
     for row in evidence["bindings"].as_array().unwrap() {
@@ -8412,6 +8471,9 @@ fn reshape_magic_wand_space_click_creates_without_selecting_source() {
             min: Point::new(-2., -2.),
             max: Point::new(2., 2.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.host.document.editor.set_tool(Tool::Wall);
@@ -10333,6 +10395,9 @@ fn slab_edge_pet_insert_hover_cancel_commit_and_undo_both_languages() {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         app.host.document.editor.set_selection(vec![id]);
@@ -10392,6 +10457,9 @@ fn slab_full_pet_fixture(language: UiLanguage) -> (Context, AtelierApp, u64) {
             min: Point::new(0., 0.),
             max: Point::new(4., 3.),
             thickness: 0.3,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.host.document.editor.set_selection(vec![id]);
@@ -13320,9 +13388,10 @@ fn oversized_open_error_is_localized_without_mutating_model_or_history() {
     let dir = std::env::temp_dir().join(format!("oa-open-size-error-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let oversized = dir.join("oversized.json");
-    let mut bytes = serde_json::to_vec(&Project::default()).unwrap();
-    bytes.resize(32 * 1024 * 1024 + 1, b' ');
-    std::fs::write(&oversized, bytes).unwrap();
+    let sparse = std::fs::File::create(&oversized).unwrap();
+    sparse
+        .set_len(openarchi_core::storage::MAX_PROJECT_BYTES + 1)
+        .unwrap();
     for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
         let (ctx, mut app) = setup();
         app.language = language;
@@ -13346,11 +13415,11 @@ fn oversized_open_error_is_localized_without_mutating_model_or_history() {
         app.path = oversized.display().to_string();
         open_test_project(&ctx, &mut app, &oversized);
         assert!(matches!(app.file_action, Some(FileAction::Open)));
-        assert_eq!(app.file_error, "Project exceeds 32 MB demo limit");
+        assert_eq!(app.file_error, "Project exceeds 1 GB limit");
         let out = layers_frame_output(&ctx, &mut app, vec![]);
         let expected = match language {
-            UiLanguage::English => "Project exceeds 32 MB demo limit",
-            UiLanguage::SimplifiedChinese => "项目超过 32 MB 演示版大小限制",
+            UiLanguage::English => "Project exceeds 1 GB limit",
+            UiLanguage::SimplifiedChinese => "项目超过 1 GB 大小限制",
         };
         assert!(text_center(&out.shapes, expected).is_some());
         assert_eq!(app.host.document.editor.project, before);
@@ -22952,6 +23021,8 @@ fn v4_personal_environment_real_controls_save_restart_conflict_and_model_preserv
                 holes: vec![],
                 height: 3.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             })
             .unwrap();
         app.host.document.editor.set_selection(vec![id]);
@@ -25453,8 +25524,7 @@ fn personal_shortcuts_normal_settings_record_cancel_save_and_actual_canvas_bilin
         app.initialize_work_mode(&root);
         if let Some(path) = std::env::var_os("OPENARCHI_ENV_REVIEW_PROJECT") {
             let input_path = std::path::PathBuf::from(path);
-            let input: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&input_path).unwrap()).unwrap();
+            let input = storage::load_json_value(&input_path).unwrap();
             open_test_project(&ctx, &mut app, &input_path);
             assert!(app.file_action.is_none());
             assert_eq!(std::path::Path::new(&app.path), input_path);
@@ -25669,6 +25739,7 @@ include!("creation_presets_ui_tests.rs");
 include!("object_research_ui_tests.rs");
 
 include!("menu_toolbars_ui_tests.rs");
+include!("interop_menu_tests.rs");
 
 include!("editing_shortcuts_ui_tests.rs");
 
@@ -25705,11 +25776,7 @@ include!("script_ui_tests.rs");
 fn design_review_window_renders_frozen_result_and_records_feedback() {
     let ctx = Context::default();
     let mut app = AtelierApp::from_renderer(None, "test".into());
-    let root = std::env::temp_dir().join(format!(
-        "oa-rui-{}",
-        &crate::storage::new_document_identity()[..12]
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = runtime_temp_dir("ui-review");
     let image = root.join("u.png");
     image::RgbaImage::from_pixel(40, 30, image::Rgba([220, 205, 180, 255]))
         .save(&image)
@@ -25736,6 +25803,8 @@ fn design_review_window_renders_frozen_result_and_records_feedback() {
             bottom_offset: 0.,
             deformation: vec![],
             polyhedron: None,
+            exclude_from_gfa: false,
+            imported_open_surface: false,
         },
         material: crate::model::Material::Plaster,
     };
@@ -26902,5 +26971,527 @@ fn p7_ui_properties_tab_visible_without_scrolling_at_1280x800_and_1440x900() {
                 props_pos.y
             );
         }
+    }
+}
+
+#[test]
+fn v060_design_intent_overlays_save_and_reopen_lossless() {
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = TempDir(std::env::temp_dir().join(format!(
+        "oa-v060-gui-{}-{}",
+        std::process::id(),
+        &storage::new_document_identity()[..12]
+    )));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let project_path = dir.0.join("v060-closure.openarchi.json");
+
+    let (ctx, mut app) = setup();
+    let mut project = Project::default();
+    let add_zone = |p: &mut Project, name: &str, key: &str, x0: f64, x1: f64| {
+        let id = p.add(
+            0,
+            Material::Plaster,
+            Shape::Zone {
+                spec: openarchi_core::zones::ZoneSpec {
+                    surface: openarchi_core::zones::surfaces::ZoneSurface::Inherit,
+                    purpose: "general".into(),
+                    outline: vec![
+                        Point::new(x0, 0.0),
+                        Point::new(x1, 0.0),
+                        Point::new(x1, 5.0),
+                        Point::new(x0, 5.0),
+                    ],
+                    holes: vec![],
+                    height: 3.0,
+                    bottom_offset: 0.0,
+                    label_position: None,
+                },
+            },
+        );
+        let el = p.elements.iter_mut().find(|e| e.id == id).unwrap();
+        el.name = name.into();
+        el.semantic_key = Some(key.into());
+    };
+    add_zone(&mut project, "Lobby", "zone.lobby", 0.0, 6.0);
+    add_zone(&mut project, "Office", "zone.office", 6.0, 12.0);
+    project.program_graph = openarchi_core::program::ProgramGraph {
+        spaces: vec![
+            openarchi_core::program::ProgramSpace {
+                key: "zone.lobby".into(),
+                label: "Lobby".into(),
+                story: openarchi_core::program::StoryScope::Story(0),
+                category: "public".into(),
+                area_target_m2: 30.0,
+                area_tolerance_pct: 15.0,
+                min_width_m: None,
+                max_aspect_ratio: None,
+                daylight: openarchi_core::program::DaylightRequirement::Optional,
+                preferred_orientation: vec!["S".into()],
+                ceiling_min_m: None,
+            },
+            openarchi_core::program::ProgramSpace {
+                key: "zone.office".into(),
+                label: "Office".into(),
+                story: openarchi_core::program::StoryScope::Story(0),
+                category: "work".into(),
+                area_target_m2: 30.0,
+                area_tolerance_pct: 15.0,
+                min_width_m: None,
+                max_aspect_ratio: None,
+                daylight: openarchi_core::program::DaylightRequirement::Required,
+                preferred_orientation: vec!["S".into()],
+                ceiling_min_m: None,
+            },
+        ],
+        relations: vec![openarchi_core::program::ProgramRelation {
+            from: "zone.lobby".into(),
+            to: "zone.office".into(),
+            kind: openarchi_core::program::RelationKind::Flow,
+            flow_class: Some("pedestrian".into()),
+            weight: Some(1.0),
+            max_walk_m: None,
+            required: true,
+        }],
+        zoning_limits: None,
+        structural_intent: None,
+    };
+    project.site_constraints = Some(openarchi_core::site::SiteConstraints {
+        plot_polygon: vec![[-2.0, -2.0], [14.0, -2.0], [14.0, 8.0], [-2.0, 8.0]],
+        north_angle_deg: Some(0.0),
+        setbacks: vec![openarchi_core::site::EdgeSetback {
+            edge_index: 0,
+            distance_m: 1.5,
+            role: openarchi_core::site::EdgeRole::Road,
+            source: None,
+        }],
+        zoning_limits: openarchi_core::site::SiteZoningLimits {
+            max_height_m: 9.0,
+            max_far: Some(1.5),
+            max_coverage: Some(0.6),
+            source: None,
+        },
+        source: openarchi_core::site::ConstraintSource {
+            credibility: openarchi_core::site::SourceCredibility::DesignAssumption,
+            source_ref: Some("GUI-TEST".into()),
+            note: Some("v0.6.0 closure test".into()),
+        },
+    });
+    app.host.document.editor = Editor::new(project);
+
+    // Compile orthogonal zones into BIM walls/windows/door/slabs.
+    let compile_params = openarchi_core::oadp::compile::CompileZonesToBimParams {
+        target: app.host.operation_target(),
+        expected_revision: app.host.document.editor.revision,
+        story: Some(0),
+        zone_keys: None,
+        exterior_wall_thickness_m: 0.24,
+        interior_wall_thickness_m: 0.12,
+        wall_height_m: None,
+        facade_wwr_by_orientation: None,
+        generate_slabs: true,
+        slab_thickness_m: 0.20,
+        door_width_m: 0.90,
+        door_height_m: 2.10,
+        window_sill_m: 0.90,
+        window_height_m: 1.50,
+        dry_run: false,
+        idempotency_key: Some("gui-compile-1".into()),
+    };
+    let compiled = openarchi_core::oadp::compile::compile_zones_to_bim(
+        &mut app.host.document.editor,
+        &compile_params,
+    )
+    .expect("compile zones to bim");
+    assert_eq!(compiled["status"], "compiled");
+    assert_eq!(compiled["summary"]["doors"], 1);
+
+    // Mark the compiled door with manual_override and attach a human DesignLock.
+    let door_id = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| {
+            matches!(
+                e.shape,
+                Shape::Opening {
+                    kind: OpeningKind::Door,
+                    ..
+                }
+            )
+        })
+        .expect("compiled door")
+        .id;
+    app.host
+        .document
+        .editor
+        .project
+        .elements
+        .iter_mut()
+        .find(|e| e.id == door_id)
+        .unwrap()
+        .manual_override = true;
+    app.host
+        .document
+        .editor
+        .set_design_locks(
+            &openarchi_core::governance::MutationPolicy::human_default(),
+            openarchi_core::governance::DesignLockSet {
+                locks: vec![openarchi_core::governance::DesignLock {
+                    lock_id: "lock.gui_entry".into(),
+                    kind: openarchi_core::governance::LockKind::HardLock,
+                    owner: openarchi_core::governance::LockOwner::Human,
+                    target: openarchi_core::governance::LockTarget::Region {
+                        story: Some(0),
+                        polygon: vec![[0.5, 0.5], [3.5, 0.5], [3.5, 3.5], [0.5, 3.5]],
+                    },
+                    reason: Some("Human protected entry".into()),
+                }],
+            },
+        )
+        .expect("set human design lock");
+
+    let expected_program = app.host.document.editor.project.program_graph.clone();
+    let expected_locks = app.host.document.editor.project.design_locks.clone();
+    let expected_site = app.host.document.editor.project.site_constraints.clone();
+    let expected_provenance: Vec<_> = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .filter(|e| e.compiled_from.is_some())
+        .map(|e| (e.id, e.compiled_from.clone(), e.manual_override))
+        .collect();
+    assert!(!expected_provenance.is_empty());
+
+    // Toggle all 2D/3D runtime design intent overlays ON and render both views.
+    let mut overlays = openarchi_core::view_settings::DesignIntentOverlays::default();
+    overlays.set_all(true);
+    app.set_design_intent_overlays(overlays);
+    for view in [View::Plan, View::Model] {
+        app.view = view;
+        let mut out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+                ..Default::default()
+            },
+            |ui| app.workspace(ui),
+        );
+        out.textures_delta.clear();
+    }
+
+    // Save through the desktop save entry point.
+    let path_str = project_path.to_string_lossy().into_owned();
+    app.save_project_to(&path_str).expect("desktop save");
+    assert!(!app.host.document.editor.dirty());
+
+    let parsed = storage::load_json_value(&project_path).unwrap();
+    let raw_json = serde_json::to_string(&parsed).unwrap();
+    assert_eq!(parsed["schema_version"], 66);
+    assert!(
+        !raw_json.contains("design_intent_overlays"),
+        "runtime overlay switch must never be serialized"
+    );
+
+    // Toggling overlays after save must never mark the document dirty.
+    overlays.set_all(false);
+    app.set_design_intent_overlays(overlays);
+    assert!(!app.host.document.editor.dirty());
+
+    // Reopen through the desktop file_io reopen path (default_storage).
+    let reopened = app.automation_file_in_scope(
+        crate::automation_ipc::FileParams {
+            target: app.host.operation_target(),
+            expected_revision: app.host.document.editor.revision,
+            filename: "v060-closure.openarchi.json".into(),
+        },
+        true,
+        &dir.0,
+    );
+    assert_eq!(reopened["result"]["status"], "reopened", "{reopened}");
+    assert!(!app.host.document.editor.dirty());
+    assert!(
+        !app.host
+            .document
+            .editor
+            .project
+            .plan_options
+            .design_intent_overlays
+            .any_enabled()
+    );
+    assert_eq!(
+        app.host.document.editor.project.program_graph,
+        expected_program
+    );
+    assert_eq!(
+        app.host.document.editor.project.design_locks,
+        expected_locks
+    );
+    assert_eq!(
+        app.host.document.editor.project.site_constraints,
+        expected_site
+    );
+    let actual_provenance: Vec<_> = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .filter(|e| e.compiled_from.is_some())
+        .map(|e| (e.id, e.compiled_from.clone(), e.manual_override))
+        .collect();
+    assert_eq!(actual_provenance, expected_provenance);
+    let reopened_door = app
+        .host
+        .document
+        .editor
+        .project
+        .elements
+        .iter()
+        .find(|e| e.id == door_id)
+        .expect("door exists after reopen");
+    assert!(reopened_door.manual_override);
+
+    overlays.set_all(true);
+    app.set_design_intent_overlays(overlays);
+    assert!(!app.host.document.editor.dirty());
+}
+
+#[test]
+fn inspector_shows_ifc_semantics_properties_storey_and_openings_bilingual() {
+    use crate::ifc_semantic::{
+        IfcProperty, IfcPropertySetRecord, IfcSemanticElement, IfcSemanticLayer,
+        IfcSemanticRelation, IfcSpatialNode,
+    };
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        let element_id = app.host.document.editor.project.add(
+            0,
+            Material::Concrete,
+            Shape::Wall {
+                start: Point::new(0., 0.),
+                end: Point::new(4., 0.),
+                thickness: 0.2,
+                height: 3.,
+            },
+        );
+        {
+            let project = &mut app.host.document.editor.project;
+            project.elements[0].semantic_key = Some("G-WALL".into());
+            project.ifc_semantics = IfcSemanticLayer {
+                schema_version: 1,
+                spatial: vec![IfcSpatialNode {
+                    ifc_id: Some(1),
+                    global_id: Some("G-PROJECT".into()),
+                    entity_type: "IfcProject".into(),
+                    name: Some("Project".into()),
+                    children: vec![IfcSpatialNode {
+                        ifc_id: Some(2),
+                        global_id: Some("G-STOREY".into()),
+                        entity_type: "IfcBuildingStorey".into(),
+                        name: Some("L1 公共服务与合院".into()),
+                        children: Vec::new(),
+                    }],
+                }],
+                elements: vec![
+                    IfcSemanticElement {
+                        ifc_id: Some(5),
+                        global_id: Some("G-WALL".into()),
+                        entity_type: "IfcWall".into(),
+                        name: Some("SW - 769".into()),
+                        property_sets: vec![IfcPropertySetRecord {
+                            name: "Pset_WallCommon".into(),
+                            properties: vec![IfcProperty {
+                                name: "IsExternal".into(),
+                                value: "true".into(),
+                            }],
+                        }],
+                        breps: Vec::new(),
+                    },
+                    IfcSemanticElement {
+                        ifc_id: Some(6),
+                        global_id: Some("G-OPENING".into()),
+                        entity_type: "IfcOpeningElement".into(),
+                        name: Some("Opening 1".into()),
+                        property_sets: Vec::new(),
+                        breps: Vec::new(),
+                    },
+                    IfcSemanticElement {
+                        ifc_id: Some(7),
+                        global_id: Some("G-DOOR".into()),
+                        entity_type: "IfcDoor".into(),
+                        name: Some("Door 1".into()),
+                        property_sets: Vec::new(),
+                        breps: Vec::new(),
+                    },
+                ],
+                relationships: vec![
+                    IfcSemanticRelation {
+                        kind: "IfcRelContainedInSpatialStructure".into(),
+                        global_id: Some("REL-C".into()),
+                        relating_id: Some(2),
+                        related_ids: vec![5],
+                    },
+                    IfcSemanticRelation {
+                        kind: "IfcRelVoidsElement".into(),
+                        global_id: Some("REL-V".into()),
+                        relating_id: Some(5),
+                        related_ids: vec![6],
+                    },
+                    IfcSemanticRelation {
+                        kind: "IfcRelFillsElement".into(),
+                        global_id: Some("REL-F".into()),
+                        relating_id: Some(6),
+                        related_ids: vec![7],
+                    },
+                ],
+            };
+        }
+        app.host.document.editor.selected = Some(element_id);
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 1800.))),
+                ..Default::default()
+            },
+            |ui| app.properties(ui),
+        );
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        collect_text(&output.shapes, &mut labels);
+        let joined = labels.join("\n");
+        for expected in [
+            language.translate("IFC semantics"),
+            language.translate("IFC type"),
+            "IfcWall",
+            "SW - 769",
+            language.translate("IFC storey"),
+            "L1 公共服务与合院",
+            "Pset_WallCommon",
+            "IsExternal",
+            "true",
+            "IfcOpeningElement #6 Opening 1 → IfcDoor #7 Door 1",
+        ] {
+            assert!(
+                joined.contains(expected),
+                "missing {expected:?} in {language:?}: {joined}"
+            );
+        }
+        assert_eq!(
+            app.host.document.editor.project.elements[0]
+                .semantic_key
+                .as_deref(),
+            Some("G-WALL")
+        );
+    }
+}
+
+#[test]
+fn morph_placeholder_note_is_bilingual_and_only_shown_for_placeholders() {
+    use crate::ifc_brep_display::bounding_box_morph_spec;
+    use crate::ifc_semantic::{
+        IfcBrepBound, IfcBrepFace, IfcBrepGeometry, IfcSemanticElement, IfcSemanticLayer,
+        IfcSemanticRelation, IfcSpatialNode,
+    };
+    for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+        let (ctx, mut app) = setup();
+        app.language = language;
+        let mut project = Project::default();
+        project.ifc_semantics = IfcSemanticLayer {
+            schema_version: 1,
+            spatial: vec![IfcSpatialNode {
+                ifc_id: Some(2),
+                global_id: Some("G-STOREY".into()),
+                entity_type: "IfcBuildingStorey".into(),
+                name: Some("Ground floor".into()),
+                children: Vec::new(),
+            }],
+            elements: vec![IfcSemanticElement {
+                ifc_id: Some(5),
+                global_id: Some("G-WIN".into()),
+                entity_type: "IfcWindow".into(),
+                name: Some("WD-001".into()),
+                property_sets: Vec::new(),
+                breps: vec![IfcBrepGeometry {
+                    entity_type: "IfcFacetedBrep".into(),
+                    vertices: vec![[0., 0., 0.], [2., 0., 0.], [2., 1., 0.], [0., 1., 0.]],
+                    faces: vec![IfcBrepFace {
+                        bounds: vec![IfcBrepBound {
+                            orientation: true,
+                            outer: true,
+                            vertices: vec![0, 1, 2, 3],
+                        }],
+                    }],
+                }],
+            }],
+            relationships: vec![IfcSemanticRelation {
+                kind: "IfcRelContainedInSpatialStructure".into(),
+                global_id: None,
+                relating_id: Some(2),
+                related_ids: vec![5],
+            }],
+        };
+        project.rebuild_ifc_brep_display_cache();
+        project.ifc_brep_display.items[0].placeholder = true;
+        let spec = bounding_box_morph_spec(
+            project.ifc_brep_display.item_by_global("G-WIN").unwrap(),
+            0.0,
+        )
+        .unwrap();
+        let placeholder_id = project.add(0, Material::Concrete, Shape::Morph { spec });
+        let placeholder = project
+            .elements
+            .iter_mut()
+            .find(|e| e.id == placeholder_id)
+            .unwrap();
+        placeholder.semantic_key = Some("G-WIN".into());
+        placeholder.scope = Some("ifc_import:IfcWindow".into());
+        let native_id = project.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: crate::morph::MorphSpec::default(),
+            },
+        );
+        app.host.document.editor = Editor::new(project);
+        app.host.document.editor.selected = Some(placeholder_id);
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 1800.))),
+                ..Default::default()
+            },
+            |ui| app.properties(ui),
+        );
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        collect_text(&output.shapes, &mut labels);
+        let joined = labels.join("\n");
+        assert!(joined.contains(language.translate("Placeholder shape")));
+        assert!(joined.contains(language.translate(
+            "Editing shape is a bounding-box placeholder; display and data keep the real geometry",
+        )));
+        app.host.document.editor.selected = Some(native_id);
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 1800.))),
+                ..Default::default()
+            },
+            |ui| app.properties(ui),
+        );
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        collect_text(&output.shapes, &mut labels);
+        let joined = labels.join("\n");
+        assert!(!joined.contains(language.translate("Placeholder shape")));
     }
 }

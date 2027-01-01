@@ -59,8 +59,7 @@ fn sdk_v2_pavilion_parameter_rerun_protects_user_modified_and_rejects_by_default
                 host.document.editor.project_identity(),
             )
             .unwrap();
-            let raw: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let raw: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
             assert_eq!(
                 raw["schema_version"],
                 json!(65),

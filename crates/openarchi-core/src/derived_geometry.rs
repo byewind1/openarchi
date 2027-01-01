@@ -32,6 +32,8 @@ pub struct GeometryIdentity {
 pub enum VolumeSource {
     AnalyticPrism,
     SampledSurface,
+    /// Imported open surface sheet: display/picking only, no enclosed volume.
+    OpenSurface,
 }
 
 impl GeometryDiagnostic {

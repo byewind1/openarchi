@@ -94,6 +94,9 @@ fn governed_building() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(8., 6.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     govern(&mut project, slab, "ground_slab", "structure", false);

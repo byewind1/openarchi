@@ -412,8 +412,7 @@ fn frame_edit_is_pure_atomic_undoable_and_version_41_portable() {
     editor.redo();
     let path = fixture.0.join("framed.json");
     storage::save(&editor.project, &path).unwrap();
-    let bytes = fs::read(&path).unwrap();
-    let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let mut json: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(json["schema_version"], 41);
     let reopened = storage::load(&path).unwrap();
     assert_eq!(

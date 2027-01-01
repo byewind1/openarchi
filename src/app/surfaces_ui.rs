@@ -168,6 +168,38 @@ impl AtelierApp {
             self.host.document.editor.status = error;
         }
     }
+    pub(super) fn apply_line_width_px(&mut self, width_px: u8) {
+        if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
+        {
+            return;
+        }
+        let width_px = crate::view_settings::clamp_line_width_px(width_px);
+        let editor = &self.host.document.editor;
+        if editor.project.plan_options.line_width_px == width_px {
+            return;
+        }
+        let result = editor
+            .prepare_change(
+                editor.revision,
+                vec![crate::view_settings::line_width_command(
+                    &editor.project,
+                    width_px,
+                )],
+            )
+            .map_err(|e| e.message)
+            .and_then(|change| {
+                self.host
+                    .commit_prepared(
+                        self.host.context(),
+                        &storage::new_document_identity(),
+                        &change,
+                    )
+                    .map(|_| ())
+            });
+        if let Err(error) = result {
+            self.host.document.editor.status = error;
+        }
+    }
     pub(super) fn apply_3d_style(&mut self, style: crate::view_settings::Model3dStyle) {
         if self.menu_gated() || self.workbench_pointer_active() || self.pending_design_parameters()
         {
@@ -242,8 +274,10 @@ impl AtelierApp {
         let editor = &self.host.document.editor;
         let old = editor.project.plan_options.model_3d_style;
         let old_zone_mode = editor.project.plan_options.zone_3d_display;
+        let old_line_width = editor.project.plan_options.line_width_px;
         let mut style = old;
         let mut zone_mode = old_zone_mode;
+        let mut line_width = old_line_width;
         let mut random = false;
         let mut reset_category = false;
         ui.add_enabled_ui(!gated, |ui| {
@@ -255,17 +289,49 @@ impl AtelierApp {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        for option in [
-                            Model3dStyle::Wireframe,
-                            Model3dStyle::Shaded,
-                            Model3dStyle::ShadedWithEdges,
-                        ] {
+                        for option in Model3dStyle::ALL {
                             ui.selectable_value(
                                 &mut style,
                                 option,
                                 language.translate(option.label()),
                             );
                         }
+                        ui.separator();
+                        let width_enabled = old.supports_line_width();
+                        let effective_width = if width_enabled {
+                            old_line_width
+                        } else {
+                            crate::view_settings::LINE_WIDTH_MIN_PX
+                        };
+                        ui.add_enabled_ui(width_enabled, |ui| {
+                            ui.menu_button(
+                                format!(
+                                    "{}: {}",
+                                    language.translate("Line Width"),
+                                    language.translate(crate::view_settings::line_width_px_label(
+                                        effective_width
+                                    ))
+                                ),
+                                |ui| {
+                                    for width_px in crate::view_settings::LINE_WIDTH_PX_OPTIONS {
+                                        if ui
+                                            .selectable_label(
+                                                effective_width == width_px,
+                                                language.translate(
+                                                    crate::view_settings::line_width_px_label(
+                                                        width_px,
+                                                    ),
+                                                ),
+                                            )
+                                            .clicked()
+                                        {
+                                            line_width = width_px;
+                                            ui.close();
+                                        }
+                                    }
+                                },
+                            );
+                        });
                         ui.separator();
                         ui.menu_button(language.translate(old_zone_mode.short_label()), |ui| {
                             for option in crate::view_settings::Zone3dDisplayMode::ALL {
@@ -354,6 +420,9 @@ impl AtelierApp {
         }
         if old_zone_mode != zone_mode {
             self.apply_zone_3d_display(zone_mode);
+        }
+        if old_line_width != line_width {
+            self.apply_line_width_px(line_width);
         }
         if random {
             self.preview_space_surfaces(ids, storage::new_document_identity());

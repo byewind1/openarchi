@@ -146,8 +146,7 @@ fn linked_space_consent_path(supplied: bool) {
         assert_eq!(p.site, before.site);
         let saved = root.join("consent.openarchi.json");
         storage::save_document(p, &saved, app.host.document.editor.project_identity()).unwrap();
-        let raw: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        let raw = storage::load_json_value(&saved).unwrap();
         assert_eq!(raw["schema_version"], 33);
         let mut fresh = crate::application_host::ApplicationHost::new(Project::default());
         fresh.document.editor = Editor::from_stored_document(&saved).unwrap();

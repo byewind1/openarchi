@@ -9,14 +9,40 @@ starts the GUI application.
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import socket
 import sys
 
 PROTOCOL = '2025-11-25'
+OADP_PRIMITIVE_TOOLS = (
+    'oa_inspect_design_context',
+    'oa_define_program_graph',
+    'oa_manage_design_locks',
+    'oa_audit_architecture',
+    'oa_capture_annotated_view',
+    'oa_lowlevel_catalog_exec',
+    'oa_define_site_envelope',
+    'oa_explore_branches',
+    'oa_compile_zones_to_bim',
+    'oa_propose_zone_layout',
+    'oa_apply_semantic_edit',
+)
+OADP_PROFILE_TOOLS = ('get_target', 'get_context') + OADP_PRIMITIVE_TOOLS
+TOOL_PROFILES = ('all', 'oadp')
+
+
+def resolve_tool_profile(cli_value=None):
+    raw = cli_value if cli_value is not None else os.environ.get('OPENARCHI_MCP_TOOL_PROFILE')
+    if raw is None or not str(raw).strip():
+        return 'all'
+    profile = str(raw).strip().lower()
+    if profile not in TOOL_PROFILES:
+        raise ValueError('Invalid tool profile %r; expected one of %s' % (raw, ', '.join(TOOL_PROFILES)))
+    return profile
 
 INSTRUCTIONS = (
-    'OpenArchi v0.5.0 headless BIM runtime (SDK v0.4.0). Real model, not a mock.\n'
+    'OpenArchi v0.5.0 headless BIM runtime (SDK v0.5.0). Real model, not a mock.\n'
     '1. ORIENT (<4KB): start with get_target -> get_design_brief (stories, grids, zones, '
     'semantic_keys, manual_locks, active branch, open findings). Avoid full-model dumps.\n'
     '2. BRANCHES: explore options on isolated branches with manage_branches(fork/switch/diff/commit/'
@@ -29,7 +55,10 @@ INSTRUCTIONS = (
     'Use render_view_snapshot(arch_review|cutaway_axon) or pass control_pack:{output_dir,prefix} to '
     'export aligned shaded/line/depth/id_mask PNGs + legend JSON.\n'
     '5. SAFETY: prepare+commit once with a saved request_id; query get_operation on lost reply, '
-    'never replay writes. SI units (m, m2, m3). Declared numbers are assumptions, not survey facts.'
+    'never replay writes. SI units (m, m2, m3). Declared numbers are assumptions, not survey facts.\n'
+    '6. OADP PHASE 1: prefer oa_inspect_design_context, oa_define_program_graph, '
+    'oa_manage_design_locks, oa_audit_architecture (6-dim), oa_capture_annotated_view (overlays), '
+    'and oa_lowlevel_catalog_exec (search_and_describe / execute_batch with $ref).'
 )
 
 MAX_INLINE_SCRIPT_BYTES = 16384
@@ -134,7 +163,7 @@ query_tool['inputSchema']['properties']['fields']['items']['enum'].append('grid_
 query_tool['description'] += ' Explicit design_scope all/main/option filters membership using the plan predicate; omitted is All, with mixed-alternative warning. Scope binds pagination cursors. Scoped geometry with alternative wall joins is unsupported.'
 
 PUBLICATION_SCHEMAS = {'prepare_publication_change':'publication','query_publication':'query_publication','publish_pdf':'publish_pdf','get_publication_result':'get_publication_result'}
-CAMERA_SCHEMAS = {'prepare_camera_change':'prepare_camera_change','query_cameras':'query_cameras'}
+CAMERA_SCHEMAS = {'prepare_camera_change':'prepare_camera_change','query_cameras':'query_cameras','query_viewport_camera':'query_viewport_camera'}
 VIEWPOINT_EXT_SCHEMAS = {'prepare_viewpoint_change':'prepare_viewpoint_change','query_viewpoints':'query_viewpoints'}
 DRAWING_SCHEMAS = {'prepare_drawing_change':'prepare_drawing_change','query_drawings':'query_drawings'}
 FIGURE_SCHEMAS = {'prepare_figure_change':'prepare_figure_change','query_figures':'query_figures'}
@@ -197,8 +226,162 @@ TOOLS.append({
     }, ['target', 'expected_revision', 'action']),
 })
 TOOLS.append({
+    'name': 'oa_inspect_design_context',
+    'description': 'Read-only architect context summary (site, program, skeleton, zones, locks, kpis, audit_digest, branches). Concise default <=4KB. Example: {"target":t,"expected_revision":r,"scope":["zones","locks","kpis"],"story_filter":0,"response_format":"concise"}',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'scope': {'type': 'array', 'items': {'type': 'string', 'enum': ['site', 'program', 'skeleton', 'zones', 'locks', 'kpis', 'audit_digest', 'branches']}},
+        'story_filter': {'type': 'integer', 'minimum': 0},
+        'zone_key': {'type': 'string'},
+        'response_format': {'type': 'string', 'enum': ['concise', 'detailed']},
+        'max_bytes': {'type': 'integer', 'minimum': 512, 'maximum': 32768},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'oa_define_program_graph',
+    'description': 'Validate and persist ProgramGraph (spaces, relations, zoning_limits) in one undoable transaction. Requires idempotency_key when dry_run=false. Example: {"target":t,"expected_revision":r,"dry_run":true,"spaces":[{"key":"lobby","label":"Lobby","story":0,"category":"public","area_target_m2":60}],"relations":[]}',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'spaces': {'type': 'array'},
+        'relations': {'type': 'array'},
+        'zoning_limits': {'type': 'object'},
+        'structural_intent': {'type': 'object'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'spaces']),
+})
+TOOLS.append({
+    'name': 'oa_manage_design_locks',
+    'description': 'List or declare element/region DesignLocks. AI cannot unlock human locks (returns lock_id + avoidance_boundary). Example: {"target":t,"expected_revision":r,"action":"list"}',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'action': {'type': 'string', 'enum': ['list', 'lock', 'unlock']},
+        'lock_id': {'type': 'string'},
+        'kind': {'type': 'string', 'enum': ['hard_lock', 'geometry_lock', 'program_lock']},
+        'owner': {'type': 'string', 'enum': ['human', 'agent']},
+        'lock_target': {'type': 'object'},
+        'reason': {'type': 'string'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'action']),
+})
+TOOLS.append({
+    'name': 'oa_lowlevel_catalog_exec',
+    'description': 'Folded low-level escape hatch: search_and_describe commands or execute_batch declaratively with $ref:"step_0.id" chaining (atomic, single undo, dry_run, idempotency_key). Example: {"target":t,"expected_revision":r,"action":"search_and_describe","query":"wall","limit":3}',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'action': {'type': 'string', 'enum': ['search_and_describe', 'execute_batch']},
+        'query': {'type': 'string'},
+        'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20},
+        'steps': {'type': 'array'},
+        'allowed_scopes': {'type': 'array', 'items': {'type': 'string'}},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'action']),
+})
+TOOLS.append({
+    'name': 'oa_audit_architecture',
+    'description': 'Read-only 7-dim architectural audit (geometry, program, topology, circulation, daylight_proportion, rule_pack, structure) returning overall_score, status, KPIs and Steering Errors.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'story': {'type': 'integer', 'minimum': 0},
+        'dimensions': {'type': 'array', 'items': {'type': 'string', 'enum': ['geometry', 'program', 'topology', 'circulation', 'daylight_proportion', 'rule_pack', 'structure']}},
+        'rule_pack': {'type': 'object'},
+        'max_issues': {'type': 'integer', 'minimum': 1, 'maximum': 200},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'oa_capture_annotated_view',
+    'description': 'Read-only semantic review PNG with high-contrast overlays (room_labels_and_area, grid_bubbles, audit_error_markers, human_locks, north_arrow_scale, flow_arrows, site_envelope, daylight_depth, structural_skeleton) and optional crop_to_entities.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'view_type': {'type': 'string', 'enum': ['plan', 'section', 'elevation', 'axonometric_cut']},
+        'story': {'type': 'integer', 'minimum': 0},
+        'elevation_side': {'type': 'string', 'enum': ['south', 'north', 'east', 'west']},
+        'crop_to_entities': {'type': 'array', 'items': {'type': 'string'}},
+        'overlays': {'type': 'array', 'items': {'type': 'string', 'enum': ['room_labels_and_area', 'grid_bubbles', 'audit_error_markers', 'human_locks', 'north_arrow_scale', 'flow_arrows', 'site_envelope', 'daylight_depth', 'structural_skeleton']}},
+        'resolution': {'type': 'string'},
+        'output_path': {'type': 'string'},
+        'include_base64': {'type': 'boolean'},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'oa_define_site_envelope',
+    'description': 'Validate and persist declarative SiteConstraints (plot_polygon, setbacks, zoning_limits, source credibility) in one undoable transaction. Declared inputs are not legal approval. Returns a unified proposal_apply receipt with undo_ref.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'plot_polygon': {'type': 'array'},
+        'north_angle_deg': {'type': ['number', 'null']},
+        'setbacks': {'type': 'array'},
+        'zoning_limits': {'type': 'object'},
+        'source': {'type': 'object'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'plot_polygon', 'zoning_limits', 'source']),
+})
+TOOLS.append({
+    'name': 'oa_explore_branches',
+    'description': 'Branch exploration (fork/switch/list/compare_kpis/promote/discard). compare_kpis is read-only; promote enforces human locks, dry_run, idempotency_key and single-step undo.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'action': {'type': 'string', 'enum': ['fork', 'switch', 'list', 'compare_kpis', 'promote', 'discard']},
+        'name': {'type': 'string'},
+        'from_branch': {'type': 'string'},
+        'to_base': {'type': 'boolean'},
+        'branches': {'type': 'array', 'items': {'type': 'string'}},
+        'baseline': {'type': 'string'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'action']),
+})
+TOOLS.append({
+    'name': 'oa_compile_zones_to_bim',
+    'description': 'Compile orthogonal Zones into walls, WWR windows, flow/adjacent doors and optional slabs. Preserves manual_override/manual_lock, enforces human locks, dry_run, idempotency_key and single undo. Returns a unified proposal_apply receipt (affected/property_diff/replay_fingerprint/undo_ref/apply_id).',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'story': {'type': 'integer', 'minimum': 0},
+        'zone_keys': {'type': 'array', 'items': {'type': 'string'}},
+        'facade_wwr_by_orientation': {'type': 'object'},
+        'generate_slabs': {'type': 'boolean'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'oa_propose_zone_layout',
+    'description': 'Deterministic read-only rule engine: propose 2-3 orthogonal Zone layouts from ProgramGraph adjacency, orientation preferences and area tolerance. No LLM, no model write.',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'story': {'type': 'integer', 'minimum': 0},
+        'origin': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2},
+        'max_candidates': {'type': 'integer', 'minimum': 2, 'maximum': 3},
+    }, ['target', 'expected_revision']),
+})
+TOOLS.append({
+    'name': 'oa_apply_semantic_edit',
+    'description': 'Batch edit parameters of elements selected by semantic key/kind/scope/source anchor. Atomic undo, dry_run, idempotency_key; hard-rejects locks with lock_id. Returns a unified proposal_apply receipt (affected/property_diff/replay_fingerprint/undo_ref/apply_id=idempotency_key).',
+    'inputSchema': object_schema({
+        'target': TARGET,
+        'expected_revision': {'type': 'integer', 'minimum': 0},
+        'selector': {'type': 'object'},
+        'patch': {'type': 'object'},
+        'dry_run': {'type': 'boolean'},
+        'idempotency_key': {'type': 'string'},
+    }, ['target', 'expected_revision', 'selector', 'patch']),
+})
+TOOLS.append({
     'name': 'run_modeling_script',
-    'description': 'Run one bounded OpenArchi SDK v0.4.0 modeling script and commit it atomically. '
+    'description': 'Run one bounded OpenArchi SDK v0.5.0 modeling script and commit it atomically. '
                    'Accepts script_path or inline script_code (exactly one). The bridge mounts the '
                    'bundled tools/python-sdk, builds the proposal in a trusted local Python process, '
                    'then prepares and commits it on this session (headless or socket). Prefer the '
@@ -249,7 +432,7 @@ def publication_tools(tools, schema, path):
     return result
 
 for tool in TOOLS:
-    tool['annotations'] = {'readOnlyHint': tool['name'] not in {'run_modeling_script','commit_change','undo_operation','cancel_operation','save_project','reopen_project','recover_operation','recover_document','invoke_workbench_command','propose_work_environment','cancel_environment_proposal','inspect_surface_catalog','publish_pdf','set_element_governance','manage_branches'}, 'destructiveHint': tool['name'] in {'commit_change','undo_operation'}, 'openWorldHint': False}
+    tool['annotations'] = {'readOnlyHint': tool['name'] not in {'run_modeling_script','commit_change','undo_operation','cancel_operation','save_project','reopen_project','recover_operation','recover_document','invoke_workbench_command','propose_work_environment','cancel_environment_proposal','inspect_surface_catalog','publish_pdf','set_element_governance','manage_branches','oa_define_program_graph','oa_manage_design_locks','oa_lowlevel_catalog_exec','oa_define_site_envelope','oa_explore_branches','oa_compile_zones_to_bim','oa_apply_semantic_edit'}, 'destructiveHint': tool['name'] in {'commit_change','undo_operation'}, 'openWorldHint': False}
 
 
 _SCRIPT_MODULE = None
@@ -307,13 +490,23 @@ def call_host(path, name, arguments):
                 'inspect_gsm_library': 120,
                 'evaluate_gsm_object': 30,
                 'render_view_snapshot': 120,
+                'oa_capture_annotated_view': 120,
                 'audit_model_geometry': 120,
+                'oa_audit_architecture': 120,
                 'export_ifc': 120,
                 'commit_change': 45,
                 'prepare_script': 45,
                 'prepare_change': 45,
                 'prepare_native_change': 45,
                 'prepare_discovered_change': 45,
+                'oa_define_program_graph': 45,
+                'oa_manage_design_locks': 45,
+                'oa_lowlevel_catalog_exec': 45,
+                'oa_define_site_envelope': 45,
+                'oa_explore_branches': 120,
+                'oa_compile_zones_to_bim': 45,
+                'oa_propose_zone_layout': 45,
+                'oa_apply_semantic_edit': 45,
                 'save_project': 45,
                 'reopen_project': 45,
                 'undo_operation': 45,
@@ -404,7 +597,7 @@ def compact_native_input_schema():
     }, ['target', 'expected_revision', 'change'])
 
 
-def dispatch(request, path, presentation='compact'):
+def dispatch(request, path, presentation='compact', tool_profile=None):
     method = request.get('method')
     params = request.get('params', {})
     if method == 'initialize':
@@ -414,8 +607,14 @@ def dispatch(request, path, presentation='compact'):
     if method == 'ping':
         return {}
     if method == 'tools/list':
+        profile = resolve_tool_profile(tool_profile)
+        if profile == 'oadp':
+            by_name = {t['name']: t for t in TOOLS}
+            return {'tools': [dict(by_name[n]) for n in OADP_PROFILE_TOOLS]}
         tools = [dict(t) for t in TOOLS]
         schema = call_host(path,'get_native_schema',{}).get('result',{})
+        commands = schema.get('commands', [])
+        tools = [t for t in tools if t['name'] not in OADP_PRIMITIVE_TOOLS or t['name'] in commands]
         if presentation == 'full' and schema.get('schema_mode') == 'catalog':
             full = call_host(path, 'get_native_schema_full', {})
             if isinstance(full, dict) and isinstance(full.get('result'), dict):
@@ -558,7 +757,13 @@ def main():
     parser.add_argument('--config-dir', help='Headless journal/config directory')
     parser.add_argument('--presentation', choices=('compact','full'), default='compact',
                         help='compact (default): lightweight tools/list schema envelopes with describe_command guidance; full: legacy aggregate schema')
+    parser.add_argument('--tool-profile', choices=TOOL_PROFILES, default=None,
+                        help='all (default): full tool catalog; oadp: compact 8-tool OADP Phase 1 surface <=16KB (also configurable via OPENARCHI_MCP_TOOL_PROFILE)')
     args = parser.parse_args()
+    try:
+        tool_profile = resolve_tool_profile(args.tool_profile)
+    except ValueError as exc:
+        parser.error(str(exc))
     host = args.socket if args.socket else headless_host(
         cli=args.cli, project=args.project, config_dir=args.config_dir)
     initialized = False
@@ -585,7 +790,7 @@ def main():
                 initialized = True
             elif method != 'ping' and not ready:
                 raise ValueError('Not initialized')
-            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, host, args.presentation)}
+            response = {'jsonrpc': '2.0', 'id': request['id'], 'result': dispatch(request, host, args.presentation, tool_profile=tool_profile)}
         except (ValueError, TypeError, AttributeError):
             response = {'jsonrpc': '2.0', 'id': request.get('id') if isinstance(request, dict) else None, 'error': {'code': -32600, 'message': 'Invalid request or unsupported method'}}
         print(json.dumps(response, ensure_ascii=False), flush=True)

@@ -33,6 +33,9 @@ fn add_slab(project: &mut Project, story: u32, origin: (f64, f64), width: f64, d
             min: Point::new(origin.0, origin.1),
             max: Point::new(origin.0 + width, origin.1 + depth),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     )
 }

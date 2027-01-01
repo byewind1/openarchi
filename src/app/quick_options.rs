@@ -156,6 +156,79 @@ impl AtelierApp {
         self.modify_plan_options(|options| options.dimension_style = style, status);
     }
 
+    pub(super) fn set_design_intent_overlays(
+        &mut self,
+        overlays: crate::view_settings::DesignIntentOverlays,
+    ) {
+        self.host
+            .document
+            .editor
+            .set_design_intent_overlays(overlays);
+        let state = if overlays.any_enabled() { "On" } else { "Off" };
+        self.host.document.editor.status = format!(
+            "{} · {}",
+            self.language.translate("Design Intent Overlays"),
+            self.language.translate(state)
+        );
+    }
+
+    pub(super) fn design_intent_overlays_menu_contents(&mut self, ui: &mut Ui) {
+        let language = self.language;
+        let mut overlays = self
+            .host
+            .document
+            .editor
+            .project
+            .plan_options
+            .design_intent_overlays;
+        let mut all = overlays.all_enabled();
+        if ui
+            .checkbox(
+                &mut all,
+                language.translate("Show All Design Intent Overlays"),
+            )
+            .changed()
+        {
+            overlays.set_all(all);
+            self.set_design_intent_overlays(overlays);
+        }
+        ui.separator();
+        let mut changed = false;
+        changed |= ui
+            .checkbox(
+                &mut overlays.show_flow_and_adjacency,
+                language.translate("Flow & Adjacency"),
+            )
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut overlays.show_human_locks,
+                language.translate("Human Locks"),
+            )
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut overlays.show_site_envelope,
+                language.translate("Site Envelope & Setbacks"),
+            )
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut overlays.show_daylight_depth,
+                language.translate("Daylight Depth"),
+            )
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut overlays.show_structural_skeleton,
+                language.translate("Structural Skeleton"),
+            )
+            .changed();
+        if changed {
+            self.set_design_intent_overlays(overlays);
+        }
+    }
+
     pub(super) fn set_drawing_scale(&mut self, denominator: u32) {
         let status = format!(
             "{} · 1:{denominator}",
@@ -986,6 +1059,33 @@ impl AtelierApp {
                                 &format!("{} · {dimensions}", language.translate("Dimensions")),
                             );
                             Popup::menu(&response).show(|ui| self.dimensions_menu_contents(ui));
+                            ui.separator();
+                            let intent_on = self
+                                .host
+                                .document
+                                .editor
+                                .project
+                                .plan_options
+                                .design_intent_overlays
+                                .any_enabled();
+                            let intent_label = language.translate(if intent_on {
+                                "Overlays On"
+                            } else {
+                                "Overlays Off"
+                            });
+                            let response = Self::quick_option_button(
+                                ui,
+                                "Design Intent",
+                                intent_label,
+                                88.,
+                                124.,
+                                &format!(
+                                    "{} · {intent_label}",
+                                    language.translate("Design Intent Overlays")
+                                ),
+                            );
+                            Popup::menu(&response)
+                                .show(|ui| self.design_intent_overlays_menu_contents(ui));
                         });
                     });
             });
@@ -1158,6 +1258,27 @@ impl AtelierApp {
                 Self::palette_row(ui, language.translate("Dimensions"), dimensions, |ui| {
                     self.dimensions_menu_contents(ui)
                 });
+                let intent_on = self
+                    .host
+                    .document
+                    .editor
+                    .project
+                    .plan_options
+                    .design_intent_overlays
+                    .any_enabled();
+                let intent_label = language
+                    .translate(if intent_on {
+                        "Overlays On"
+                    } else {
+                        "Overlays Off"
+                    })
+                    .to_owned();
+                Self::palette_row(
+                    ui,
+                    language.translate("Design Intent Overlays"),
+                    intent_label,
+                    |ui| self.design_intent_overlays_menu_contents(ui),
+                );
                 ui.separator();
                 if ui
                     .button(language.translate("Hide Quick Options Bar"))

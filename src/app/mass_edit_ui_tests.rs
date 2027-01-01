@@ -1475,6 +1475,7 @@ mod mass_edit_completion {
             spec.transform(|p| Point::new(p.x + delta.x, p.y + delta.y));
         }
         app.camera.target += glam::DVec3::new(delta.x, delta.y, 0.);
+        app.host.document.editor.invalidate_derived_caches();
         let before = app.host.document.editor.project.clone();
         let side = app
             .wall_project_point(r, Point::new(delta.x + 4., delta.y), 4.)
@@ -1935,6 +1936,8 @@ mod mass_edit_completion {
                         bottom_offset: 0.,
                         deformation: vec![],
                         polyhedron: None,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );

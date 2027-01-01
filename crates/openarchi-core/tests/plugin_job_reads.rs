@@ -47,6 +47,8 @@ fn host(r: &Path) -> ApplicationHost {
                 ]],
                 height: 6.,
                 bottom_offset: 0.5,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

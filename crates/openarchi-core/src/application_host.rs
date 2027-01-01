@@ -104,6 +104,32 @@ impl From<BranchError> for BranchHostError {
     }
 }
 
+/// Structured failure returned by [`ApplicationHost::promote_branch_preview`]
+/// and [`ApplicationHost::promote_branch_with_undo`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum PromoteBranchError {
+    Host(BranchHostError),
+    Governance(crate::governance::GovernanceError),
+}
+
+impl From<BranchHostError> for PromoteBranchError {
+    fn from(err: BranchHostError) -> Self {
+        Self::Host(err)
+    }
+}
+
+impl From<BranchError> for PromoteBranchError {
+    fn from(err: BranchError) -> Self {
+        Self::Host(BranchHostError::Store(err))
+    }
+}
+
+impl From<crate::governance::GovernanceError> for PromoteBranchError {
+    fn from(err: crate::governance::GovernanceError) -> Self {
+        Self::Governance(err)
+    }
+}
+
 /// Receipt of an accepted branch commit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BranchCommitResult {
@@ -839,9 +865,133 @@ impl ApplicationHost {
         if live.would_conflict() {
             return Err(BranchHostError::Conflict(conflict_report(&live)));
         }
+        let before_base = sandbox.materialize_base()?;
+        let candidate = sandbox.materialize_branch(&id)?;
+        if let Err(gov_err) = crate::governance::check_branch_promote_locks(
+            &before_base,
+            &candidate,
+            &live.created,
+            &live.updated,
+            &live.removed,
+        ) {
+            let mut elements = live.conflict_elements.clone();
+            if let Some(eid) = gov_err.element_id
+                && !elements.contains(&eid)
+            {
+                elements.push(eid);
+            }
+            elements.sort_unstable();
+            return Err(BranchHostError::Conflict(BranchConflictReport {
+                branch: live.branch.name().to_owned(),
+                base_revision: live.base_revision,
+                fork_revision: live.fork_revision,
+                elements,
+                domains: live.conflict_domains.clone(),
+                manual_locked: live.manual_locked_elements.clone(),
+                fix_hint: gov_err.message_with_hint(),
+            }));
+        }
         let outcome = sandbox.commit_to_base(&id)?;
         let project = sandbox.materialize_base()?;
         self.load_inline_project(project);
+        self.active_branch = None;
+        Ok(BranchCommitResult {
+            branch: id,
+            base_revision: outcome.revision,
+            editor_revision: self.document.editor.revision,
+            document_session: self.document.editor.document_session(),
+            created: outcome.created,
+            updated: outcome.updated,
+            removed: outcome.removed,
+            header_domains: outcome.header_domains,
+        })
+    }
+
+    /// Read-only preflight for promoting a branch onto base. Checks base-drift,
+    /// element-level `manual_lock`, and human-owned `DesignLockSet` regions.
+    pub fn promote_branch_preview(
+        &mut self,
+        branch_ref: &str,
+    ) -> Result<BranchLiveDiff, PromoteBranchError> {
+        let id = {
+            let sandbox = self
+                .branch_sandbox
+                .as_ref()
+                .ok_or(BranchHostError::NoSandbox)?;
+            sandbox
+                .find_branch(branch_ref)?
+                .ok_or_else(|| BranchHostError::UnknownBranch(branch_ref.to_owned()))?
+        };
+        self.sync_active_branch()?;
+        let sandbox = self
+            .branch_sandbox
+            .as_ref()
+            .ok_or(BranchHostError::NoSandbox)?;
+        let live = sandbox.diff_against_live_base(&id)?;
+        let before_base = sandbox.materialize_base()?;
+        let candidate = sandbox.materialize_branch(&id)?;
+        crate::governance::check_branch_promote_locks(
+            &before_base,
+            &candidate,
+            &live.created,
+            &live.updated,
+            &live.removed,
+        )?;
+        if live.would_conflict() {
+            return Err(PromoteBranchError::Host(BranchHostError::Conflict(
+                conflict_report(&live),
+            )));
+        }
+        Ok(live)
+    }
+
+    /// Atomically promote a branch onto base with full human-lock enforcement
+    /// and a single Undo step back to the pre-promote base state.
+    pub fn promote_branch_with_undo(
+        &mut self,
+        branch_ref: &str,
+    ) -> Result<BranchCommitResult, PromoteBranchError> {
+        let id = {
+            let sandbox = self
+                .branch_sandbox
+                .as_ref()
+                .ok_or(BranchHostError::NoSandbox)?;
+            sandbox
+                .find_branch(branch_ref)?
+                .ok_or_else(|| BranchHostError::UnknownBranch(branch_ref.to_owned()))?
+        };
+        self.sync_active_branch()?;
+        let (before_base, outcome, after_base) = {
+            let sandbox = self
+                .branch_sandbox
+                .as_ref()
+                .ok_or(BranchHostError::NoSandbox)?;
+            let live = sandbox.diff_against_live_base(&id)?;
+            let before_base = sandbox.materialize_base()?;
+            let candidate = sandbox.materialize_branch(&id)?;
+            crate::governance::check_branch_promote_locks(
+                &before_base,
+                &candidate,
+                &live.created,
+                &live.updated,
+                &live.removed,
+            )?;
+            if live.would_conflict() {
+                return Err(PromoteBranchError::Host(BranchHostError::Conflict(
+                    conflict_report(&live),
+                )));
+            }
+            let outcome = sandbox.commit_to_base(&id)?;
+            let after_base = sandbox.materialize_base()?;
+            (before_base, outcome, after_base)
+        };
+        let project_id = self.document.editor.project_identity().to_owned();
+        self.document
+            .editor
+            .apply_promoted_branch(before_base, after_base);
+        self.document.editor.model_service = crate::model_service::SessionState::default();
+        let _ = self.document.editor.adopt_document_identity(project_id);
+        self.measurement = Default::default();
         self.active_branch = None;
         Ok(BranchCommitResult {
             branch: id,

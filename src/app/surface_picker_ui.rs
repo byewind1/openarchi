@@ -186,7 +186,7 @@ pub(super) fn picker_label(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
             ui.set_width(330.);
-            ui.set_min_height(360.0);
+            ui.set_max_height(360.0);
             if let Some(label) = inherit_label {
                 if ui.selectable_label(value.0 == 0, label).clicked() {
                     *value = SurfaceId(0);
@@ -369,4 +369,100 @@ pub(super) fn picker_label(
         response.mark_changed()
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(
+        ctx: &Context,
+        library: &SurfaceLibrary,
+        value: &mut SurfaceId,
+        events: Vec<Event>,
+    ) -> (Response, egui::FullOutput) {
+        let mut response = None;
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 700.))),
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                CentralPanel::default().show(ui, |ui| {
+                    response = Some(picker(
+                        ui,
+                        UiLanguage::English,
+                        library,
+                        value,
+                        "height-test",
+                    ));
+                });
+            },
+        );
+        output.textures_delta.clear();
+        (response.unwrap(), output)
+    }
+
+    #[test]
+    fn short_list_popup_does_not_reserve_tall_blank_space_or_collapse() {
+        let ctx = Context::default();
+        AtelierApp::style(&ctx);
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let library = SurfaceLibrary::template();
+        let mut value = SurfaceId::Concrete;
+        let (response, _) = frame(&ctx, &library, &mut value, vec![]);
+        let center = response.rect.center();
+        frame(
+            &ctx,
+            &library,
+            &mut value,
+            vec![Event::PointerMoved(center)],
+        );
+        frame(
+            &ctx,
+            &library,
+            &mut value,
+            vec![Event::PointerButton {
+                pos: center,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        frame(
+            &ctx,
+            &library,
+            &mut value,
+            vec![Event::PointerButton {
+                pos: center,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let (_, out) = frame(&ctx, &library, &mut value, vec![]);
+        let mut popup_heights: Vec<f32> = out
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect)
+                    if rect.rect.width() >= 300. && rect.rect.width() <= 360. =>
+                {
+                    Some(rect.rect.height())
+                }
+                _ => None,
+            })
+            .collect();
+        popup_heights.sort_by(|a, b| a.total_cmp(b));
+        assert!(
+            popup_heights.iter().any(|height| *height < 260.),
+            "short surface list kept a tall empty popup: {popup_heights:?}"
+        );
+        assert!(
+            popup_heights.iter().any(|height| *height > 90.),
+            "surface list collapsed under egui 0.36: {popup_heights:?}"
+        );
+    }
 }

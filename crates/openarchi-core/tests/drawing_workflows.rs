@@ -167,7 +167,7 @@ fn portable_save_move_reopen_and_missing_asset_remains_recoverable() {
     };
     let path = fixture.0.join("drawing.json");
     storage::save(&project, &path).unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let json: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(
         PathBuf::from(json["drawings"]["pages"][0]["path"].as_str().unwrap()).is_relative(),
         true

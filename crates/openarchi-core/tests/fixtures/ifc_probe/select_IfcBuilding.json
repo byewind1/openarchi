@@ -1,0 +1,17 @@
+{
+  "query": "IfcBuilding",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 1,
+  "entities": [
+    {
+      "id": 16,
+      "type": "IfcBuilding",
+      "global_id": "3I_f8FCZuYLZF5DJ$T7OHx",
+      "name": "南庭之家 · 300㎡双层别墅",
+      "values": {
+        "Name": "南庭之家 · 300㎡双层别墅"
+      }
+    }
+  ]
+}

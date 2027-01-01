@@ -207,25 +207,37 @@ impl Repository {
         }
         resources.extend(self.manifest.conversions.clone());
         resources.extend(self.manifest.reviews.clone());
-        let raw: Project = serde_json::from_slice(&resource(
-            &self.root,
-            &self.manifest.model,
-            32 * 1024 * 1024,
-        )?)
-        .map_err(|e| e.to_string())?;
+        let value = storage::load_json_value(&self.model_path()?)?;
         let parent = Path::new(&self.manifest.model.path)
             .parent()
             .ok_or("Invalid model path")?;
-        for page in raw.drawings.pages {
-            let path = parent.join(page.path);
+        for page in value
+            .get("drawings")
+            .and_then(|drawings| drawings.get("pages"))
+            .and_then(|pages| pages.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let page_path = page
+                .get("path")
+                .and_then(|path| path.as_str())
+                .ok_or("Invalid drawing path")?;
+            let sha256 = page
+                .get("sha256")
+                .and_then(|sha| sha.as_str())
+                .ok_or("Invalid drawing digest")?;
+            let path = parent.join(page_path);
             let relative = path.to_str().ok_or("Invalid drawing path")?.to_owned();
-            let bytes = read_bounded(&safe_path(&self.root, &relative)?, 32 * 1024 * 1024)?;
-            if hash(&bytes) != page.sha256 {
+            let bytes = read_bounded(
+                &safe_path(&self.root, &relative)?,
+                storage::MAX_PROJECT_BYTES as usize,
+            )?;
+            if hash(&bytes) != sha256 {
                 return Err("Drawing source changed during copy".into());
             }
             resources.push(Resource {
                 path: relative,
-                sha256: page.sha256,
+                sha256: sha256.to_owned(),
                 bytes: bytes.len() as u64,
             });
         }
@@ -287,7 +299,7 @@ impl Repository {
         let model_name = format!("{}.json", storage::new_document_identity());
         let model_path = model_dir.join(&model_name);
         storage::save_document(project, &model_path, document_id)?;
-        let model_bytes = read_bounded(&model_path, 32 * 1024 * 1024)?;
+        let model_bytes = read_bounded(&model_path, storage::MAX_PROJECT_BYTES as usize)?;
         let manifest = Manifest {
             schema_version: 1,
             document_id: document_id.into(),
@@ -351,7 +363,7 @@ impl Repository {
         let name = format!("{}.json", storage::new_document_identity());
         let path = model_dir.join(&name);
         storage::save_document(project, &path, document_id)?;
-        let bytes = read_bounded(&path, 32 * 1024 * 1024)?;
+        let bytes = read_bounded(&path, storage::MAX_PROJECT_BYTES as usize)?;
         let mut next = self.clone();
         next.manifest.model = Resource {
             path: format!("model/{name}"),
@@ -390,28 +402,37 @@ impl Repository {
         {
             return Err("Unsupported or invalid project manifest".into());
         }
-        let bytes = resource(&self.root, &self.manifest.model, 32 * 1024 * 1024)?;
+        let model_path = self.model_path()?;
+        resource(
+            &self.root,
+            &self.manifest.model,
+            storage::MAX_PROJECT_BYTES as usize,
+        )?;
         // Validate all sidecar paths before storage resolves them or reads their bytes.
-        let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let value = storage::load_json_value(&model_path)?;
         if value.get("_openarchi_document_id").and_then(|v| v.as_str())
             != Some(&self.manifest.document_id)
         {
             return Err("Repository model identity mismatch".into());
         }
-        let raw: Project = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-        let model_parent = self
-            .model_path()?
-            .parent()
-            .ok_or("Invalid model path")?
-            .to_owned();
-        for page in &raw.drawings.pages {
-            let relative = page.path.to_str().ok_or("Invalid drawing path")?;
+        let (project, _, _) = storage::load_document(&model_path)?;
+        let model_parent = model_path.parent().ok_or("Invalid model path")?.to_owned();
+        for page in value
+            .get("drawings")
+            .and_then(|drawings| drawings.get("pages"))
+            .and_then(|pages| pages.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let relative = page
+                .get("path")
+                .and_then(|path| path.as_str())
+                .ok_or("Invalid drawing path")?;
             let path = safe_path(&model_parent, relative)?;
             if !path.starts_with(&self.root) {
                 return Err("Drawing escaped repository".into());
             }
         }
-        let (project, _, _) = storage::load_document(&self.model_path()?)?;
         for page in &project.drawings.pages {
             crate::drawings::verified_bytes(page)?;
         }

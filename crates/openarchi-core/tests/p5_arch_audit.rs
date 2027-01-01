@@ -176,6 +176,9 @@ fn slab(
             min: Point::new(min.0, min.1),
             max: Point::new(max.0, max.1),
             thickness,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     )
 }
@@ -820,4 +823,179 @@ fn upper_story_ribbon_window_curtain_wall_on_wall_void_sill_is_not_floating() {
     // The supported case must reference the curtain we created; keep the id
     // meaningful in the positive fixture too.
     let _ = supported_curtain;
+}
+
+#[test]
+fn holed_slab_stepping_slab_in_hole_is_not_overlapping_but_solid_overlap_is() {
+    let mut project = Project::default();
+    let holed = slab_with_hole(
+        &mut project,
+        ((0.0, 0.0), (10.0, 10.0)),
+        ((3.0, 3.0), (7.0, 7.0)),
+    );
+    // Stepping slab fully inside the hole at the same elevation must not overlap.
+    slab(&mut project, 1, (4.0, 4.0), (6.0, 6.0), 0.2);
+    let report = run(&project, Some(AuditProfile::Core));
+    assert!(
+        findings_for(&report, "OVERLAPPING_ELEMENTS").is_empty(),
+        "slab inside hole must not trigger OVERLAPPING_ELEMENTS: {report}"
+    );
+
+    // Small slab overlapping the solid ring of the holed slab must still be reported.
+    let overlapping = slab(&mut project, 1, (0.5, 0.5), (2.5, 2.5), 0.2);
+    let report = run(&project, Some(AuditProfile::Core));
+    let overlaps = findings_for(&report, "OVERLAPPING_ELEMENTS");
+    assert_eq!(overlaps.len(), 1, "{report}");
+    assert_eq!(overlaps[0]["element_ids"], json!([holed, overlapping]));
+
+    // Two plain solid slabs overlapping >= 50% must still be reported.
+    let mut solid = Project::default();
+    let a = slab(&mut solid, 0, (0.0, 0.0), (6.0, 4.0), 0.2);
+    let b = slab(&mut solid, 0, (1.0, 0.5), (5.0, 3.5), 0.2);
+    let report = run(&solid, Some(AuditProfile::Core));
+    let overlaps = findings_for(&report, "OVERLAPPING_ELEMENTS");
+    assert_eq!(overlaps.len(), 1, "{report}");
+    assert_eq!(overlaps[0]["element_ids"], json!([a, b]));
+}
+
+#[test]
+fn upper_story_stair_on_slab_is_not_floating_but_unsupported_stair_is() {
+    use openarchi_core::stairs::{StairKind, StairSpec};
+
+    let stair = |project: &mut Project| {
+        project.add(
+            1,
+            Material::Concrete,
+            Shape::Stair {
+                spec: StairSpec {
+                    start: Point::new(1.0, 1.0),
+                    end: Point::new(5.8, 1.0),
+                    width: 1.1,
+                    total_rise: 3.2,
+                    risers: 18,
+                    slab_thickness: 0.12,
+                    handrail_height: 1.0,
+                    kind: StairKind::Straight,
+                    bottom_offset: 0.0,
+                },
+            },
+        )
+    };
+
+    let mut supported = Project::default();
+    slab(&mut supported, 1, (0.0, 0.0), (8.0, 6.0), 0.2);
+    let _stair_id = stair(&mut supported);
+    let report = run(&supported, Some(AuditProfile::Core));
+    assert!(
+        findings_for(&report, "FLOATING_ELEMENT").is_empty(),
+        "upper-story stair starting on slab top must not be reported floating: {report}"
+    );
+    assert!(
+        findings_for(&report, "BELOW_STORY_BASE").is_empty(),
+        "normal sloped soffit drop must not be reported below story base: {report}"
+    );
+
+    let mut unsupported = Project::default();
+    let floating_id = stair(&mut unsupported);
+    let report = run(&unsupported, Some(AuditProfile::Core));
+    let floating = findings_for(&report, "FLOATING_ELEMENT");
+    assert_eq!(floating.len(), 1, "{report}");
+    assert_eq!(floating[0]["element_ids"], json!([floating_id]));
+    assert_eq!(floating[0]["severity"], "warning");
+}
+
+#[test]
+fn non_walkable_canopy_scope_exempts_roof_edge_but_terrace_still_warns() {
+    for scope in [
+        "canopy",
+        "roof_canopy",
+        "non_walkable",
+        "site",
+        "canopy:entry",
+    ] {
+        let mut project = Project::default();
+        let slab_id = slab(&mut project, 1, (0.0, 0.0), (8.0, 4.0), 0.15);
+        project
+            .elements
+            .iter_mut()
+            .find(|element| element.id == slab_id)
+            .unwrap()
+            .scope = Some(scope.to_owned());
+        let report = run(&project, Some(AuditProfile::Standard));
+        assert!(
+            findings_for(&report, "ROOF_EDGE_UNPROTECTED").is_empty(),
+            "scope={scope} canopy slab must be exempt from ROOF_EDGE_UNPROTECTED: {report}"
+        );
+    }
+
+    for scope in [None, Some("terrace")] {
+        let mut project = Project::default();
+        let slab_id = slab(&mut project, 1, (0.0, 0.0), (8.0, 4.0), 0.2);
+        project
+            .elements
+            .iter_mut()
+            .find(|element| element.id == slab_id)
+            .unwrap()
+            .scope = scope.map(str::to_owned);
+        let report = run(&project, Some(AuditProfile::Standard));
+        assert!(
+            !findings_for(&report, "ROOF_EDGE_UNPROTECTED").is_empty(),
+            "scope={scope:?} terrace slab must still report ROOF_EDGE_UNPROTECTED: {report}"
+        );
+    }
+}
+
+#[test]
+fn direct_audit_architecture_report_matches_desktop_ui_contract() {
+    // The desktop panel calls this pure read-only function directly (no IPC,
+    // no authorization envelope) and consumes the report below.
+    let mut project = Project::default();
+    slab(&mut project, 0, (0.0, 0.0), (6.0, 4.0), 0.2);
+    wall(&mut project, 0, (0.0, 0.0), (6.0, 0.0), 0.2, 3.0);
+    let element_count = project.elements.len();
+    let params = openarchi_core::oadp::audit::AuditArchitectureParams {
+        target: Target {
+            instance_id: "desktop-audit-ui".into(),
+            project_id: "b".repeat(64),
+            document_session_id: 1,
+        },
+        expected_revision: 0,
+        story: None,
+        dimensions: None,
+        rule_pack: None,
+        max_issues: None,
+    };
+    let report = openarchi_core::oadp::audit::audit_architecture(&project, 0, &params)
+        .expect("direct read-only audit");
+    let dims = report["dimensions_checked"].as_array().unwrap();
+    assert_eq!(dims.len(), 7, "{report}");
+    for dim in [
+        "geometry",
+        "program",
+        "topology",
+        "circulation",
+        "daylight_proportion",
+        "rule_pack",
+        "structure",
+    ] {
+        assert!(
+            dims.iter().any(|value| value == dim),
+            "missing {dim}: {report}"
+        );
+        assert!(
+            report["summary"]["by_dimension"].get(dim).is_some(),
+            "missing by_dimension {dim}: {report}"
+        );
+    }
+    for issue in report["issues"].as_array().unwrap() {
+        assert!(issue["code"].is_string(), "{issue}");
+        assert!(issue["dimension"].is_string(), "{issue}");
+        assert!(issue["severity"].is_string(), "{issue}");
+        assert!(issue["entities"].is_array(), "{issue}");
+    }
+    assert_eq!(
+        project.elements.len(),
+        element_count,
+        "audit must stay read-only"
+    );
 }

@@ -406,10 +406,15 @@ impl CadFrame {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: Shape::Slab {
                 min: Point::default(),
                 max: Point::new(1., 1.),
                 thickness: 0.1,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         };
         let transformed = match change {

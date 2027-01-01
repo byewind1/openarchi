@@ -57,6 +57,8 @@ fn measurement_mouse_input_snaps_visible_prism_bottom_and_top_without_modifying_
                 hole_arcs: vec![],
                 height: 21.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -134,6 +136,9 @@ fn setup(model: bool) -> (Context, AtelierApp) {
                 min: Point::new(-100., -100.),
                 max: Point::new(100., 100.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         app.view = View::Model;

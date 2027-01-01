@@ -1,0 +1,1 @@
+/tmp/oa-ifc-parametric-m0/probe-roundtrip.ifc: IFC4: conformant: 0 errors, 0 evaluation errors, 0 warnings; 1 rule not evaluated

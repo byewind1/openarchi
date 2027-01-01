@@ -1,0 +1,17 @@
+{
+  "query": "IfcSite",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 1,
+  "entities": [
+    {
+      "id": 15,
+      "type": "IfcSite",
+      "global_id": "2S3q0rlQOCOqGjLFFNkXH1",
+      "name": "Site",
+      "values": {
+        "Name": "Site"
+      }
+    }
+  ]
+}

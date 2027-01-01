@@ -1,0 +1,2406 @@
+{
+  "query": "IfcProduct",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 172,
+  "entities": [
+    {
+      "id": 15,
+      "type": "IfcSite",
+      "global_id": "2S3q0rlQOCOqGjLFFNkXH1",
+      "name": "Site",
+      "values": {
+        "Representation": null,
+        "ObjectPlacement": {
+          "id": 11
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "IfcBuilding",
+      "global_id": "3I_f8FCZuYLZF5DJ$T7OHx",
+      "name": "南庭之家 · 300㎡双层别墅",
+      "values": {
+        "Representation": null,
+        "ObjectPlacement": {
+          "id": 12
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "IfcBuildingStorey",
+      "global_id": "0omSs4jJV2dgKolbqiEzB3",
+      "name": "Ground floor",
+      "values": {
+        "Representation": null,
+        "ObjectPlacement": {
+          "id": 17
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "IfcBuildingStorey",
+      "global_id": "3ciHKePF1HjfN4HUOoihRP",
+      "name": "First floor",
+      "values": {
+        "Representation": null,
+        "ObjectPlacement": {
+          "id": 19
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "IfcBuildingStorey",
+      "global_id": "3xSSxUyttjMp9eciIcOJ9z",
+      "name": "Roof level",
+      "values": {
+        "Representation": null,
+        "ObjectPlacement": {
+          "id": 21
+        }
+      }
+    },
+    {
+      "id": 34,
+      "type": "IfcWall",
+      "global_id": "23siiPMdMaT42E4qnAi5mE",
+      "name": "V.L0.Ext.S",
+      "values": {
+        "Representation": {
+          "id": 33
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 44,
+      "type": "IfcWall",
+      "global_id": "2o4dB1r6WOI8I$540MJjsC",
+      "name": "V.L0.Ext.E",
+      "values": {
+        "Representation": {
+          "id": 43
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 54,
+      "type": "IfcWall",
+      "global_id": "34MTGJrHAq9FR8aYoN9RPy",
+      "name": "V.L0.Ext.N",
+      "values": {
+        "Representation": {
+          "id": 53
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 64,
+      "type": "IfcWall",
+      "global_id": "3Yudt3W6Bhb0l7T$9lJp$Y",
+      "name": "V.L0.Ext.W",
+      "values": {
+        "Representation": {
+          "id": 63
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 74,
+      "type": "IfcWall",
+      "global_id": "0ymIeGlC6aVOaeogyBBN$2",
+      "name": "V.L0.Int.DayCorridor",
+      "values": {
+        "Representation": {
+          "id": 73
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 84,
+      "type": "IfcWall",
+      "global_id": "3U3s4oHAU0FpevZN8AQyoV",
+      "name": "V.L0.Int.HallCorridor",
+      "values": {
+        "Representation": {
+          "id": 83
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 94,
+      "type": "IfcWall",
+      "global_id": "3y5$4NZ4rvbgG3yDwrPoQp",
+      "name": "V.L0.Int.EastBedrooms",
+      "values": {
+        "Representation": {
+          "id": 93
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 104,
+      "type": "IfcWall",
+      "global_id": "1ngO9xFGug_kKt4JyTSQvr",
+      "name": "V.L0.Int.EastDivider",
+      "values": {
+        "Representation": {
+          "id": 103
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 114,
+      "type": "IfcWall",
+      "global_id": "2DKsaQRlWvNRRRTsdgvval",
+      "name": "V.L0.Int.DayDivider",
+      "values": {
+        "Representation": {
+          "id": 113
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 124,
+      "type": "IfcWall",
+      "global_id": "3$q0E6cajxgwuodcujpxn9",
+      "name": "V.L0.Int.DiningKitchen",
+      "values": {
+        "Representation": {
+          "id": 123
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 134,
+      "type": "IfcWall",
+      "global_id": "21ea7w4OruEV89dyeO9Ek2",
+      "name": "V.L0.Int.BathSouth",
+      "values": {
+        "Representation": {
+          "id": 133
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 144,
+      "type": "IfcWall",
+      "global_id": "2_DmkrwVYVRL2lD3H0T$Z6",
+      "name": "V.L0.Int.BathDivider",
+      "values": {
+        "Representation": {
+          "id": 143
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 157,
+      "type": "IfcSlab",
+      "global_id": "34jyiEB04R_BBULdGw1f3l",
+      "name": "V.L0.Floor",
+      "values": {
+        "Representation": {
+          "id": 156
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 163,
+      "type": "IfcWall",
+      "global_id": "3ud$_xZD_H6rW5tFxEN36K",
+      "name": "V.L1.Ext.S",
+      "values": {
+        "Representation": {
+          "id": 162
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 173,
+      "type": "IfcWall",
+      "global_id": "1WMHlGG527G3kmQQapqgDV",
+      "name": "V.L1.Ext.E",
+      "values": {
+        "Representation": {
+          "id": 172
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 183,
+      "type": "IfcWall",
+      "global_id": "2$f_uxZ4B1sqobdzvPziGw",
+      "name": "V.L1.Ext.N",
+      "values": {
+        "Representation": {
+          "id": 182
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 193,
+      "type": "IfcWall",
+      "global_id": "0_0mlQJAGjZQSKQezr2DMS",
+      "name": "V.L1.Ext.W",
+      "values": {
+        "Representation": {
+          "id": 192
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 203,
+      "type": "IfcWall",
+      "global_id": "25SG52$$SgO0UInw93ghEd",
+      "name": "V.L1.Int.DayCorridor",
+      "values": {
+        "Representation": {
+          "id": 202
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 213,
+      "type": "IfcWall",
+      "global_id": "1WUATTmYT$wPLJMJS4DpUx",
+      "name": "V.L1.Int.HallCorridor",
+      "values": {
+        "Representation": {
+          "id": 212
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 223,
+      "type": "IfcWall",
+      "global_id": "3R45IwAtSvveBHGJqGUM9V",
+      "name": "V.L1.Int.EastBedrooms",
+      "values": {
+        "Representation": {
+          "id": 222
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 233,
+      "type": "IfcWall",
+      "global_id": "0jtxXLJASq3GyZjJjRWL20",
+      "name": "V.L1.Int.EastDivider",
+      "values": {
+        "Representation": {
+          "id": 232
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 243,
+      "type": "IfcWall",
+      "global_id": "2jJZ9WB5KKIlCd0l$5wnp0",
+      "name": "V.L1.Int.DayDivider",
+      "values": {
+        "Representation": {
+          "id": 242
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 253,
+      "type": "IfcWall",
+      "global_id": "00fDd7YlRoSllwKzv9Mavf",
+      "name": "V.L1.Int.BathSouth",
+      "values": {
+        "Representation": {
+          "id": 252
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 263,
+      "type": "IfcSlab",
+      "global_id": "1cSV$mEAuGMPgQuQ_D12Q1",
+      "name": "V.L1.Floor",
+      "values": {
+        "Representation": {
+          "id": 262
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 269,
+      "type": "IfcStair",
+      "global_id": "1zP1HBu_mzwrDjJPlvAM$V",
+      "name": "V.Stair",
+      "values": {
+        "Representation": {
+          "id": 268
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 275,
+      "type": "IfcWall",
+      "global_id": "1QxO7OblsELTh$FbY7JEoF",
+      "name": "V.L1.Guard.W",
+      "values": {
+        "Representation": {
+          "id": 274
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 285,
+      "type": "IfcWall",
+      "global_id": "1xWL2r$tSjZikoyLsTA$88",
+      "name": "V.L1.Guard.E",
+      "values": {
+        "Representation": {
+          "id": 284
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 295,
+      "type": "IfcWall",
+      "global_id": "1lg4pNC_IFWyy$iD39Uz_t",
+      "name": "V.L1.Guard.S",
+      "values": {
+        "Representation": {
+          "id": 294
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 305,
+      "type": "IfcRoof",
+      "global_id": "2XpEIU0trtwWRWndAlJLsT",
+      "name": "V.Roof.Main",
+      "values": {
+        "Representation": {
+          "id": 304
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 311,
+      "type": "IfcWall",
+      "global_id": "3qjkGPnJzBSeOf1oxSixJB",
+      "name": "V.Roof.Parapet.S",
+      "values": {
+        "Representation": {
+          "id": 310
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 321,
+      "type": "IfcWall",
+      "global_id": "2a3Nwy0ZA_EF8WoNIH24Ca",
+      "name": "V.Roof.Parapet.E",
+      "values": {
+        "Representation": {
+          "id": 320
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 331,
+      "type": "IfcWall",
+      "global_id": "1vNlHwHvVoLTOYcGUWtQ4h",
+      "name": "V.Roof.Parapet.N",
+      "values": {
+        "Representation": {
+          "id": 330
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 341,
+      "type": "IfcWall",
+      "global_id": "1S01FBazeLUXyOKN4nmWP1",
+      "name": "V.Roof.Parapet.W",
+      "values": {
+        "Representation": {
+          "id": 340
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 351,
+      "type": "IfcSlab",
+      "global_id": "29RWXsQCIwRWMaZbTuJhM2",
+      "name": "V.Porch.Floor",
+      "values": {
+        "Representation": {
+          "id": 350
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 357,
+      "type": "IfcRoof",
+      "global_id": "1ImMYQwoBwMSVPeZ2EUnao",
+      "name": "V.Porch.Canopy",
+      "values": {
+        "Representation": {
+          "id": 356
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 363,
+      "type": "IfcColumn",
+      "global_id": "1UVI5n_iI66BpaCLVjRfHH",
+      "name": "V.Porch.Column.W",
+      "values": {
+        "Representation": {
+          "id": 362
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 369,
+      "type": "IfcColumn",
+      "global_id": "28OIpB9RFq5gBcN2VZiegZ",
+      "name": "V.Porch.Column.E",
+      "values": {
+        "Representation": {
+          "id": 368
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 375,
+      "type": "IfcSlab",
+      "global_id": "1eISA_h8$dO$$8RajRWIQe",
+      "name": "V.L1.Floor.WallCut.2",
+      "values": {
+        "Representation": {
+          "id": 374
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 381,
+      "type": "IfcSlab",
+      "global_id": "1lNp2xR0L8qqUFjncmKAyS",
+      "name": "V.L1.Floor.WallCut.3",
+      "values": {
+        "Representation": {
+          "id": 380
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 387,
+      "type": "IfcSlab",
+      "global_id": "1fd34SVrEW6iAnFZfKVCIr",
+      "name": "V.L1.Floor.WallCut.4",
+      "values": {
+        "Representation": {
+          "id": 386
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 393,
+      "type": "IfcSlab",
+      "global_id": "1WiJsdbdDK6grwnTL2$nEP",
+      "name": "V.L1.Floor.WallCut.5",
+      "values": {
+        "Representation": {
+          "id": 392
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 399,
+      "type": "IfcSlab",
+      "global_id": "3etNbLw4pmlElRMT1dTUVK",
+      "name": "V.L1.Floor.WallCut.6",
+      "values": {
+        "Representation": {
+          "id": 398
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 405,
+      "type": "IfcSlab",
+      "global_id": "3hSZSik4V0lVeqopgH3NEI",
+      "name": "V.L1.Floor.WallCut.7",
+      "values": {
+        "Representation": {
+          "id": 404
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 411,
+      "type": "IfcSlab",
+      "global_id": "0vVt3emzeWO2SR1dG37Ok6",
+      "name": "V.L1.Floor.WallCut.8",
+      "values": {
+        "Representation": {
+          "id": 410
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 417,
+      "type": "IfcSlab",
+      "global_id": "0q50Dk1QvmHJIy00ZPnBEq",
+      "name": "V.L1.Floor.WallCut.9",
+      "values": {
+        "Representation": {
+          "id": 416
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 423,
+      "type": "IfcSpace",
+      "global_id": "1ivd5S8c6bn63$3qexb8Fq",
+      "name": "客厅",
+      "values": {
+        "Representation": {
+          "id": 422
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 429,
+      "type": "IfcSpace",
+      "global_id": "0EBtkuaXc4sHcRTzgWoqqi",
+      "name": "餐厅",
+      "values": {
+        "Representation": {
+          "id": 428
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 435,
+      "type": "IfcSpace",
+      "global_id": "2L_n6eOoT8lZ$hUjwPLn0q",
+      "name": "厨房",
+      "values": {
+        "Representation": {
+          "id": 434
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 441,
+      "type": "IfcSpace",
+      "global_id": "1olwSnk3aA77k7Xunt3r47",
+      "name": "公共走廊",
+      "values": {
+        "Representation": {
+          "id": 440
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 447,
+      "type": "IfcSpace",
+      "global_id": "1VK_$54W3S62AFFksjFCEG",
+      "name": "楼梯厅",
+      "values": {
+        "Representation": {
+          "id": 446
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 453,
+      "type": "IfcSpace",
+      "global_id": "39ANWIAx6$iMzcjfILIXY$",
+      "name": "主卧",
+      "values": {
+        "Representation": {
+          "id": 452
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 459,
+      "type": "IfcSpace",
+      "global_id": "1Terd0x7kbRuxwkjnOvB2w",
+      "name": "次卧",
+      "values": {
+        "Representation": {
+          "id": 458
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 465,
+      "type": "IfcSpace",
+      "global_id": "0zMDKwNXo15XZ8lPAej3pR",
+      "name": "卫生间1",
+      "values": {
+        "Representation": {
+          "id": 464
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 471,
+      "type": "IfcSpace",
+      "global_id": "1hyViiL_33sCj95tXh9uVl",
+      "name": "卫生间2",
+      "values": {
+        "Representation": {
+          "id": 470
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 477,
+      "type": "IfcSpace",
+      "global_id": "0srWIjwByPy2RaIDPAi09d",
+      "name": "家庭起居厅",
+      "values": {
+        "Representation": {
+          "id": 476
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 483,
+      "type": "IfcSpace",
+      "global_id": "2hPrqD2M6Jfdcl1_UvHceE",
+      "name": "西侧卧室",
+      "values": {
+        "Representation": {
+          "id": 482
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 489,
+      "type": "IfcSpace",
+      "global_id": "3fXPBbeZWVDP_wJiVfLTaR",
+      "name": "东南卧室",
+      "values": {
+        "Representation": {
+          "id": 488
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 495,
+      "type": "IfcSpace",
+      "global_id": "1ikoaK7DTSY4YSvTX5mX0G",
+      "name": "东北卧室",
+      "values": {
+        "Representation": {
+          "id": 494
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 501,
+      "type": "IfcSpace",
+      "global_id": "0FwVfO4I57PST1YTQ7WOib",
+      "name": "二层走廊",
+      "values": {
+        "Representation": {
+          "id": 500
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 507,
+      "type": "IfcSpace",
+      "global_id": "32POm4UF7XGamIrJMoIrck",
+      "name": "二层楼梯厅",
+      "values": {
+        "Representation": {
+          "id": 506
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 513,
+      "type": "IfcSpace",
+      "global_id": "168osYOHej3HJtDyvJDNEO",
+      "name": "二层卫生间",
+      "values": {
+        "Representation": {
+          "id": 512
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 519,
+      "type": "IfcSpace",
+      "global_id": "32WKW09yOHifEC$yhFoZ87",
+      "name": "客厅",
+      "values": {
+        "Representation": {
+          "id": 518
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 525,
+      "type": "IfcSpace",
+      "global_id": "0MS3DThhjQtp32c0UtbXZT",
+      "name": "餐厅",
+      "values": {
+        "Representation": {
+          "id": 524
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 531,
+      "type": "IfcSpace",
+      "global_id": "288v0EPnPkAR0pJvbgxjb4",
+      "name": "厨房",
+      "values": {
+        "Representation": {
+          "id": 530
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 537,
+      "type": "IfcSpace",
+      "global_id": "1V_C7rt9LqrXuuZM6s2oAe",
+      "name": "公共走廊",
+      "values": {
+        "Representation": {
+          "id": 536
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 543,
+      "type": "IfcSpace",
+      "global_id": "1qiclmLPzL_$4no3Wc3V4Y",
+      "name": "楼梯厅",
+      "values": {
+        "Representation": {
+          "id": 542
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 549,
+      "type": "IfcSpace",
+      "global_id": "1NgYmGlhDWO_ECMXwZf0QP",
+      "name": "主卧",
+      "values": {
+        "Representation": {
+          "id": 548
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 555,
+      "type": "IfcSpace",
+      "global_id": "16fO7vIUKk06NMRXQHmkBF",
+      "name": "次卧",
+      "values": {
+        "Representation": {
+          "id": 554
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 561,
+      "type": "IfcSpace",
+      "global_id": "2gVbQEn2cJJajSM4YKPAKQ",
+      "name": "卫生间1",
+      "values": {
+        "Representation": {
+          "id": 560
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 567,
+      "type": "IfcSpace",
+      "global_id": "1saga5nFd_7$$PQA1YAmBI",
+      "name": "卫生间2",
+      "values": {
+        "Representation": {
+          "id": 566
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 573,
+      "type": "IfcSpace",
+      "global_id": "197KmyeZNXLS$7gMC2_Uom",
+      "name": "客厅",
+      "values": {
+        "Representation": {
+          "id": 572
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 579,
+      "type": "IfcSpace",
+      "global_id": "04LzmdsfV$Hl4yFyEtATNW",
+      "name": "餐厅",
+      "values": {
+        "Representation": {
+          "id": 578
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 585,
+      "type": "IfcSpace",
+      "global_id": "2_2pX_hjYGBomsiQRsaGZ4",
+      "name": "厨房",
+      "values": {
+        "Representation": {
+          "id": 584
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 591,
+      "type": "IfcSpace",
+      "global_id": "076_p7yRoxPifVbwWMj5qk",
+      "name": "公共走廊",
+      "values": {
+        "Representation": {
+          "id": 590
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 597,
+      "type": "IfcSpace",
+      "global_id": "0IqY$ow$HGLbzVTvf4VH9A",
+      "name": "楼梯厅",
+      "values": {
+        "Representation": {
+          "id": 596
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 603,
+      "type": "IfcSpace",
+      "global_id": "0Zy__YosGp61loM71dT53c",
+      "name": "主卧",
+      "values": {
+        "Representation": {
+          "id": 602
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 609,
+      "type": "IfcSpace",
+      "global_id": "3_nn$geWtyTMf9aA8kbMh1",
+      "name": "次卧",
+      "values": {
+        "Representation": {
+          "id": 608
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 615,
+      "type": "IfcSpace",
+      "global_id": "2VCYNlTltOHwFvybQvHKC6",
+      "name": "卫生间1",
+      "values": {
+        "Representation": {
+          "id": 614
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 621,
+      "type": "IfcSpace",
+      "global_id": "2m1bC3Trco3cEQenp4LXWW",
+      "name": "卫生间2",
+      "values": {
+        "Representation": {
+          "id": 620
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 627,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "2RO1EK9XELRRJP8227A0ze",
+      "name": "左侧低体块",
+      "values": {
+        "Representation": {
+          "id": 626
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 633,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1KAiNEFi$ya8FRjC7AU8Wx",
+      "name": "右侧高体块",
+      "values": {
+        "Representation": {
+          "id": 632
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 642,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0WclrlSQR7Ug38HmnoxDp9",
+      "name": "低体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 641
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 648,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "3XHMq5FM$BiWGKZFzWgo_N",
+      "name": "高体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 647
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 654,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0FHd2ZBfuN0EWrwNZMzYg8",
+      "name": "左侧低体块",
+      "values": {
+        "Representation": {
+          "id": 653
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 660,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0$j5pQp5m_wUcQHjlLm8zs",
+      "name": "右侧高体块",
+      "values": {
+        "Representation": {
+          "id": 659
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 666,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0QZ$B130GezxVJQKCqoo$R",
+      "name": "低体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 665
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 672,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "38WDdTekSgcW1XgomSyApB",
+      "name": "高体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 671
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 678,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1PlBzSeGWD20Qb8_ypgIu0",
+      "name": "左侧低体块",
+      "values": {
+        "Representation": {
+          "id": 677
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 684,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "19U7GemlYFFOKN4dB38ipp",
+      "name": "右侧高体块",
+      "values": {
+        "Representation": {
+          "id": 683
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 690,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0Z9$g_9jJfNM8nX0mLDd4K",
+      "name": "低体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 689
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 696,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1Dl7k_s0skJyuMi77mTTXd",
+      "name": "高体块横向意向带",
+      "values": {
+        "Representation": {
+          "id": 695
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 702,
+      "type": "IfcSpace",
+      "global_id": "2iKG8mzXIi5HHWEPRekhYH",
+      "name": "Concept space #133",
+      "values": {
+        "Representation": {
+          "id": 701
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 708,
+      "type": "IfcSpace",
+      "global_id": "2c8xDmZBOfzgRSp6Bt$Xse",
+      "name": "概念空间 #134",
+      "values": {
+        "Representation": {
+          "id": 707
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 714,
+      "type": "IfcOpeningElement",
+      "global_id": "3HNpERpky7we7$ehg2m8g8",
+      "name": "V.L0.Door.Entry",
+      "values": {
+        "Representation": {
+          "id": 713
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 720,
+      "type": "IfcDoor",
+      "global_id": "19QwKywpxelIuzVjjH5UxW",
+      "name": "V.L0.Door.Entry",
+      "values": {
+        "Representation": {
+          "id": 719
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 728,
+      "type": "IfcOpeningElement",
+      "global_id": "1Kk_ZSICiKcUh8NjkGqWQr",
+      "name": "V.L0.Door.Living",
+      "values": {
+        "Representation": {
+          "id": 727
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 734,
+      "type": "IfcDoor",
+      "global_id": "1CBojAoMoq0BgBFyaFIE6H",
+      "name": "V.L0.Door.Living",
+      "values": {
+        "Representation": {
+          "id": 733
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 742,
+      "type": "IfcOpeningElement",
+      "global_id": "0JN$DAprsU7s_ywpPXfP$z",
+      "name": "V.L0.Door.Master",
+      "values": {
+        "Representation": {
+          "id": 741
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 748,
+      "type": "IfcDoor",
+      "global_id": "0okDZx2Jt9FsYcHjgBSxas",
+      "name": "V.L0.Door.Master",
+      "values": {
+        "Representation": {
+          "id": 747
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 756,
+      "type": "IfcOpeningElement",
+      "global_id": "23ncDCHQimZFcNeYsXSEq_",
+      "name": "V.L0.Door.Guest",
+      "values": {
+        "Representation": {
+          "id": 755
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 762,
+      "type": "IfcDoor",
+      "global_id": "1ylYTUyoNvQpmB_zxpb5lK",
+      "name": "V.L0.Door.Guest",
+      "values": {
+        "Representation": {
+          "id": 761
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 770,
+      "type": "IfcOpeningElement",
+      "global_id": "0mDSrzI9C$EOhz_p2FB_F4",
+      "name": "V.L0.Door.Hall",
+      "values": {
+        "Representation": {
+          "id": 769
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 776,
+      "type": "IfcDoor",
+      "global_id": "0D_$p0wAwzAiO9T8rV8YxF",
+      "name": "V.L0.Door.Hall",
+      "values": {
+        "Representation": {
+          "id": 775
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 784,
+      "type": "IfcOpeningElement",
+      "global_id": "0apcLWmlFU4aDZSbrV7HSg",
+      "name": "V.L1.Door.Living",
+      "values": {
+        "Representation": {
+          "id": 783
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 790,
+      "type": "IfcDoor",
+      "global_id": "0nLCJDADkCUJzGKFHIc7qj",
+      "name": "V.L1.Door.Living",
+      "values": {
+        "Representation": {
+          "id": 789
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 798,
+      "type": "IfcOpeningElement",
+      "global_id": "1RwagQ0u9j2NBg3k4Sii5v",
+      "name": "V.L1.Door.BedSE",
+      "values": {
+        "Representation": {
+          "id": 797
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 804,
+      "type": "IfcDoor",
+      "global_id": "1QDwx3BStdA2oOWMd8Gluh",
+      "name": "V.L1.Door.BedSE",
+      "values": {
+        "Representation": {
+          "id": 803
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 812,
+      "type": "IfcOpeningElement",
+      "global_id": "0qdOFySWS97kmy2yV8m4L1",
+      "name": "V.L1.Door.BedNE",
+      "values": {
+        "Representation": {
+          "id": 811
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 818,
+      "type": "IfcDoor",
+      "global_id": "23lWyMm_FoQCEkqWbQuoJ$",
+      "name": "V.L1.Door.BedNE",
+      "values": {
+        "Representation": {
+          "id": 817
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 826,
+      "type": "IfcOpeningElement",
+      "global_id": "14qDsk7MexoViUIO36rTTo",
+      "name": "V.L1.Door.Hall",
+      "values": {
+        "Representation": {
+          "id": 825
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 832,
+      "type": "IfcDoor",
+      "global_id": "1AJBOkyXSvss1SHybFbSBQ",
+      "name": "V.L1.Door.Hall",
+      "values": {
+        "Representation": {
+          "id": 831
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 840,
+      "type": "IfcOpeningElement",
+      "global_id": "3JgnjjQfPlPmXnZVgLoLth",
+      "name": "V.L0.Door.Dining",
+      "values": {
+        "Representation": {
+          "id": 839
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 846,
+      "type": "IfcDoor",
+      "global_id": "3bbfRc6TAqBrBWJJN3q9tX",
+      "name": "V.L0.Door.Dining",
+      "values": {
+        "Representation": {
+          "id": 845
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 854,
+      "type": "IfcOpeningElement",
+      "global_id": "03$l_MeEnWh_RQwOTmL9V2",
+      "name": "V.L0.Door.Kitchen",
+      "values": {
+        "Representation": {
+          "id": 853
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 860,
+      "type": "IfcDoor",
+      "global_id": "1Kk2XcfKLJaE$Le3ogJCXg",
+      "name": "V.L0.Door.Kitchen",
+      "values": {
+        "Representation": {
+          "id": 859
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 868,
+      "type": "IfcOpeningElement",
+      "global_id": "2TbkN52afMc0lT$xpuAgFN",
+      "name": "V.L0.Door.DiningKitchen",
+      "values": {
+        "Representation": {
+          "id": 867
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 874,
+      "type": "IfcDoor",
+      "global_id": "0mcMVO$FmRnudlzvjaIRbF",
+      "name": "V.L0.Door.DiningKitchen",
+      "values": {
+        "Representation": {
+          "id": 873
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 882,
+      "type": "IfcOpeningElement",
+      "global_id": "0t3pebAe1XelrI4j1Wp4rY",
+      "name": "V.L0.Door.Bath1",
+      "values": {
+        "Representation": {
+          "id": 881
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 888,
+      "type": "IfcDoor",
+      "global_id": "1bnNvmyZZrYfJc4VVCYsGY",
+      "name": "V.L0.Door.Bath1",
+      "values": {
+        "Representation": {
+          "id": 887
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 896,
+      "type": "IfcOpeningElement",
+      "global_id": "2o4L9rfBnYL8zJrzjhU3jC",
+      "name": "V.L0.Door.Bath2",
+      "values": {
+        "Representation": {
+          "id": 895
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 902,
+      "type": "IfcDoor",
+      "global_id": "0ynWoZ9pAmNpcI3d4_MMeJ",
+      "name": "V.L0.Door.Bath2",
+      "values": {
+        "Representation": {
+          "id": 901
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 910,
+      "type": "IfcOpeningElement",
+      "global_id": "1Rhv65AMyOXRZyzMOxr4Vg",
+      "name": "V.L1.Door.BedNW",
+      "values": {
+        "Representation": {
+          "id": 909
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 916,
+      "type": "IfcDoor",
+      "global_id": "1cWFV25qy7yFrS5axVi_Pj",
+      "name": "V.L1.Door.BedNW",
+      "values": {
+        "Representation": {
+          "id": 915
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 924,
+      "type": "IfcOpeningElement",
+      "global_id": "2yew17WpcRVlEY168Wok_9",
+      "name": "V.L1.Door.Bath",
+      "values": {
+        "Representation": {
+          "id": 923
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 930,
+      "type": "IfcDoor",
+      "global_id": "2HoPUOgroD5c$2i5y9JFzH",
+      "name": "V.L1.Door.Bath",
+      "values": {
+        "Representation": {
+          "id": 929
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 938,
+      "type": "IfcOpeningElement",
+      "global_id": "0dgYN2lzn9v6h0E9EyWCqP",
+      "name": "V.L0.Window.LivingS",
+      "values": {
+        "Representation": {
+          "id": 937
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 944,
+      "type": "IfcWindow",
+      "global_id": "0flwRsm36MrnNyHmLYX8ls",
+      "name": "V.L0.Window.LivingS",
+      "values": {
+        "Representation": {
+          "id": 943
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 952,
+      "type": "IfcOpeningElement",
+      "global_id": "2zZO6fyoR9uEwM2f0qagX9",
+      "name": "V.L0.Window.LivingW",
+      "values": {
+        "Representation": {
+          "id": 951
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 958,
+      "type": "IfcWindow",
+      "global_id": "1ZQjLYYSDncKdCMAOpFHZA",
+      "name": "V.L0.Window.LivingW",
+      "values": {
+        "Representation": {
+          "id": 957
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 966,
+      "type": "IfcOpeningElement",
+      "global_id": "3aZLnvISQ9HxjX0YC$vxS6",
+      "name": "V.L0.Window.BedSE_S",
+      "values": {
+        "Representation": {
+          "id": 965
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 972,
+      "type": "IfcWindow",
+      "global_id": "1FiLRa25bAe8uCNRVBpkWn",
+      "name": "V.L0.Window.BedSE_S",
+      "values": {
+        "Representation": {
+          "id": 971
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 980,
+      "type": "IfcOpeningElement",
+      "global_id": "2La6S0FO0H3kp8QkTkdbH2",
+      "name": "V.L0.Window.BedSE_E",
+      "values": {
+        "Representation": {
+          "id": 979
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 986,
+      "type": "IfcWindow",
+      "global_id": "38qgkXuNJ$YggHW9xl9X$A",
+      "name": "V.L0.Window.BedSE_E",
+      "values": {
+        "Representation": {
+          "id": 985
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 994,
+      "type": "IfcOpeningElement",
+      "global_id": "0ipdAKdwEbQ9KSOYf_wsP0",
+      "name": "V.L0.Window.BedNE_E",
+      "values": {
+        "Representation": {
+          "id": 993
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1000,
+      "type": "IfcWindow",
+      "global_id": "2SUuWxI_VOM2cZ22Qb_VnD",
+      "name": "V.L0.Window.BedNE_E",
+      "values": {
+        "Representation": {
+          "id": 999
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1008,
+      "type": "IfcOpeningElement",
+      "global_id": "2qeGYKQu1Tj1IlziLDLq26",
+      "name": "V.L0.Window.BedNE_N",
+      "values": {
+        "Representation": {
+          "id": 1007
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1014,
+      "type": "IfcWindow",
+      "global_id": "1MuhElGEF6CpVCK_TumVNt",
+      "name": "V.L0.Window.BedNE_N",
+      "values": {
+        "Representation": {
+          "id": 1013
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1022,
+      "type": "IfcOpeningElement",
+      "global_id": "3P6fAH1jDkp41b72frZJwM",
+      "name": "V.L0.Window.HallS",
+      "values": {
+        "Representation": {
+          "id": 1021
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1028,
+      "type": "IfcWindow",
+      "global_id": "0yJfVGj_NWcIkKLrjrf_fP",
+      "name": "V.L0.Window.HallS",
+      "values": {
+        "Representation": {
+          "id": 1027
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1036,
+      "type": "IfcOpeningElement",
+      "global_id": "1xZBKm6zHpf7t3Q6ihITt2",
+      "name": "V.L0.Window.BathN",
+      "values": {
+        "Representation": {
+          "id": 1035
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1042,
+      "type": "IfcWindow",
+      "global_id": "0WZE087q$ZJ8JxeOvDDZWF",
+      "name": "V.L0.Window.BathN",
+      "values": {
+        "Representation": {
+          "id": 1041
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1050,
+      "type": "IfcOpeningElement",
+      "global_id": "03kf1zGIV5noIF6lOFafL5",
+      "name": "V.L0.Window.DiningW",
+      "values": {
+        "Representation": {
+          "id": 1049
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1056,
+      "type": "IfcWindow",
+      "global_id": "3bew41Daz7kWAkH9uMKSbK",
+      "name": "V.L0.Window.DiningW",
+      "values": {
+        "Representation": {
+          "id": 1055
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1064,
+      "type": "IfcOpeningElement",
+      "global_id": "39N_bAZzljgtlWv_xH7wiK",
+      "name": "V.L0.Window.DiningN",
+      "values": {
+        "Representation": {
+          "id": 1063
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1070,
+      "type": "IfcWindow",
+      "global_id": "0ctgHV_fhe3_V6qaQeI9jh",
+      "name": "V.L0.Window.DiningN",
+      "values": {
+        "Representation": {
+          "id": 1069
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1078,
+      "type": "IfcOpeningElement",
+      "global_id": "13jds3QqUO4g1JQZkSc$sc",
+      "name": "V.L0.Window.KitchenN",
+      "values": {
+        "Representation": {
+          "id": 1077
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1084,
+      "type": "IfcWindow",
+      "global_id": "3quf$CPu1JW74tQJcOxEy_",
+      "name": "V.L0.Window.KitchenN",
+      "values": {
+        "Representation": {
+          "id": 1083
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1092,
+      "type": "IfcOpeningElement",
+      "global_id": "0Zrv_IC4ctLBfOgWXhtMGN",
+      "name": "V.L1.Window.LivingS",
+      "values": {
+        "Representation": {
+          "id": 1091
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1098,
+      "type": "IfcWindow",
+      "global_id": "32QFefDT7DcFPZPCU6Hf$o",
+      "name": "V.L1.Window.LivingS",
+      "values": {
+        "Representation": {
+          "id": 1097
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1106,
+      "type": "IfcOpeningElement",
+      "global_id": "3sEuVRynF0NgF5IKTSYNB3",
+      "name": "V.L1.Window.LivingW",
+      "values": {
+        "Representation": {
+          "id": 1105
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1112,
+      "type": "IfcWindow",
+      "global_id": "3MXkmIMn4PY_iqhn3Te1vq",
+      "name": "V.L1.Window.LivingW",
+      "values": {
+        "Representation": {
+          "id": 1111
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1120,
+      "type": "IfcOpeningElement",
+      "global_id": "1CoGNm5zIxRuq2lDyPKYFG",
+      "name": "V.L1.Window.BedSE_S",
+      "values": {
+        "Representation": {
+          "id": 1119
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1126,
+      "type": "IfcWindow",
+      "global_id": "1xtsuSZScXL3pYdhjkHDzJ",
+      "name": "V.L1.Window.BedSE_S",
+      "values": {
+        "Representation": {
+          "id": 1125
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1134,
+      "type": "IfcOpeningElement",
+      "global_id": "3XBkDOwJrbzEGHa1XCaL$c",
+      "name": "V.L1.Window.BedSE_E",
+      "values": {
+        "Representation": {
+          "id": 1133
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1140,
+      "type": "IfcWindow",
+      "global_id": "1f$hGP_uqFqi_MBrW62ecZ",
+      "name": "V.L1.Window.BedSE_E",
+      "values": {
+        "Representation": {
+          "id": 1139
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1148,
+      "type": "IfcOpeningElement",
+      "global_id": "1Q3OiKqitD49rHJX10ApRJ",
+      "name": "V.L1.Window.BedNE_E",
+      "values": {
+        "Representation": {
+          "id": 1147
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1154,
+      "type": "IfcWindow",
+      "global_id": "1Eml3sTLKEQBGyVUsRuXt8",
+      "name": "V.L1.Window.BedNE_E",
+      "values": {
+        "Representation": {
+          "id": 1153
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1162,
+      "type": "IfcOpeningElement",
+      "global_id": "2h9VS6e$_HwZsJWlNNChpO",
+      "name": "V.L1.Window.BedNE_N",
+      "values": {
+        "Representation": {
+          "id": 1161
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1168,
+      "type": "IfcWindow",
+      "global_id": "038sjO24DiE66b0RDM9jjU",
+      "name": "V.L1.Window.BedNE_N",
+      "values": {
+        "Representation": {
+          "id": 1167
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1176,
+      "type": "IfcOpeningElement",
+      "global_id": "3AAejubTYTxyQJhhaEp51_",
+      "name": "V.L1.Window.HallS",
+      "values": {
+        "Representation": {
+          "id": 1175
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1182,
+      "type": "IfcWindow",
+      "global_id": "3xSfZhLMj5JNCjgcStz5x_",
+      "name": "V.L1.Window.HallS",
+      "values": {
+        "Representation": {
+          "id": 1181
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1190,
+      "type": "IfcOpeningElement",
+      "global_id": "1fsKC1TjGXufQn7rmsrG46",
+      "name": "V.L1.Window.BathN",
+      "values": {
+        "Representation": {
+          "id": 1189
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1196,
+      "type": "IfcWindow",
+      "global_id": "1S1JulXLxX6XrnMOO8d_hb",
+      "name": "V.L1.Window.BathN",
+      "values": {
+        "Representation": {
+          "id": 1195
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1204,
+      "type": "IfcOpeningElement",
+      "global_id": "0faNFXqnHHudtDixpBqIO9",
+      "name": "V.L1.Window.BedNW_W",
+      "values": {
+        "Representation": {
+          "id": 1203
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1210,
+      "type": "IfcWindow",
+      "global_id": "1vgyaL0nZCQspsargg$9he",
+      "name": "V.L1.Window.BedNW_W",
+      "values": {
+        "Representation": {
+          "id": 1209
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1218,
+      "type": "IfcOpeningElement",
+      "global_id": "3igUHiXxYQzgF5Tvxfz2LA",
+      "name": "V.L1.Window.BedNW_N",
+      "values": {
+        "Representation": {
+          "id": 1217
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    },
+    {
+      "id": 1224,
+      "type": "IfcWindow",
+      "global_id": "1XU4CQnW09FAqIPR1wgerV",
+      "name": "V.L1.Window.BedNW_N",
+      "values": {
+        "Representation": {
+          "id": 1223
+        },
+        "ObjectPlacement": {
+          "id": 13
+        }
+      }
+    }
+  ]
+}

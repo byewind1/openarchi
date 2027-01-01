@@ -89,7 +89,7 @@ fn same_transform_and_locked_snap_are_undoable_portable_and_excluded_from_elemen
     assert_eq!(editor.project.drawings.cad_sources.len(), 1);
     let path = f.0.join("project.json");
     storage::save(&editor.project, &path).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(raw["schema_version"], 35);
     let stored = raw["drawings"]["cad_sources"][0]["original"]["path"]
         .as_str()
@@ -432,4 +432,213 @@ fn display_levels_bound_curve_error_and_keep_full_precision_snap_vertices() {
         cad::snap(&doc, Some(worksheet), Point::new(5., 0.), 1e-6),
         Some(Point::new(5., 0.))
     );
+}
+
+#[test]
+fn cad_layer_mapping_persists_cas_provenance_and_tracks_source_replacement() {
+    let f = Fixture::new();
+    let source = f.source();
+    let data = source.data.as_ref().unwrap();
+    let expected: std::collections::BTreeMap<String, usize> = {
+        let mut counts = std::collections::BTreeMap::new();
+        for primitive in &data.primitives {
+            *counts.entry(primitive.layer.clone()).or_default() += 1;
+        }
+        counts
+    };
+    assert!(!expected.is_empty());
+    assert_eq!(source.layer_mapping.len(), expected.len());
+    for (layer, count) in &expected {
+        let mapping = source.mapped_layer(layer).unwrap();
+        assert_eq!(mapping.entity_count, *count);
+        assert_eq!(mapping.source_sha256, source.original.sha256);
+        assert_eq!(mapping.dxf_sha256, source.dxf.sha256);
+        assert_eq!(mapping.target.kind_label(), "Reference layer");
+        assert!(mapping.target.name().contains(layer));
+    }
+    let (mut doc, worksheet, _) = cad::attach(
+        &DrawingDocument::default(),
+        source.clone(),
+        None,
+        cad::Transform::default(),
+        true,
+    )
+    .unwrap();
+    let project = Project {
+        drawings: doc.clone(),
+        ..Default::default()
+    };
+    let bytes = JsonAdapter.export(&project).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        raw["drawings"]["cad_sources"][0]["layer_mapping"]["Survey"]["target"]["kind"]
+            == "reference_layer"
+    );
+    let reopened = JsonAdapter.import(&bytes).unwrap();
+    assert_eq!(
+        reopened.drawings.cad_sources[0].layer_mapping,
+        source.layer_mapping
+    );
+    assert_eq!(
+        reopened.drawings.cad_sources[0].layer_mapping["Survey"].entity_count,
+        expected["Survey"]
+    );
+    // Replacement refreshes the mapping while preserving the source/worksheet identity.
+    let path = f.0.join("replacement.dxf");
+    fs::write(&path, dxf().replace("8\nLabels", "8\nReviewNotes")).unwrap();
+    let replacement = cad::prepare(&path, None, &f.0.join("cache")).unwrap();
+    let id = doc.cad_sources[0].id.max(1);
+    let updated = cad::replace_source(&doc, id, replacement, true).unwrap();
+    assert_eq!(updated.cad_sources[0].id, id);
+    assert!(!updated.cad_sources[0].layer_mapping.contains_key("Labels"));
+    assert!(
+        updated.cad_sources[0]
+            .layer_mapping
+            .contains_key("ReviewNotes")
+    );
+    assert_eq!(
+        updated.cad_sources[0].layer_mapping["ReviewNotes"].source_sha256,
+        updated.cad_sources[0].original.sha256
+    );
+    assert_eq!(updated.cad_underlays[0].worksheet, worksheet);
+    // Explicit object-layer targets remain serializable for future native explode mapping.
+    doc.cad_sources[0]
+        .layer_mapping
+        .get_mut("Survey")
+        .unwrap()
+        .target = cad::LayerMappingTarget::ObjectLayer {
+        id: Some(12),
+        name: "CAD · object layer".into(),
+    };
+    let bytes = JsonAdapter
+        .export(&Project {
+            drawings: doc,
+            ..Default::default()
+        })
+        .unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        raw["drawings"]["cad_sources"][0]["layer_mapping"]["Survey"]["target"]["kind"],
+        "object_layer"
+    );
+    assert_eq!(
+        raw["drawings"]["cad_sources"][0]["layer_mapping"]["Survey"]["target"]["id"],
+        12
+    );
+}
+
+fn diff_dxf(extra_layer: bool, changed: bool, removed: bool) -> String {
+    let mut entities = String::from(
+        "0\nLINE\n5\nA\n8\nWall\n10\n0\n20\n0\n11\n10\n21\n0\n0\nLINE\n5\nB\n8\nWall\n10\n0\n20\n5\n11\n",
+    );
+    entities.push_str(if changed { "12" } else { "10" });
+    entities.push_str("\n21\n5\n0\nLINE\n5\nC\n8\n");
+    entities.push_str(if changed { "ChangedLayer" } else { "OldLayer" });
+    entities.push_str("\n10\n0\n20\n10\n11\n10\n21\n10\n");
+    if !removed {
+        entities.push_str("0\nLINE\n5\nE\n8\nRemoved\n10\n0\n20\n15\n11\n10\n21\n15\n");
+    }
+    if extra_layer {
+        entities.push_str("0\nLINE\n5\nD\n8\nNewLayer\n10\n0\n20\n20\n11\n10\n21\n20\n");
+    }
+    format!(
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{entities}0\nENDSEC\n0\nEOF\n"
+    )
+}
+
+#[test]
+fn source_update_diff_classifies_added_unchanged_and_conflict_by_source_anchor() {
+    use openarchi_core::{
+        drafting::{DraftingGeometry, DraftingSpec, DraftingStyle},
+        model::{Material, Shape},
+    };
+    let f = Fixture::new();
+    let old_path = f.0.join("old.dxf");
+    fs::write(&old_path, diff_dxf(false, false, false)).unwrap();
+    let old = cad::prepare(&old_path, None, &f.0.join("cache")).unwrap();
+    let new_path = f.0.join("new.dxf");
+    fs::write(&new_path, diff_dxf(true, true, true)).unwrap();
+    let new = cad::prepare(&new_path, None, &f.0.join("cache")).unwrap();
+    let old_data = old.data.as_ref().unwrap();
+    let anchor_b = old_data
+        .primitives
+        .iter()
+        .find(|p| p.points.first() == Some(&[0., 5.]))
+        .unwrap()
+        .identity
+        .clone();
+    let mut project = Project::default();
+    let native_id = project.add(
+        0,
+        Material::Concrete,
+        Shape::Drafting {
+            spec: DraftingSpec {
+                geometry: DraftingGeometry::Path {
+                    points: vec![Point::new(0., 5.), Point::new(10., 5.)],
+                    arcs: vec![None],
+                },
+                style: DraftingStyle::default(),
+                source_identity: Some(anchor_b.clone()),
+            },
+        },
+    );
+    let diff = cad::diff_sources(&old, &new, &project.elements, 7).unwrap();
+    assert_eq!(diff.source_id, 7);
+    assert_eq!(diff.added, 1);
+    assert_eq!(diff.unchanged, 1);
+    assert_eq!(diff.conflict, 3);
+    let b = diff
+        .entries
+        .iter()
+        .find(|entry| entry.anchor == anchor_b)
+        .unwrap();
+    assert_eq!(b.kind, cad::CadDiffKind::Conflict);
+    assert_eq!(b.reason, "changed_geometry");
+    assert_eq!(b.native_element_ids, vec![native_id]);
+    let added = diff
+        .entries
+        .iter()
+        .find(|entry| entry.kind == cad::CadDiffKind::Added)
+        .unwrap();
+    assert_eq!(added.layer, "NewLayer");
+    assert_eq!(added.reason, "new_in_replacement");
+    assert!(
+        diff.entries
+            .iter()
+            .any(|entry| entry.reason == "removed_in_replacement"
+                && entry.kind == cad::CadDiffKind::Conflict)
+    );
+    assert!(
+        diff.entries
+            .iter()
+            .any(|entry| entry.reason == "changed_layer")
+    );
+    assert!(diff.entries.iter().any(|entry| entry.reason == "unchanged"));
+    let (mut doc, worksheet, _) = cad::attach(
+        &DrawingDocument::default(),
+        old.clone(),
+        None,
+        cad::Transform::default(),
+        true,
+    )
+    .unwrap();
+    let id = doc.cad_sources[0].id.max(1);
+    let before_elements = project.elements.clone();
+    let (updated, returned) =
+        cad::replace_source_with_diff(&doc, id, new.clone(), true, &before_elements).unwrap();
+    assert_eq!(returned.source_id, id);
+    assert_eq!(returned.added, diff.added);
+    assert_eq!(returned.unchanged, diff.unchanged);
+    assert_eq!(returned.conflict, diff.conflict);
+    assert_eq!(returned.entries.len(), diff.entries.len());
+    assert_eq!(returned.entries, diff.entries);
+    assert_eq!(updated.cad_sources[0].original.sha256, new.original.sha256);
+    assert_eq!(
+        updated.cad_sources[0].layer_mapping.len(),
+        new.layer_mapping.len()
+    );
+    assert_eq!(updated.cad_underlays[0].worksheet, worksheet);
+    // Dummy mutations only check the diff is read-only over elements.
+    doc.cad_underlays[0].fade = 12;
+    assert_eq!(project.elements, before_elements);
 }

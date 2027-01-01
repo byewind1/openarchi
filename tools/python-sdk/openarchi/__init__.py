@@ -5,7 +5,7 @@ import os
 import re
 from types import SimpleNamespace
 
-__version__ = '0.4.0'
+__version__ = '0.5.0'
 
 KEY = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,63}')
 
@@ -245,6 +245,7 @@ class Proposal:
         self.update_policy = None
         self.allowed_scopes = None
         self.mass = SimpleNamespace(rectangle=self.rectangle, polygon=self.polygon)
+        self.morph = SimpleNamespace(mesh=self.morph_mesh)
         self.wall = SimpleNamespace(segment=self.wall_segment, rectangle=self.wall_rectangle,
                                     arc=self.wall_arc, chain=self.wall_chain)
         self.slab = SimpleNamespace(rectangle=self.slab_rectangle, polygon=self.slab_polygon,
@@ -409,6 +410,45 @@ class Proposal:
             'type': 'concept_mass', 'outline': _points(outline),
             'holes': [_points(h) for h in holes], 'height': height,
             'bottom_offset': bottom_offset},
+            semantic_key=semantic_key, scope=scope, manual_lock=manual_lock)
+
+    def morph_mesh(self, *, key, vertices, faces, story=None, layer=0, material='concrete',
+                   semantic_key=None, scope=None, manual_lock=False):
+        """Create one closed authored Morph mesh from vertex triples and triangle faces.
+
+        `vertices` are `[x, y, z]` metres relative to the owning story; `faces`
+        are zero-based `[a, b, c]` triples with outward orientation. The host
+        still validates the closed 2-manifold shell before commit.
+        """
+        self._v2()
+        if not isinstance(vertices, (list, tuple)) or not 4 <= len(vertices) <= 512:
+            raise ValueError('vertices must contain 4..512 [x, y, z] triples')
+        parsed_vertices = []
+        for vertex in vertices:
+            if not isinstance(vertex, (list, tuple)) or len(vertex) != 3:
+                raise ValueError('each vertex must be an [x, y, z] triple')
+            x, y, z = vertex
+            if not (_finite(x) and _finite(y) and _finite(z)):
+                raise ValueError('vertex coordinates must be finite')
+            parsed_vertices.append([float(x), float(y), float(z)])
+        if not isinstance(faces, (list, tuple)) or not 4 <= len(faces) <= 1024:
+            raise ValueError('faces must contain 4..1024 [a, b, c] triples')
+        parsed_faces = []
+        for face in faces:
+            if not isinstance(face, (list, tuple)) or len(face) != 3:
+                raise ValueError('each face must be an [a, b, c] triple')
+            indices = []
+            for index in face:
+                if (not isinstance(index, int) or isinstance(index, bool)
+                        or not 0 <= index < len(parsed_vertices)):
+                    raise ValueError('face indices must be integers within the vertex list')
+                indices.append(index)
+            if len(set(indices)) != 3:
+                raise ValueError('each face must reference three distinct vertices')
+            parsed_faces.append(indices)
+        return self._geometry(key, story, layer, material, {
+            'type': 'morph', 'spec': {
+                'vertices': parsed_vertices, 'faces': parsed_faces}},
             semantic_key=semantic_key, scope=scope, manual_lock=manual_lock)
 
     # -- v2: architectural core -------------------------------------------

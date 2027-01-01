@@ -70,6 +70,8 @@ impl IfcExportOptions {
     }
 }
 
+pub const IFC_HANDOFF_NOTICE: &str = "Design handoff reference model only (IFC4); not a statutory construction drawing or code-approved deliverable.";
+
 /// Honest, auditable export receipt. Serialisable so an acceptance run can
 /// persist it next to the exported `.ifc` file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -82,6 +84,12 @@ pub struct IfcExportReceipt {
     pub storey_count: usize,
     pub space_count: usize,
     pub surface_style_count: usize,
+    /// Read-only architectural audit summary at export time.
+    pub audit_score: u32,
+    pub error_count: usize,
+    pub warning_count: usize,
+    /// Explicit notice stating this export is a reference handoff model only.
+    pub handoff_notice: String,
     /// Whether the built-in validator accepted the emitted text.
     #[serde(rename = "validation_passed")]
     pub validation_passed: bool,
@@ -148,6 +156,33 @@ pub fn export_project_to_ifc4(
     let space_count = *type_counts.get("IFCSPACE").unwrap_or(&0);
     let story_count = *type_counts.get("IFCBUILDINGSTOREY").unwrap_or(&0);
     let validation = validate_ifc4_text(&text).map_err(IfcExportError::ValidationFailed)?;
+    let audit_params = crate::oadp::audit::AuditArchitectureParams {
+        target: crate::automation::Target {
+            instance_id: "ifc_export".into(),
+            project_id: "ifc_export".into(),
+            document_session_id: 0,
+        },
+        expected_revision: 0,
+        story: None,
+        dimensions: None,
+        rule_pack: None,
+        max_issues: Some(200),
+    };
+    let (audit_score, error_count, warning_count) =
+        match crate::oadp::audit::audit_architecture(project, 0, &audit_params) {
+            Ok(report) => (
+                report["overall_score"].as_u64().unwrap_or(0) as u32,
+                report
+                    .pointer("/summary/error_count")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize,
+                report
+                    .pointer("/summary/warning_count")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize,
+            ),
+            Err(_) => (0, 0, 0),
+        };
     let receipt = IfcExportReceipt {
         file_name: options.resolved_file_name(),
         total_entities: exporter.step.entities.len(),
@@ -155,6 +190,10 @@ pub fn export_project_to_ifc4(
         storey_count: story_count,
         space_count,
         surface_style_count,
+        audit_score,
+        error_count,
+        warning_count,
+        handoff_notice: IFC_HANDOFF_NOTICE.into(),
         validation_passed: true,
         warnings: exporter.warnings,
         bytes_written: text.len(),
@@ -857,10 +896,147 @@ impl<'a> Exporter<'a> {
         let guid = format!("'{}'", global_id(&self.seed, ifc_type, element.id));
         let name = escape(&element.name);
         let rep = shape.map_or_else(|| "$".to_string(), |id| format!("#{id}"));
-        self.step.add(format!(
+        let product_id = self.step.add(format!(
             "{ifc_type}({guid},$,{name},$,$,#{place},{rep},{extra})",
             place = self.element_place
-        ))
+        ));
+        self.emit_element_property_sets(element, product_id);
+        product_id
+    }
+
+    fn wall_is_external(&self, element: &Element) -> bool {
+        if let Some(sk) = element.semantic_key.as_deref() {
+            if sk.starts_with("cmp.ext.") {
+                return true;
+            }
+            if sk.starts_with("cmp.int.") {
+                return false;
+            }
+        }
+        if let Some(cf) = &element.compiled_from {
+            if cf.edge_id.starts_with("ext:") {
+                return true;
+            }
+            if cf.edge_id.starts_with("int:") {
+                return false;
+            }
+        }
+        let Shape::Wall { start, end, .. } = element.shape else {
+            return false;
+        };
+        let slabs: Vec<&Element> = self
+            .project
+            .elements
+            .iter()
+            .filter(|e| {
+                e.story == element.story
+                    && e.worksheet.is_none()
+                    && e.scope.as_deref() != Some("site")
+                    && matches!(e.shape, Shape::Slab { .. })
+            })
+            .collect();
+        if slabs.is_empty() {
+            return true;
+        }
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let len = dx.hypot(dy);
+        if !len.is_finite() || len <= 1e-6 {
+            return true;
+        }
+        let mx = 0.5 * (start.x + end.x);
+        let my = 0.5 * (start.y + end.y);
+        let nx = -dy / len;
+        let ny = dx / len;
+        let in_slab = |pt: [f64; 2]| -> bool {
+            slabs.iter().any(|s| {
+                let poly: Vec<[f64; 2]> = match (&s.shape, &s.slab_contour) {
+                    (Shape::Slab { .. }, Some(contour)) => {
+                        contour.points.iter().map(|p| [p.x, p.y]).collect()
+                    }
+                    (Shape::Slab { min, max, .. }, None) => vec![
+                        [min.x, min.y],
+                        [max.x, min.y],
+                        [max.x, max.y],
+                        [min.x, max.y],
+                    ],
+                    _ => return false,
+                };
+                crate::site::point_inside_or_on_polygon(pt, &poly, 1e-6)
+            })
+        };
+        !(in_slab([mx + nx * 0.4, my + ny * 0.4]) && in_slab([mx - nx * 0.4, my - ny * 0.4]))
+    }
+
+    fn emit_element_property_sets(&mut self, element: &Element, product_id: u64) {
+        // Standard Pset_WallCommon for walls
+        if let Shape::Wall { thickness, .. } = element.shape {
+            let is_external = self.wall_is_external(element);
+            let load_bearing = element.material == crate::model::Material::Concrete
+                || thickness >= 0.20
+                || element.scope.as_deref() == Some("structure");
+            let ext_val = if is_external { ".T." } else { ".F." };
+            let lb_val = if load_bearing { ".T." } else { ".F." };
+            let p_ext = self.step.add(format!(
+                "IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN({ext_val}),$)"
+            ));
+            let p_lb = self.step.add(format!(
+                "IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN({lb_val}),$)"
+            ));
+            let pset_guid = format!(
+                "'{}'",
+                global_id(&self.seed, "PSET_WALL_COMMON", element.id)
+            );
+            let pset_id = self.step.add(format!(
+                "IFCPROPERTYSET({pset_guid},$,'Pset_WallCommon',$,(#{p_ext},#{p_lb}))"
+            ));
+            let rel_guid = format!(
+                "'{}'",
+                global_id(&self.seed, "REL_PSET_WALL_COMMON", element.id)
+            );
+            self.step.add(format!(
+                "IFCRELDEFINESBYPROPERTIES({rel_guid},$,$,$,(#{product_id}),#{pset_id})"
+            ));
+        }
+
+        // OpenArchi_DesignIntent for elements carrying semantic_key / scope / compiled_from
+        let mut intent_props: Vec<u64> = Vec::new();
+        if let Some(sk) = &element.semantic_key {
+            intent_props.push(self.step.add(format!(
+                "IFCPROPERTYSINGLEVALUE('semantic_key',$,IFCLABEL({}),$)",
+                escape(sk)
+            )));
+        }
+        if let Some(scope) = &element.scope {
+            intent_props.push(self.step.add(format!(
+                "IFCPROPERTYSINGLEVALUE('scope',$,IFCLABEL({}),$)",
+                escape(scope)
+            )));
+        }
+        if let Some(cf) = &element.compiled_from {
+            let val = format!("{}:{}", cf.zone_keys.join("+"), cf.edge_id);
+            intent_props.push(self.step.add(format!(
+                "IFCPROPERTYSINGLEVALUE('compiled_from',$,IFCLABEL({}),$)",
+                escape(&val)
+            )));
+        }
+        if !intent_props.is_empty() {
+            let pset_guid = format!(
+                "'{}'",
+                global_id(&self.seed, "PSET_DESIGN_INTENT", element.id)
+            );
+            let prop_refs = refs(&intent_props);
+            let pset_id = self.step.add(format!(
+                "IFCPROPERTYSET({pset_guid},$,'OpenArchi_DesignIntent',$,{prop_refs})"
+            ));
+            let rel_guid = format!(
+                "'{}'",
+                global_id(&self.seed, "REL_PSET_DESIGN_INTENT", element.id)
+            );
+            self.step.add(format!(
+                "IFCRELDEFINESBYPROPERTIES({rel_guid},$,$,$,(#{product_id}),#{pset_id})"
+            ));
+        }
     }
 
     fn emit_opening(&mut self, opening: &Element, contained: &mut BTreeMap<u32, Vec<u64>>) {
@@ -936,6 +1112,7 @@ impl<'a> Exporter<'a> {
             height = num(*height),
             width = num(*width)
         ));
+        self.emit_element_property_sets(opening, element_id);
 
         if let Some(host_product) = self.product_by_element.get(host_wall).copied() {
             let voids_guid = format!(
@@ -1778,7 +1955,24 @@ fn check_step_literals(args: &str) -> Result<(), String> {
             }
             continue;
         }
-        if ch == '(' || ch == ')' || ch == ',' || ch.is_whitespace() {
+        if ch == '(' {
+            if !current.is_empty() {
+                // Allow STEP typed-value wrappers such as IFCBOOLEAN(.T.) or IFCLABEL('...').
+                if current.starts_with("IFC")
+                    && current.len() >= 4
+                    && current
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                {
+                    current.clear();
+                } else {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if ch == ')' || ch == ',' || ch.is_whitespace() {
             if !current.is_empty() {
                 tokens.push(std::mem::take(&mut current));
             }
@@ -1907,6 +2101,7 @@ fn entity_has_global_id(ty: &str) -> bool {
             | "IFCSPACE"
             | "IFCBUILDINGELEMENTPROXY"
             | "IFCGRID"
+            | "IFCPROPERTYSET"
     ) || ty.starts_with("IFCREL")
 }
 

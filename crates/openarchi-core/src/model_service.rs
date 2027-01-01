@@ -389,6 +389,8 @@ impl Editor {
         .map_err(|d| crate::geometry_validation::compatibility_message(&d))
     }
     /// A finite read scope over this Editor's single authoritative Project.
+    /// Always re-verifies all inputs; use this for previews, validation,
+    /// export, audit and any read that might see in-place edits.
     pub fn with_geometry_read<T>(
         &self,
         read: impl FnOnce(&mut crate::derivation_cache::GeometryRead<'_>) -> T,
@@ -402,6 +404,28 @@ impl Editor {
             )
         })?;
         let mut scope = cache.read(&self.project, self.revision, self.document_session())?;
+        Ok(read(&mut scope))
+    }
+    /// Explicit reuse entry for high-frequency rendering of the authoritative
+    /// model. The caller must have proven there is no preview and no in-place
+    /// drag/draft editing `project`; otherwise inputs would not be rechecked.
+    pub fn with_unchanged_geometry_read<T>(
+        &self,
+        read: impl FnOnce(&mut crate::derivation_cache::GeometryRead<'_>) -> T,
+    ) -> Result<T, crate::derived_geometry::GeometryDiagnostic> {
+        let mut cache = self.derivation_cache.try_borrow_mut().map_err(|_| {
+            crate::derived_geometry::GeometryDiagnostic::error(
+                0,
+                "GEOMETRY_READ_BUSY",
+                "cache",
+                "Use the current geometry read scope for nested queries",
+            )
+        })?;
+        let mut scope = cache.read_reusing_unchanged_snapshot(
+            &self.project,
+            self.revision,
+            self.document_session(),
+        )?;
         Ok(read(&mut scope))
     }
     pub fn geometry_source(
@@ -1014,6 +1038,36 @@ impl Editor {
     ) -> Result<PreparedChange, ChangeError> {
         self.prepare_change_admitted(expected_revision, commands, false, None)
     }
+    /// Prepare a fully validated replacement candidate as one registered command.
+    /// Used by proposal compilers that already validated the complete Project.
+    pub fn prepare_project_replacement(
+        &self,
+        expected_revision: u64,
+        after: Project,
+    ) -> Result<PreparedChange, ChangeError> {
+        if expected_revision != self.revision {
+            return Err(error(
+                "REVISION_CONFLICT",
+                "Model changed before preparation",
+            ));
+        }
+        if after == self.project {
+            return Err(error("NO_CHANGE", "Batch has no model difference"));
+        }
+        crate::governance::validate_semantic_key_uniqueness(&after).map_err(governance_error)?;
+        Ok(PreparedChange {
+            session: self.document_session(),
+            base_revision: self.revision,
+            before: self.project.clone(),
+            after,
+            commands: vec![ModelCommand::ChangeSet],
+            batch_input: None,
+            resolved_references: BTreeMap::new(),
+            recovery_admission: false,
+            conditions_admission: false,
+            cited_admission: None,
+        })
+    }
     pub fn prepare_rule_change(
         &self,
         expected_revision: u64,
@@ -1132,6 +1186,7 @@ impl Editor {
                     | ModelCommand::MassSpaces { .. }
                     | ModelCommand::DesignProcess { .. }
                     | ModelCommand::SetStoryElevation { .. }
+                    | ModelCommand::AddStory { .. }
                     | ModelCommand::SetSiteContext { .. }
                     | ModelCommand::Terrain { .. }
                     | ModelCommand::Program { .. }

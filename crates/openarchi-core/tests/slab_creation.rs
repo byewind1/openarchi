@@ -51,7 +51,10 @@ fn rotated_slab_three_points_preview_exact_footprint_height_history_and_disk() {
         Shape::Slab {
             min: p(0., -3.),
             max: p(7., 4.),
-            thickness: 0.3
+            thickness: 0.3,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         }
     );
     assert!((slab.area() - 25.).abs() < 1e-4);
@@ -207,7 +210,10 @@ fn rectangular_slab_keeps_legacy_shape_and_rejects_locked_layer_atomically() {
         Shape::Slab {
             min: p(0., 0.),
             max: p(4., 3.),
-            thickness: 0.22
+            thickness: 0.22,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         }
     );
     e.undo();

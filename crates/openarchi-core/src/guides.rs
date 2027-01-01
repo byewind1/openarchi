@@ -1148,6 +1148,9 @@ mod tests {
                 min: p(0., 0.),
                 max: p(6., 4.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         let slab = project.elements.iter().find(|e| e.id == id).unwrap();

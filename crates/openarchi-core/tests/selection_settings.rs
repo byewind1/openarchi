@@ -27,6 +27,9 @@ fn fixture() -> Editor {
             min: Point::new(0., 4.),
             max: Point::new(4., 8.),
             thickness: 0.25,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     Editor::new(p)
@@ -155,6 +158,9 @@ fn selection_settings_slab_elevation_does_not_copy_first_contour() {
                 min: Point::new(x, 0.),
                 max: Point::new(x + 4., 4.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
     }

@@ -379,6 +379,9 @@ fn two_storey_villa() -> Project {
             min: Point::new(-0.5, -0.5),
             max: Point::new(12.5, 9.5),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     // Column grid.
@@ -430,6 +433,9 @@ fn two_storey_villa() -> Project {
             min: Point::new(-0.5, -0.5),
             max: Point::new(12.5, 9.5),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     // Perimeter walls.

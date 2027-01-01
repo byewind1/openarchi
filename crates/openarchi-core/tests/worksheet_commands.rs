@@ -208,6 +208,7 @@ fn worksheet_removal_protects_elements_images_cad_active_view_and_trace() {
         parsed: blob,
         linked_path: "synthetic.dxf".into(),
         report: Report::default(),
+        layer_mapping: Default::default(),
         data: None,
         load_error: None,
     });

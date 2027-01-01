@@ -755,6 +755,8 @@ mod quantified_check_product_path {
                         holes: vec![],
                         height: 5.,
                         bottom_offset: 0.,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );
@@ -976,6 +978,8 @@ mod quantified_check_product_path {
                         holes: vec![],
                         height: 3.,
                         bottom_offset: 0.,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );
@@ -1076,8 +1080,7 @@ mod quantified_check_product_path {
             let reopened = Editor::from_stored_document(&input_path).unwrap();
             assert_eq!(reopened.project, after);
             assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&input_path).unwrap())
-                    .unwrap()["schema_version"],
+                storage::load_json_value(&input_path).unwrap()["schema_version"],
                 23
             );
             drop(app);

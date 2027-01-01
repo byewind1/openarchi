@@ -327,6 +327,10 @@ fn calculate(input: &Input, cancel: &AtomicBool, progress: &AtomicUsize) -> Resu
         if cancel.load(Ordering::Acquire) {
             return Err("Job cancelled".into());
         }
+        if e.is_excluded_from_gfa() {
+            progress.store(i + 1, Ordering::Release);
+            continue;
+        }
         let (a, v) = crate::diagrams::quantities(e);
         let t = if matches!(e.shape, Shape::Zone { .. }) {
             &mut report.zones
@@ -718,9 +722,9 @@ impl Jobs {
                         .map_err(|e| e.to_string())?
                         .len(),
                 )
-                .ok_or("Project exceeds 32 MB demo limit")?;
+                .ok_or("Project exceeds 1 GB limit")?;
             if bytes as u64 > crate::storage::MAX_PROJECT_BYTES {
-                return Err("Project exceeds 32 MB demo limit".into());
+                return Err("Project exceeds 1 GB limit".into());
             }
             records.push(record);
         }

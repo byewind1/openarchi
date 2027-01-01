@@ -90,6 +90,28 @@ mod service {
         RenderViewSnapshot(RenderViewSnapshotWire),
         #[serde(rename = "get_design_brief")]
         GetDesignBrief(GetDesignBriefParams),
+        #[serde(rename = "oa_inspect_design_context")]
+        OaInspectDesignContext(crate::oadp::context::InspectContextParams),
+        #[serde(rename = "oa_propose_zone_layout")]
+        OaProposeZoneLayout(crate::oadp::zone_layout::ProposeZoneLayoutParams),
+        #[serde(rename = "oa_apply_semantic_edit")]
+        OaApplySemanticEdit(crate::oadp::semantic_edit::ApplySemanticEditParams),
+        #[serde(rename = "oa_define_program_graph")]
+        OaDefineProgramGraph(crate::oadp::program_graph::DefineProgramGraphParams),
+        #[serde(rename = "oa_manage_design_locks")]
+        OaManageDesignLocks(crate::oadp::locks::ManageDesignLocksParams),
+        #[serde(rename = "oa_lowlevel_catalog_exec")]
+        OaLowlevelCatalogExec(crate::oadp::lowlevel::LowlevelCatalogExecParams),
+        #[serde(rename = "oa_audit_architecture")]
+        OaAuditArchitecture(crate::oadp::audit::AuditArchitectureParams),
+        #[serde(rename = "oa_capture_annotated_view")]
+        OaCaptureAnnotatedView(crate::oadp::annotated_view::CaptureAnnotatedViewParams),
+        #[serde(rename = "oa_define_site_envelope")]
+        OaDefineSiteEnvelope(crate::oadp::site_envelope::DefineSiteEnvelopeParams),
+        #[serde(rename = "oa_explore_branches")]
+        OaExploreBranches(crate::oadp::branches::ExploreBranchesParams),
+        #[serde(rename = "oa_compile_zones_to_bim")]
+        OaCompileZonesToBim(crate::oadp::compile::CompileZonesToBimParams),
         #[serde(rename = "set_element_governance")]
         SetElementGovernance(SetElementGovernanceParams),
         #[serde(rename = "manage_branches")]
@@ -104,6 +126,8 @@ mod service {
         PreparePublication(crate::publication_api::Prepare),
         #[serde(rename = "query_cameras")]
         QueryCameras(crate::viewpoint_api::Query),
+        #[serde(rename = "query_viewport_camera")]
+        QueryViewportCamera(crate::viewpoint_api::QueryViewportCamera),
         #[serde(rename = "prepare_camera_change")]
         PrepareCamera(crate::viewpoint_api::Prepare),
         #[serde(rename = "query_viewpoints")]
@@ -301,6 +325,10 @@ mod service {
         params: ManageBranchesParams,
         reply: SyncSender<Value>,
     }
+    pub struct ExploreBranchPending {
+        params: crate::oadp::branches::ExploreBranchesParams,
+        reply: SyncSender<Value>,
+    }
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct GsmEmpty {}
@@ -386,10 +414,14 @@ mod service {
         pub files: Vec<FilePending>,
         pub workbench_pending: Vec<WorkbenchPending>,
         branch_ops: Vec<BranchPending>,
+        explore_branch_ops: Vec<ExploreBranchPending>,
+        /// Latest derived desktop viewport camera snapshot; never persisted.
+        viewport_camera: Option<crate::viewpoint_api::ViewportCamera>,
         /// Latest derived presentation effect; no second project or history.
         pub worksheet_navigation_effects:
             Option<crate::application_host::worksheet_navigation::WorksheetNavigationEffects>,
         workbench_receipts: std::collections::HashMap<String, WorkbenchReceipt>,
+        idempotency_receipts: std::collections::HashMap<(String, String), (String, Value)>,
         pub documents: Vec<(crate::automation_change::Recover, SyncSender<Value>)>,
         service: ReadService,
         changes: std::rc::Rc<std::cell::RefCell<crate::automation_change::ChangeService>>,
@@ -1463,6 +1495,9 @@ mod service {
         pub fn set_wake(&mut self, wake: impl Fn() + Send + Sync + 'static) {
             *self.wake.lock().expect("automation wake lock") = Some(Arc::new(wake));
         }
+        pub fn set_viewport_camera(&mut self, camera: crate::viewpoint_api::ViewportCamera) {
+            self.viewport_camera = Some(camera);
+        }
         pub fn changes(
             &mut self,
         ) -> std::cell::RefMut<'_, crate::automation_change::ChangeService> {
@@ -1630,8 +1665,11 @@ mod service {
                 files: vec![],
                 workbench_pending: vec![],
                 branch_ops: vec![],
+                explore_branch_ops: vec![],
+                viewport_camera: None,
                 worksheet_navigation_effects: None,
                 workbench_receipts: Default::default(),
+                idempotency_receipts: Default::default(),
                 documents: vec![],
                 changes: std::rc::Rc::new(std::cell::RefCell::new(changes)),
                 service: ReadService::new(identity),
@@ -1680,8 +1718,11 @@ mod service {
                 files: vec![],
                 workbench_pending: vec![],
                 branch_ops: vec![],
+                explore_branch_ops: vec![],
+                viewport_camera: None,
                 worksheet_navigation_effects: None,
                 workbench_receipts: Default::default(),
+                idempotency_receipts: Default::default(),
                 documents: vec![],
                 changes,
                 service: ReadService::new(identity),
@@ -1806,7 +1847,8 @@ mod service {
                 if self.bound_file.as_deref() != Some(path.as_path()) {
                     return json!({"error":{"code":"FILE_SCOPE_VIOLATION"}});
                 }
-                return match crate::storage::load_document(&path) {
+                let store = crate::storage::default_storage();
+                return match crate::storage::ProjectStorage::load_document(&store, &path) {
                     Err(message) => json!({"error":{"code":"FILE_INVALID","message":message}}),
                     Ok((project, version, identity)) => {
                         host.document.editor = Editor::new(project);
@@ -1832,14 +1874,16 @@ mod service {
                     return json!({"error":{"code":"FILE_SAVE_FAILED","message":message}});
                 }
             };
-            if let Err(message) = crate::storage::save_document(
+            let store = crate::storage::default_storage();
+            if let Err(message) = crate::storage::ProjectStorage::save_document(
+                &store,
                 &snapshot,
                 &path,
                 host.document.editor.project_identity(),
             ) {
                 return json!({"error":{"code":"FILE_SAVE_FAILED","message":message}});
             }
-            let version = match crate::storage::FileVersion::read(&path) {
+            let version = match crate::storage::ProjectStorage::file_version(&store, &path) {
                 Ok(version) => version,
                 Err(message) => {
                     return json!({"error":{"code":"FILE_SAVE_FAILED","message":message}});
@@ -1881,6 +1925,90 @@ mod service {
             );
             self.dispatch_host_workbench(host);
             self.dispatch_host_branches(host);
+            self.dispatch_host_explore_branches(host);
+        }
+        fn dispatch_host_explore_branches(
+            &mut self,
+            host: &mut crate::application_host::ApplicationHost,
+        ) {
+            if self.explore_branch_ops.is_empty() {
+                return;
+            }
+            for pending in std::mem::take(&mut self.explore_branch_ops) {
+                let p = pending.params;
+                let is_promote_write = matches!(
+                    p.action,
+                    crate::oadp::branches::ExploreBranchAction::Promote
+                ) && !p.dry_run;
+                let is_state_write = matches!(
+                    p.action,
+                    crate::oadp::branches::ExploreBranchAction::Switch
+                        | crate::oadp::branches::ExploreBranchAction::Discard
+                        | crate::oadp::branches::ExploreBranchAction::Promote
+                ) && !p.dry_run;
+                let hash = format!(
+                    "{:x}",
+                    Sha256::digest(
+                        serde_json::to_vec(&(
+                            format!("{:?}", p.action),
+                            &p.name,
+                            &p.from_branch,
+                            p.to_base,
+                        ))
+                        .unwrap_or_default()
+                    )
+                );
+                let idem_key = is_promote_write
+                    .then(|| p.idempotency_key.clone())
+                    .flatten();
+                let response = if let Some(key) = &idem_key
+                    && let Some((prev_hash, prev_resp)) = self
+                        .idempotency_receipts
+                        .get(&("oa_explore_branches".to_owned(), key.clone()))
+                {
+                    if prev_hash == &hash {
+                        prev_resp.clone()
+                    } else {
+                        crate::oadp::SteeringError::new(
+                            "IDEMPOTENCY_KEY_CONFLICT",
+                            format!("idempotency_key {key:?} was already used with a different promote payload"),
+                            "Use a fresh idempotency_key for a new branch promotion",
+                        )
+                        .to_error_json()
+                    }
+                } else {
+                    let before_target = self.service.target(&host.document.editor);
+                    let before_revision = host.document.editor.revision;
+                    match crate::oadp::branches::explore_branches(host, &p) {
+                        Ok(mut val) => {
+                            if let Some(obj) = val.as_object_mut() {
+                                obj.insert(
+                                    "target".into(),
+                                    json!(self.service.target(&host.document.editor)),
+                                );
+                            }
+                            let resp = json!({"result": val});
+                            if is_state_write {
+                                self.changes.borrow_mut().finish_owned_file(
+                                    &before_target,
+                                    before_revision,
+                                    &host.document.editor,
+                                    &resp,
+                                );
+                            }
+                            if let Some(key) = idem_key {
+                                self.idempotency_receipts.insert(
+                                    ("oa_explore_branches".to_owned(), key),
+                                    (hash, resp.clone()),
+                                );
+                            }
+                            resp
+                        }
+                        Err(err) => err.to_error_json(),
+                    }
+                };
+                let _ = pending.reply.try_send(response);
+            }
         }
         fn dispatch_host_branches(&mut self, host: &mut crate::application_host::ApplicationHost) {
             if self.branch_ops.is_empty() {
@@ -2290,7 +2418,11 @@ mod service {
                                     let response = crate::gsm::catalog::response(&request, &c)?;
                                     if let Some(shared) = shared {
                                         if let Ok(mut state) = shared.lock() {
-                                            *state = Some(Arc::new(c));
+                                            let merged = crate::gsm::catalog::merge_resident(
+                                                state.take(),
+                                                Arc::new(c),
+                                            );
+                                            *state = Some(merged);
                                         }
                                     }
                                     Ok(response)
@@ -2727,6 +2859,556 @@ mod service {
                         let _ = pending.reply.try_send(response);
                         continue;
                     }
+                    Request::OaInspectDesignContext(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            let (active_branch, branch_count) = match &branch_info {
+                                Some((active, count)) => (active.as_deref(), *count),
+                                None => (None, 0),
+                            };
+                            match crate::oadp::context::inspect_context(
+                                &editor.project,
+                                editor.revision,
+                                &p,
+                                active_branch,
+                                branch_count,
+                            ) {
+                                Ok(val) => json!({"result": val}),
+                                Err(err) => err.to_error_json(),
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaProposeZoneLayout(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::oadp::zone_layout::propose_zone_layout(editor, &p) {
+                                Ok(val) => json!({"result": val}),
+                                Err(err) => err.to_error_json(),
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaDefineProgramGraph(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if !p.dry_run
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(
+                                        &p.spaces,
+                                        &p.relations,
+                                        &p.zoning_limits,
+                                        &p.structural_intent,
+                                    ))
+                                    .unwrap_or_default()
+                                )
+                            );
+                            let idem_key =
+                                (!p.dry_run).then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_define_program_graph".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different payload"),
+                                        "Reuse the original payload to inspect the prior result, or choose a new idempotency_key",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::program_graph::apply_program_graph(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if !p.dry_run {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_define_program_graph".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaManageDesignLocks(p) => {
+                        let is_write =
+                            !matches!(p.action, crate::oadp::locks::LockAction::List) && !p.dry_run;
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if is_write
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(
+                                        format!("{:?}", p.action),
+                                        &p.lock_id,
+                                        &p.kind,
+                                        &p.owner,
+                                        &p.lock_target,
+                                        &p.reason,
+                                    ))
+                                    .unwrap_or_default()
+                                )
+                            );
+                            let idem_key = is_write.then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_manage_design_locks".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different payload"),
+                                        "Use a fresh idempotency_key for a new lock operation",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::locks::manage_locks(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if is_write {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_manage_design_locks".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaLowlevelCatalogExec(p) => {
+                        let is_write = matches!(
+                            p.action,
+                            crate::oadp::lowlevel::LowlevelAction::ExecuteBatch
+                        ) && !p.dry_run;
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if is_write
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(&p.allowed_scopes, p.steps.len()))
+                                        .unwrap_or_default()
+                                )
+                            );
+                            let idem_key = is_write.then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_lowlevel_catalog_exec".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different batch"),
+                                        "Use a fresh idempotency_key for a new batch",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::lowlevel::execute(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if is_write {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_lowlevel_catalog_exec".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaAuditArchitecture(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::oadp::audit::audit_architecture(
+                                &editor.project,
+                                editor.revision,
+                                &p,
+                            ) {
+                                Ok(val) => json!({"result": val}),
+                                Err(err) => err.to_error_json(),
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaCaptureAnnotatedView(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else {
+                            match crate::oadp::annotated_view::capture_annotated_view(
+                                &editor.project,
+                                editor.revision,
+                                &p,
+                            ) {
+                                Ok(val) => json!({"result": val}),
+                                Err(err) => err.to_error_json(),
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaDefineSiteEnvelope(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if !p.dry_run
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(
+                                        &p.plot_polygon,
+                                        &p.north_angle_deg,
+                                        &p.setbacks,
+                                        &p.zoning_limits,
+                                        &p.source,
+                                    ))
+                                    .unwrap_or_default()
+                                )
+                            );
+                            let idem_key =
+                                (!p.dry_run).then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_define_site_envelope".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different site envelope payload"),
+                                        "Reuse the original payload or choose a new idempotency_key",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::site_envelope::define_site_envelope(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if !p.dry_run {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_define_site_envelope".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaApplySemanticEdit(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if !p.dry_run
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(&p.selector, &p.patch))
+                                        .unwrap_or_default()
+                                )
+                            );
+                            let idem_key =
+                                (!p.dry_run).then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_apply_semantic_edit".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different semantic edit payload"),
+                                        "Reuse the original payload or choose a new idempotency_key",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::semantic_edit::apply_semantic_edit(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if !p.dry_run {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_apply_semantic_edit".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaCompileZonesToBim(p) => {
+                        let response = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if !p.dry_run
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            err
+                        } else {
+                            let hash = format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    serde_json::to_vec(&(
+                                        &p.story,
+                                        &p.zone_keys,
+                                        &p.exterior_wall_thickness_m,
+                                        &p.interior_wall_thickness_m,
+                                        &p.wall_height_m,
+                                        &p.facade_wwr_by_orientation,
+                                        &p.generate_slabs,
+                                        &p.slab_thickness_m,
+                                        &p.door_width_m,
+                                        &p.door_height_m,
+                                        &p.window_sill_m,
+                                        &p.window_height_m,
+                                    ))
+                                    .unwrap_or_default()
+                                )
+                            );
+                            let idem_key =
+                                (!p.dry_run).then(|| p.idempotency_key.clone()).flatten();
+                            if let Some(key) = &idem_key
+                                && let Some((prev_hash, prev_resp)) = self
+                                    .idempotency_receipts
+                                    .get(&("oa_compile_zones_to_bim".to_owned(), key.clone()))
+                            {
+                                if prev_hash == &hash {
+                                    prev_resp.clone()
+                                } else {
+                                    crate::oadp::SteeringError::new(
+                                        "IDEMPOTENCY_KEY_CONFLICT",
+                                        format!("idempotency_key {key:?} was already used with a different compile payload"),
+                                        "Reuse the original payload or choose a new idempotency_key",
+                                    )
+                                    .to_error_json()
+                                }
+                            } else {
+                                let before_target = self.service.target(editor);
+                                let before_revision = editor.revision;
+                                match crate::oadp::compile::compile_zones_to_bim(editor, &p) {
+                                    Ok(val) => {
+                                        let resp = json!({"result": val});
+                                        if !p.dry_run {
+                                            self.changes.borrow_mut().finish_owned_file(
+                                                &before_target,
+                                                before_revision,
+                                                editor,
+                                                &resp,
+                                            );
+                                            if let Some(key) = idem_key {
+                                                self.idempotency_receipts.insert(
+                                                    ("oa_compile_zones_to_bim".to_owned(), key),
+                                                    (hash, resp.clone()),
+                                                );
+                                            }
+                                        }
+                                        resp
+                                    }
+                                    Err(err) => err.to_error_json(),
+                                }
+                            }
+                        };
+                        let _ = pending.reply.try_send(response);
+                        continue;
+                    }
+                    Request::OaExploreBranches(p) => {
+                        if self.service.target(editor) != p.target {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"TARGET_MISMATCH"}}));
+                            continue;
+                        }
+                        if editor.revision != p.expected_revision {
+                            let _ = pending
+                                .reply
+                                .try_send(json!({"error":{"code":"REVISION_CONFLICT"}}));
+                            continue;
+                        }
+                        if branch_info.is_none() {
+                            let _ = pending.reply.try_send(json!({"error":{
+                                "code":"HOST_SESSION_UNAVAILABLE",
+                                "message":"Multi-branch operations require an ApplicationHost session"
+                            }}));
+                            continue;
+                        }
+                        let mutating = matches!(
+                            p.action,
+                            crate::oadp::branches::ExploreBranchAction::Fork
+                                | crate::oadp::branches::ExploreBranchAction::Switch
+                                | crate::oadp::branches::ExploreBranchAction::Discard
+                                | crate::oadp::branches::ExploreBranchAction::Promote
+                        ) && !(matches!(
+                            p.action,
+                            crate::oadp::branches::ExploreBranchAction::Promote
+                        ) && p.dry_run);
+                        if mutating
+                            && let Err(err) = self
+                                .changes
+                                .borrow()
+                                .unrestricted_write_authorization(editor)
+                        {
+                            let _ = pending.reply.try_send(err);
+                            continue;
+                        }
+                        self.explore_branch_ops.push(ExploreBranchPending {
+                            params: p,
+                            reply: pending.reply,
+                        });
+                        break;
+                    }
                     Request::SetElementGovernance(p) => {
                         let response = if self.service.target(editor) != p.target {
                             json!({"error":{"code":"TARGET_MISMATCH"}})
@@ -3017,11 +3699,29 @@ mod service {
                             json!({"error":{"code":"REVISION_CONFLICT"}})
                         } else {
                             match crate::viewpoints::query(&editor.project, p.aspect) {
-                                Ok(value) => json!({"result": value}),
+                                Ok(mut value) => {
+                                    if let Some(camera) = &self.viewport_camera {
+                                        value["viewport_camera"] = json!(camera);
+                                    }
+                                    json!({"result": value})
+                                }
                                 Err(message) => {
                                     json!({"error":{"code":"INVALID_CAMERA_QUERY","message":message}})
                                 }
                             }
+                        };
+                        let _ = pending.reply.try_send(result);
+                        continue;
+                    }
+                    Request::QueryViewportCamera(p) => {
+                        let result = if self.service.target(editor) != p.target {
+                            json!({"error":{"code":"TARGET_MISMATCH"}})
+                        } else if editor.revision != p.expected_revision {
+                            json!({"error":{"code":"REVISION_CONFLICT"}})
+                        } else if let Some(camera) = &self.viewport_camera {
+                            json!({"result": camera})
+                        } else {
+                            json!({"error":{"code":"VIEWPORT_CAMERA_UNAVAILABLE","message":"No live desktop 3D viewport camera is bound to this host; saved cameras remain available through query_cameras"}})
                         };
                         let _ = pending.reply.try_send(result);
                         continue;
@@ -3754,6 +4454,10 @@ mod service {
                     Request::Target => Ok(json!({"target":self.service.target(editor)})),
                     Request::Context(target) => {
                         self.service.context(editor, &target).map(|mut value| {
+                            value["viewport_camera"] = match &self.viewport_camera {
+                                Some(camera) => json!(camera),
+                                None => Value::Null,
+                            };
                             value["project_sources"] =
                                 crate::automation::sources::context(editor, repository);
                             value["task_updates"] =
@@ -4002,16 +4706,20 @@ mod service {
     impl WaitKind {
         fn of(request: &Request) -> Self {
             match request {
-                Request::RenderViewSnapshot(_) => Self::Snapshot,
+                Request::RenderViewSnapshot(_) | Request::OaCaptureAnnotatedView(_) => {
+                    Self::Snapshot
+                }
                 Request::ExportIfc(_) => Self::IfcExport,
-                Request::AuditModelGeometry(_) => Self::Audit,
+                Request::AuditModelGeometry(_) | Request::OaAuditArchitecture(_) => Self::Audit,
                 Request::EvaluateGsm(_) => Self::GsmEvaluation,
                 Request::InspectSurfaceCatalog(_) => Self::SurfaceImport,
                 Request::InspectGsm(_) => Self::GsmRead,
                 Request::PluginJobs(_) | Request::PluginJob(_) => Self::JobRead,
                 Request::ReadProjectSource(_)
                 | Request::ProjectRules(_)
-                | Request::GetDesignBrief(_) => Self::SourceRead,
+                | Request::GetDesignBrief(_)
+                | Request::OaInspectDesignContext(_) => Self::SourceRead,
+                Request::OaProposeZoneLayout(_) => Self::FastRead,
                 Request::Target
                 | Request::Instances
                 | Request::NativeSchema
@@ -4034,7 +4742,11 @@ mod service {
                 | Request::Undo(_)
                 | Request::Recover(_)
                 | Request::RecoverDocument(_)
-                | Request::PublishPdf(_) => Self::Commit,
+                | Request::PublishPdf(_)
+                | Request::OaDefineProgramGraph(_)
+                | Request::OaManageDesignLocks(_)
+                | Request::OaLowlevelCatalogExec(_)
+                | Request::OaApplySemanticEdit(_) => Self::Commit,
                 _ => Self::Write,
             }
         }
@@ -4303,6 +5015,8 @@ mod service {
                         holes: vec![],
                         height: 5.,
                         bottom_offset: 0.,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );

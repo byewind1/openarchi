@@ -6,6 +6,7 @@
 use openarchi_core::application_host::ApplicationHost;
 use openarchi_core::automation_transport::{HeadlessOptions, HeadlessTransport, write_frame};
 use openarchi_core::project_repository::Repository;
+use openarchi_core::storage::ProjectStorage;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -48,6 +49,45 @@ COMMANDS:
     control-pack (--file <model.openarchi.json> | --project <dir>) --output-dir <dir> [--view perspective_3d|cutaway_axon|axon_3d|elevation|section] [--prefix <str>] [--width <px>] [--story <n>] [--azimuth <deg>] [--elevation <deg>]
         Export pixel-aligned Control Pack PNGs (shaded/line/depth/id_mask) and legend JSON.
 
+    oadp-context (--file <model.openarchi.json> | --project <dir>) [--story <n>] [--format concise|detailed] [--max-bytes <n>]
+        Print OADP architect design context (<=4KB concise default).
+
+    oadp-audit (--file <model.openarchi.json> | --project <dir>) [--story <n>] [--rule-pack <json-file>]
+        Run OADP 6-dimension architectural audit and print Steering Error JSON.
+
+    oadp-view (--file <model.openarchi.json> | --project <dir>) --output <png> [--view plan|section|elevation|axonometric_cut] [--story <n>] [--crop-entities <k1,k2>] [--overlays <o1,o2>] [--resolution <WxH>]
+        Render OADP annotated semantic review PNG with room labels, audit markers, locks, flow arrows, site envelope and scale.
+
+    oadp-site (--file <model.openarchi.json> | --project <dir>) [--apply <json-file>] [--dry-run] [--idempotency-key <key>] [--json]
+        Inspect site constraints/envelope summary, or validate/apply a SiteConstraints JSON via oa_define_site_envelope.
+
+    oadp-compare (--files <a.json,b.json,...> | --file <a.json> --file <b.json> ...) [--baseline <name>]
+        Read-only offline KPI comparison across 2+ project JSON files using the same metrics as oa_explore_branches(compare_kpis).
+
+    oadp-compile (--file <model.openarchi.json> | --project <dir>) [--story <n>] [--zones <k1,k2>] [--wwr-north <f>] [--wwr-south <f>] [--wwr-east <f>] [--wwr-west <f>] [--no-slabs] [--dry-run] [--idempotency-key <key>] [--json]
+        Compile closed orthogonal Zone elements into walls, WWR windows, flow/adjacent doors and optional slabs via oa_compile_zones_to_bim.
+
+    export-ifc (--file <model.openarchi.json> | --project <dir>) --output <out.ifc> [--no-geometry]
+        Export a deterministic IFC4 STEP-21 handoff model with Pset_WallCommon, OpenArchi_DesignIntent, and read-only audit receipt JSON.
+
+    import-ifc (--file <in.ifc> | --ifc <in.ifc>) [--cli <path-to-openbim-ifc>] [--dry-run] [--output <out.openarchi.json>] [--json]
+        Import an IFC file through the external openbim-ifc converter (AGPL-3.0-or-later OR Commercial; spawned as a separate process, never linked or downloaded). Emits the unified import receipt as readable text unless --json is supplied; writes a new project JSON unless --dry-run. Converter lookup: --cli, OPENARCHI_IFC_CLI, PATH.
+
+    import-skp (--file <in.skp>) [--cli <path-to-openskp>] [--dry-run] [--output <out.openarchi.json>] [--json]
+        Import a SketchUp .skp file through the external openskp converter (MIT; spawned as a separate process, never linked or downloaded). Native SketchUp polygon faces become editable ConceptMass envelopes; open sheets stay open (zero volume, excluded from GFA). Emits the unified import receipt as readable text unless --json is supplied; writes a new project JSON unless --dry-run. Converter lookup: --cli, OPENARCHI_SKP_CLI, PATH, ~/.cargo/bin/openskp.
+
+    ifc-tree (--file <model.openarchi.json> | --project <dir>) [--json]
+        Read the stored IFC semantic spatial hierarchy (Project→Site→Building→Storey→Space) without modifying the project.
+
+    ifc-elements (--file <model.openarchi.json> | --project <dir>) [--type <IfcType>] [--json]
+        List stored IFC semantic elements, optionally filtered by IFC entity type.
+
+    ifc-properties (--file <model.openarchi.json> | --project <dir>) (--global-id <GlobalId> | --name <name>) [--json]
+        Read one stored IFC semantic element's property sets and relationships.
+
+    add-story (--file <model.openarchi.json> | --project <dir>) --name <name> --elevation <m> [--output <out.openarchi.json>]
+        Append one story with an absolute elevation in metres; negative valley/basement levels and independent roof-only levels are supported. Writes the project back (or to --output) through ProjectStorage in one undoable model transaction.
+
     print-mcp-config [--client claude|codex|cursor]
         Print a copy-paste MCP configuration block with absolute local paths.
 
@@ -70,7 +110,7 @@ PROJECT LAYOUT:
 
 fn quickstart() -> String {
     format!(
-        "OpenArchi headless quickstart (SDK v0.4.0)
+        "OpenArchi headless quickstart (SDK v0.5.0)
 ==========================================
 1. Start & orient in one read (<4KB)
    openarchi-cli serve-stdio --project ./my-project --new
@@ -81,7 +121,7 @@ fn quickstart() -> String {
    openarchi-cli print-mcp-config --client claude
    scripts/openarchi-mcp.py defaults to headless openarchi-cli (no socket/PYTHONPATH).
 
-3. Governed modeling with SDK v0.4.0
+3. Governed modeling with SDK v0.5.0
    from openarchi import ...
    Assign semantic_key and scope (allowed_scopes on batch), never mutate
    manual_lock=true elements, and explore options via manage_branches
@@ -194,6 +234,14 @@ impl Args {
             .and_then(|(_, value)| value.clone())
     }
 
+    fn all_values(&self, name: &str) -> Vec<String> {
+        self.values
+            .iter()
+            .filter(|(key, _)| key == name)
+            .filter_map(|(_, value)| value.clone())
+            .collect()
+    }
+
     fn require(&self, name: &str) -> Result<String, Failure> {
         self.value(name)
             .ok_or_else(|| invalid_argument(format!("--{name} is required")))
@@ -217,14 +265,16 @@ fn load_or_create(dir: &Path, new: bool) -> Result<PathBuf, Failure> {
     if !path.exists() {
         let project = openarchi_core::model::Project::default();
         let identity = openarchi_core::storage::new_document_identity();
-        openarchi_core::storage::save_document(&project, &path, &identity)
-            .map_err(|error| Failure::io(error))?;
+        openarchi_core::storage::default_storage()
+            .save_document(&project, &path, &identity)
+            .map_err(Failure::io)?;
     }
     Ok(path)
 }
 
 fn open_host_file(path: &Path) -> Result<ApplicationHost, Failure> {
-    let (project, version, identity) = openarchi_core::storage::load_document(path)
+    let (project, version, identity) = openarchi_core::storage::default_storage()
+        .load_document(path)
         .map_err(|error| Failure::io(format!("{}: {error}", path.display())))?;
     let mut host = ApplicationHost::new(project);
     if let Some(identity) = identity {
@@ -327,6 +377,101 @@ fn target_and_revision(transport: &mut HeadlessTransport<'_>) -> Result<(Value, 
     Ok((target, revision))
 }
 
+fn receipt_human_text(title: &str, receipt: &openarchi_core::receipt::Receipt) -> String {
+    let mut lines = Vec::new();
+    lines.push(format!("OpenArchi {title}"));
+    lines.push(format!(
+        "operation_kind: {}",
+        match receipt.operation_kind {
+            openarchi_core::receipt::ReceiptOperationKind::Import => "import",
+            openarchi_core::receipt::ReceiptOperationKind::ProposalApply => "proposal_apply",
+        }
+    ));
+    if let Some(apply_id) = &receipt.apply_id {
+        lines.push(format!("apply_id: {apply_id}"));
+    }
+    lines.push(format!("input_digest: {}", receipt.input_digest));
+    lines.push(format!(
+        "replay_fingerprint: {}",
+        receipt.replay_fingerprint
+    ));
+    let (added, modified, removed) = receipt.affected.counts();
+    lines.push(format!(
+        "affected: added={added} modified={modified} removed={removed}"
+    ));
+    for (marker, items) in [
+        ('+', &receipt.affected.added),
+        ('~', &receipt.affected.modified),
+        ('-', &receipt.affected.removed),
+    ] {
+        for item in items {
+            lines.push(format!("  {marker} #{} {}", item.id, item.description));
+        }
+    }
+    lines.push(format!(
+        "property_diff: added={} modified={} removed={} changes={}",
+        receipt.property_diff.added,
+        receipt.property_diff.modified,
+        receipt.property_diff.removed,
+        receipt.property_diff.changes.len()
+    ));
+    for change in &receipt.property_diff.changes {
+        let before = change
+            .before
+            .as_ref()
+            .map(|v| serde_json::to_string(v).unwrap_or_default())
+            .unwrap_or_else(|| "null".into());
+        let after = change
+            .after
+            .as_ref()
+            .map(|v| serde_json::to_string(v).unwrap_or_default())
+            .unwrap_or_else(|| "null".into());
+        lines.push(format!(
+            "  #{} {}: {} -> {}",
+            change.element_id, change.field, before, after
+        ));
+    }
+    lines.push(format!(
+        "undo_ref: in_undo_stack={} command_id={}",
+        receipt.undo_ref.in_undo_stack,
+        receipt.undo_ref.command_id.as_deref().unwrap_or("-")
+    ));
+    if let Some(loss) = &receipt.loss {
+        lines.push(format!(
+            "loss: semantic_usable={} geometry_only={} parameter_missing={}",
+            loss.semantic_usable, loss.geometry_only, loss.parameter_missing
+        ));
+    } else {
+        lines.push("loss: none".into());
+    }
+    lines.join("\n")
+}
+
+fn emit_receipt_result(args: &Args, title: &str, result: &Value) -> Result<(), Failure> {
+    if args.flag("json") || result.get("receipt").is_none() {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "result": result })).unwrap_or_default()
+        );
+        return Ok(());
+    }
+    let receipt: openarchi_core::receipt::Receipt =
+        serde_json::from_value(result["receipt"].clone())
+            .map_err(|e| Failure::io(format!("result receipt could not be decoded: {e}")))?;
+    let mut text = receipt_human_text(title, &receipt);
+    if let Some(status) = result.get("status").and_then(Value::as_str) {
+        text.push_str(&format!("\nstatus: {status}"));
+    }
+    if let Some(output) = result.get("output").and_then(Value::as_str) {
+        text.push_str(&format!("\noutput: {output}"));
+    }
+    if let Some(path) = result.get("receipt_path").and_then(Value::as_str) {
+        text.push_str(&format!("\nreceipt_path: {path}"));
+    }
+    println!("{text}");
+    Ok(())
+}
+
 fn serve_stdio(args: &Args) -> Result<i32, Failure> {
     let project = absolute(PathBuf::from(
         args.value("project").unwrap_or_else(|| ".".into()),
@@ -337,7 +482,7 @@ fn serve_stdio(args: &Args) -> Result<i32, Failure> {
         "openarchi-cli: headless serve-stdio project={} writes=on",
         project.display()
     );
-    with_session(&project, config, new, |transport| {
+    let result = with_session(&project, config, new, |transport| {
         let stdin = std::io::stdin();
         let stdout = std::io::stdout();
         let mut input = BufReader::new(stdin.lock());
@@ -349,6 +494,7 @@ fn serve_stdio(args: &Args) -> Result<i32, Failure> {
                 .read_until(b'\n', &mut frame)
                 .map_err(|error| Failure::io(error.to_string()))?;
             if read == 0 {
+                openarchi_core::runtime_temp::cleanup_session();
                 break;
             }
             if frame.iter().all(u8::is_ascii_whitespace) {
@@ -358,7 +504,9 @@ fn serve_stdio(args: &Args) -> Result<i32, Failure> {
             write_frame(&mut output, &response).map_err(|error| Failure::io(error.to_string()))?;
         }
         Ok(0)
-    })
+    });
+    openarchi_core::runtime_temp::cleanup_session();
+    result
 }
 
 fn audit(args: &Args) -> Result<i32, Failure> {
@@ -560,6 +708,189 @@ fn absolute(path: impl AsRef<Path>) -> PathBuf {
     std::path::absolute(path.as_ref()).unwrap_or_else(|_| path.as_ref().to_path_buf())
 }
 
+fn load_query_project(args: &Args) -> Result<openarchi_core::model::Project, Failure> {
+    let (_, model_file) = resolve_project_and_file(args)?;
+    let (project, _, _) = openarchi_core::storage::default_storage()
+        .load_document(&model_file)
+        .map_err(|error| Failure::io(format!("{}: {error}", model_file.display())))?;
+    Ok(project)
+}
+
+fn print_spatial_nodes(
+    lines: &mut Vec<String>,
+    nodes: &[openarchi_core::ifc_semantic::IfcSpatialNode],
+    depth: usize,
+) {
+    for node in nodes {
+        lines.push(format!(
+            "{}{} #{} {}",
+            "  ".repeat(depth),
+            node.entity_type,
+            node.ifc_id
+                .map_or_else(|| "-".to_owned(), |id| id.to_string()),
+            node.name.as_deref().unwrap_or("-")
+        ));
+        print_spatial_nodes(lines, &node.children, depth + 1);
+    }
+}
+
+fn ifc_tree(args: &Args) -> Result<i32, Failure> {
+    let project = load_query_project(args)?;
+    let layer = &project.ifc_semantics;
+    if args.flag("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "result": {
+                    "spatial_node_count": layer.spatial_node_count(),
+                    "spatial": layer.spatial,
+                }
+            }))
+            .unwrap_or_default()
+        );
+    } else if layer.spatial.is_empty() {
+        println!("IFC semantic layer is empty");
+    } else {
+        let mut lines = Vec::new();
+        print_spatial_nodes(&mut lines, &layer.spatial, 0);
+        println!("{}", lines.join("\n"));
+    }
+    Ok(0)
+}
+
+fn ifc_elements(args: &Args) -> Result<i32, Failure> {
+    let project = load_query_project(args)?;
+    let layer = &project.ifc_semantics;
+    let filter = args
+        .value("type")
+        .map(|value| openarchi_core::ifc_import::canonical_type_name(&value));
+    let elements: Vec<&openarchi_core::ifc_semantic::IfcSemanticElement> = layer
+        .elements
+        .iter()
+        .filter(|element| {
+            filter
+                .as_deref()
+                .is_none_or(|kind| element.entity_type == kind)
+        })
+        .collect();
+    if args.flag("json") {
+        let rows: Vec<Value> = elements
+            .iter()
+            .map(|element| {
+                json!({
+                    "ifc_id": element.ifc_id,
+                    "global_id": element.global_id,
+                    "entity_type": element.entity_type,
+                    "name": element.name,
+                    "property_set_count": element.property_sets.len(),
+                    "property_count": element.property_sets.iter().map(|set| set.properties.len()).sum::<usize>(),
+                    "brep_count": element.breps.len(),
+                    "brep_face_count": element.breps.iter().map(|brep| brep.faces.len()).sum::<usize>(),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "result": {"count": rows.len(), "elements": rows}
+            }))
+            .unwrap_or_default()
+        );
+    } else {
+        for element in elements {
+            println!(
+                "#{} {} {} {}",
+                element
+                    .ifc_id
+                    .map_or_else(|| "-".to_owned(), |id| id.to_string()),
+                element.global_id.as_deref().unwrap_or("-"),
+                element.entity_type,
+                element.name.as_deref().unwrap_or("-")
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn ifc_properties(args: &Args) -> Result<i32, Failure> {
+    let project = load_query_project(args)?;
+    let layer = &project.ifc_semantics;
+    let element: &openarchi_core::ifc_semantic::IfcSemanticElement =
+        match (args.value("global-id"), args.value("name")) {
+            (Some(global_id), None) => layer.element_by_global_id(global_id.trim()),
+            (None, Some(name)) => layer
+                .elements
+                .iter()
+                .find(|element| element.name.as_deref() == Some(name.trim())),
+            (Some(_), Some(_)) => {
+                return Err(invalid_argument(
+                    "pass either --global-id or --name, not both",
+                ));
+            }
+            (None, None) => {
+                return Err(invalid_argument("--global-id or --name is required"));
+            }
+        }
+        .ok_or_else(|| Failure::io("IFC semantic element was not found".to_owned()))?;
+    let relations: Vec<Value> = layer
+        .relationships
+        .iter()
+        .filter(|relation| {
+            relation.relating_id == element.ifc_id
+                || element
+                    .ifc_id
+                    .is_some_and(|id| relation.related_ids.contains(&id))
+        })
+        .map(|relation| {
+            json!({
+                "kind": relation.kind,
+                "global_id": relation.global_id,
+                "relating_id": relation.relating_id,
+                "related_ids": relation.related_ids,
+            })
+        })
+        .collect();
+    let brep_face_count: usize = element.breps.iter().map(|brep| brep.faces.len()).sum();
+    if args.flag("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "result": {
+                    "ifc_id": element.ifc_id,
+                    "global_id": element.global_id,
+                    "entity_type": element.entity_type,
+                    "name": element.name,
+                    "property_sets": element.property_sets,
+                    "brep_count": element.breps.len(),
+                    "brep_face_count": brep_face_count,
+                    "relations": relations,
+                }
+            }))
+            .unwrap_or_default()
+        );
+    } else {
+        println!("IFC type: {}", element.entity_type);
+        println!("GlobalId: {}", element.global_id.as_deref().unwrap_or("-"));
+        println!("Name: {}", element.name.as_deref().unwrap_or("-"));
+        println!("Brep faces: {brep_face_count}");
+        for set in &element.property_sets {
+            println!("[{}]", set.name);
+            for property in &set.properties {
+                println!("  {}: {}", property.name, property.value);
+            }
+        }
+        for relation in &relations {
+            println!(
+                "relation: {} relating={:?} related={:?}",
+                relation["kind"].as_str().unwrap_or("-"),
+                relation["relating_id"].as_u64(),
+                relation["related_ids"]
+            );
+        }
+    }
+    Ok(0)
+}
+
 fn brief(args: &Args) -> Result<i32, Failure> {
     let (project, model_file) = resolve_project_and_file(args)?;
     let profile = args.value("profile").unwrap_or_else(|| "standard".into());
@@ -743,6 +1074,750 @@ fn control_pack(args: &Args) -> Result<i32, Failure> {
     })
 }
 
+fn oadp_context(args: &Args) -> Result<i32, Failure> {
+    let (project, model_file) = resolve_project_and_file(args)?;
+    let story = match args.value("story") {
+        Some(raw) => Some(
+            raw.parse::<u32>()
+                .map_err(|_| invalid_argument("--story must be an integer"))?,
+        ),
+        None => None,
+    };
+    let format = args.value("format").unwrap_or_else(|| "concise".into());
+    if !matches!(format.as_str(), "concise" | "detailed") {
+        return Err(invalid_argument("--format must be concise or detailed"));
+    }
+    let max_bytes = match args.value("max-bytes") {
+        Some(raw) => Some(
+            raw.parse::<usize>()
+                .map_err(|_| invalid_argument("--max-bytes must be an integer"))?,
+        ),
+        None => None,
+    };
+    let response = with_session_file(
+        &project,
+        &model_file,
+        args.value("config-dir"),
+        false,
+        |transport| {
+            let (target, revision) = target_and_revision(transport)?;
+            let mut params = json!({
+                "target": target,
+                "expected_revision": revision,
+                "response_format": format,
+            });
+            if let Some(s) = story {
+                params["story_filter"] = json!(s);
+            }
+            if let Some(m) = max_bytes {
+                params["max_bytes"] = json!(m);
+            }
+            Ok(call(transport, "oa_inspect_design_context", Some(params)))
+        },
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&response).unwrap_or_default()
+    );
+    Ok(if response.get("result").is_some() {
+        0
+    } else {
+        2
+    })
+}
+
+fn oadp_audit(args: &Args) -> Result<i32, Failure> {
+    let (project, model_file) = resolve_project_and_file(args)?;
+    let story = match args.value("story") {
+        Some(raw) => Some(
+            raw.parse::<u32>()
+                .map_err(|_| invalid_argument("--story must be an integer"))?,
+        ),
+        None => None,
+    };
+    let rule_pack: Option<Value> = match args.value("rule-pack") {
+        Some(path) => {
+            let raw = std::fs::read(&path).map_err(|e| Failure::io(format!("{path}: {e}")))?;
+            Some(
+                serde_json::from_slice(&raw)
+                    .map_err(|e| invalid_argument(format!("invalid rule pack JSON: {e}")))?,
+            )
+        }
+        None => None,
+    };
+    let response = with_session_file(
+        &project,
+        &model_file,
+        args.value("config-dir"),
+        false,
+        |transport| {
+            let (target, revision) = target_and_revision(transport)?;
+            let mut params = json!({
+                "target": target,
+                "expected_revision": revision,
+            });
+            if let Some(s) = story {
+                params["story"] = json!(s);
+            }
+            if let Some(rp) = rule_pack {
+                params["rule_pack"] = rp;
+            }
+            Ok(call(transport, "oa_audit_architecture", Some(params)))
+        },
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&response).unwrap_or_default()
+    );
+    if response.get("result").is_none() {
+        return Ok(2);
+    }
+    let errs = response
+        .pointer("/result/summary/error_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Ok(if errs > 0 { 1 } else { 0 })
+}
+
+fn oadp_view(args: &Args) -> Result<i32, Failure> {
+    let (project, model_file) = resolve_project_and_file(args)?;
+    let output = absolute(PathBuf::from(args.require("output")?));
+    let view_type = args.value("view").unwrap_or_else(|| "plan".into());
+    if !matches!(
+        view_type.as_str(),
+        "plan" | "section" | "elevation" | "axonometric_cut"
+    ) {
+        return Err(invalid_argument(
+            "--view must be plan, section, elevation, or axonometric_cut",
+        ));
+    }
+    let story = match args.value("story") {
+        Some(raw) => raw
+            .parse::<u32>()
+            .map_err(|_| invalid_argument("--story must be an integer"))?,
+        None => 0,
+    };
+    let crop: Option<Vec<String>> = args.value("crop-entities").map(|s| {
+        s.split(',')
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .collect()
+    });
+    let overlays: Option<Vec<String>> = args.value("overlays").map(|s| {
+        s.split(',')
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .collect()
+    });
+    let resolution = args.value("resolution");
+    let response = with_session_file(
+        &project,
+        &model_file,
+        args.value("config-dir"),
+        false,
+        |transport| {
+            let (target, revision) = target_and_revision(transport)?;
+            let mut params = json!({
+                "target": target,
+                "expected_revision": revision,
+                "view_type": view_type,
+                "story": story,
+                "output_path": output.to_string_lossy(),
+            });
+            if let Some(c) = crop
+                && !c.is_empty()
+            {
+                params["crop_to_entities"] = json!(c);
+            }
+            if let Some(o) = overlays
+                && !o.is_empty()
+            {
+                params["overlays"] = json!(o);
+            }
+            if let Some(r) = resolution {
+                params["resolution"] = json!(r);
+            }
+            Ok(call(transport, "oa_capture_annotated_view", Some(params)))
+        },
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&response).unwrap_or_default()
+    );
+    Ok(if response.get("result").is_some() {
+        0
+    } else {
+        2
+    })
+}
+
+fn oadp_site(args: &Args) -> Result<i32, Failure> {
+    let (project, model_file) = resolve_project_and_file(args)?;
+    let dry_run = args.flag("dry-run");
+    if let Some(apply_path) = args.value("apply") {
+        let raw =
+            std::fs::read(&apply_path).map_err(|e| Failure::io(format!("{apply_path}: {e}")))?;
+        let input: Value = serde_json::from_slice(&raw)
+            .map_err(|e| invalid_argument(format!("invalid site constraints JSON: {e}")))?;
+        let plot_polygon: Vec<[f64; 2]> = serde_json::from_value(
+            input
+                .get("plot_polygon")
+                .cloned()
+                .ok_or_else(|| invalid_argument("site constraints JSON requires plot_polygon"))?,
+        )
+        .map_err(|e| invalid_argument(format!("invalid plot_polygon: {e}")))?;
+        let north_angle_deg: Option<f64> = input
+            .get("north_angle_deg")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|e| invalid_argument(format!("invalid north_angle_deg: {e}")))?;
+        let setbacks = match input.get("setbacks") {
+            Some(v) if !v.is_null() => serde_json::from_value(v.clone())
+                .map_err(|e| invalid_argument(format!("invalid setbacks: {e}")))?,
+            _ => Vec::new(),
+        };
+        let zoning_limits = serde_json::from_value(
+            input
+                .get("zoning_limits")
+                .cloned()
+                .ok_or_else(|| invalid_argument("site constraints JSON requires zoning_limits"))?,
+        )
+        .map_err(|e| invalid_argument(format!("invalid zoning_limits: {e}")))?;
+        let source = serde_json::from_value(
+            input
+                .get("source")
+                .cloned()
+                .ok_or_else(|| invalid_argument("site constraints JSON requires source"))?,
+        )
+        .map_err(|e| invalid_argument(format!("invalid source: {e}")))?;
+        let idempotency_key = if dry_run {
+            args.value("idempotency-key")
+        } else {
+            Some(
+                args.value("idempotency-key")
+                    .unwrap_or_else(|| "cli-oadp-site".into()),
+            )
+        };
+        let mut host = open_host_file(&model_file)?;
+        let params = openarchi_core::oadp::site_envelope::DefineSiteEnvelopeParams {
+            target: host.operation_target(),
+            expected_revision: host.document.editor.revision,
+            plot_polygon,
+            north_angle_deg,
+            setbacks,
+            zoning_limits,
+            source,
+            dry_run,
+            idempotency_key,
+        };
+        match openarchi_core::oadp::site_envelope::define_site_envelope(
+            &mut host.document.editor,
+            &params,
+        ) {
+            Ok(result) => {
+                if !dry_run {
+                    openarchi_core::storage::default_storage()
+                        .save_document(
+                            &host.document.editor.project,
+                            &model_file,
+                            host.document.editor.project_identity(),
+                        )
+                        .map_err(Failure::io)?;
+                }
+                emit_receipt_result(args, "OADP site envelope receipt", &result)?;
+                return Ok(0);
+            }
+            Err(err) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&err.to_error_json()).unwrap_or_default()
+                );
+                return Ok(2);
+            }
+        }
+    }
+
+    let response = with_session_file(
+        &project,
+        &model_file,
+        args.value("config-dir"),
+        false,
+        |transport| {
+            let (target, revision) = target_and_revision(transport)?;
+            Ok(call(
+                transport,
+                "oa_inspect_design_context",
+                Some(json!({
+                    "target": target,
+                    "expected_revision": revision,
+                    "scope": ["site", "kpis"],
+                    "response_format": "detailed",
+                })),
+            ))
+        },
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&response).unwrap_or_default()
+    );
+    Ok(if response.get("result").is_some() {
+        0
+    } else {
+        2
+    })
+}
+
+fn oadp_compare(args: &Args) -> Result<i32, Failure> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if let Some(list) = args.value("files") {
+        for raw in list.split(',') {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                paths.push(absolute(PathBuf::from(trimmed)));
+            }
+        }
+    }
+    for raw in args.all_values("file") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            paths.push(absolute(PathBuf::from(trimmed)));
+        }
+    }
+    if paths.len() < 2 {
+        return Err(invalid_argument(
+            "oadp-compare requires at least 2 project JSON paths via --files a.json,b.json or repeated --file",
+        ));
+    }
+    let store = openarchi_core::storage::default_storage();
+    let mut entries: Vec<(String, openarchi_core::model::Project)> =
+        Vec::with_capacity(paths.len());
+    for (idx, path) in paths.iter().enumerate() {
+        let (project, _, _) = store
+            .load_document(path)
+            .map_err(|e| Failure::io(format!("{}: {e}", path.display())))?;
+        let label = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_owned())
+            .unwrap_or_else(|| format!("option_{idx}"));
+        let unique_label = if entries.iter().any(|(existing, _)| existing == &label) {
+            format!("{label}_{idx}")
+        } else {
+            label
+        };
+        entries.push((unique_label, project));
+    }
+    let baseline = args.value("baseline");
+    match openarchi_core::oadp::branches::compare_projects(&entries, baseline.as_deref()) {
+        Ok(result) => {
+            emit_receipt_result(args, "OADP zone compile receipt", &result)?;
+            Ok(0)
+        }
+        Err(err) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&err.to_error_json()).unwrap_or_default()
+            );
+            Ok(2)
+        }
+    }
+}
+
+fn oadp_compile(args: &Args) -> Result<i32, Failure> {
+    let (_project, model_file) = resolve_project_and_file(args)?;
+    let dry_run = args.flag("dry-run");
+    let story = match args.value("story") {
+        Some(raw) => Some(
+            raw.parse::<u32>()
+                .map_err(|_| invalid_argument("--story must be an integer"))?,
+        ),
+        None => None,
+    };
+    let zone_keys: Option<Vec<String>> = args.value("zones").map(|raw| {
+        raw.split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let parse_opt_f64 = |flag: &str| -> Result<Option<f64>, Failure> {
+        match args.value(flag) {
+            Some(raw) => raw
+                .parse::<f64>()
+                .map(Some)
+                .map_err(|_| invalid_argument(format!("--{flag} must be a finite number"))),
+            None => Ok(None),
+        }
+    };
+    let wwr_n = parse_opt_f64("wwr-north")?;
+    let wwr_s = parse_opt_f64("wwr-south")?;
+    let wwr_e = parse_opt_f64("wwr-east")?;
+    let wwr_w = parse_opt_f64("wwr-west")?;
+    let facade_wwr_by_orientation =
+        if wwr_n.is_some() || wwr_s.is_some() || wwr_e.is_some() || wwr_w.is_some() {
+            Some(openarchi_core::oadp::compile::FacadeWwrByOrientation {
+                north: wwr_n,
+                south: wwr_s,
+                east: wwr_e,
+                west: wwr_w,
+            })
+        } else {
+            None
+        };
+    let idempotency_key = if dry_run {
+        args.value("idempotency-key")
+    } else {
+        Some(
+            args.value("idempotency-key")
+                .unwrap_or_else(|| "cli-oadp-compile".into()),
+        )
+    };
+    let mut host = open_host_file(&model_file)?;
+    let params = openarchi_core::oadp::compile::CompileZonesToBimParams {
+        target: host.operation_target(),
+        expected_revision: host.document.editor.revision,
+        story,
+        zone_keys,
+        exterior_wall_thickness_m: 0.24,
+        interior_wall_thickness_m: 0.12,
+        wall_height_m: None,
+        facade_wwr_by_orientation,
+        generate_slabs: !args.flag("no-slabs"),
+        slab_thickness_m: 0.20,
+        door_width_m: 0.90,
+        door_height_m: 2.10,
+        window_sill_m: 0.90,
+        window_height_m: 1.50,
+        dry_run,
+        idempotency_key,
+    };
+    match openarchi_core::oadp::compile::compile_zones_to_bim(&mut host.document.editor, &params) {
+        Ok(result) => {
+            if !dry_run {
+                openarchi_core::storage::default_storage()
+                    .save_document(
+                        &host.document.editor.project,
+                        &model_file,
+                        host.document.editor.project_identity(),
+                    )
+                    .map_err(Failure::io)?;
+            }
+            let out = json!({ "result": result });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            Ok(0)
+        }
+        Err(err) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&err.to_error_json()).unwrap_or_default()
+            );
+            Ok(2)
+        }
+    }
+}
+
+fn add_story(args: &Args) -> Result<i32, Failure> {
+    let (_project_dir, model_file) = resolve_project_and_file(args)?;
+    let name = args.require("name")?;
+    let raw_elevation = args.require("elevation")?;
+    let elevation = raw_elevation
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| invalid_argument("--elevation must be a finite number in metres"))?;
+    if !elevation.is_finite() || elevation.abs() > 10000. {
+        return Err(invalid_argument(
+            "--elevation must be a finite number within -10000..10000 m",
+        ));
+    }
+    let output = args
+        .value("output")
+        .map(|raw| absolute(PathBuf::from(raw)))
+        .unwrap_or_else(|| model_file.clone());
+    let mut host = open_host_file(&model_file)?;
+    let before = host.document.editor.project.clone();
+    match host
+        .document
+        .editor
+        .apply(openarchi_core::command::ModelCommand::AddStory { name, elevation })
+    {
+        Ok(_) => {
+            let story = host
+                .document
+                .editor
+                .project
+                .stories
+                .last()
+                .cloned()
+                .ok_or_else(|| Failure::io("Story was not appended"))?;
+            openarchi_core::storage::default_storage()
+                .save_document(
+                    &host.document.editor.project,
+                    &output,
+                    host.document.editor.project_identity(),
+                )
+                .map_err(|e| Failure::io(format!("{}: {e}", output.display())))?;
+            let out = json!({
+                "result": {
+                    "output": output.to_string_lossy(),
+                    "story": story,
+                    "revision_before": host.document.editor.revision.saturating_sub(1),
+                    "revision_after": host.document.editor.revision,
+                    "changed": host.document.editor.project != before,
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            Ok(0)
+        }
+        Err(message) => {
+            let out = json!({
+                "error": {
+                    "code": "INVALID_STORY",
+                    "message": message,
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            Ok(2)
+        }
+    }
+}
+
+fn import_ifc(args: &Args) -> Result<i32, Failure> {
+    let source_raw = args
+        .value("file")
+        .or_else(|| args.value("ifc"))
+        .ok_or_else(|| invalid_argument("import-ifc requires --file <in.ifc> or --ifc <in.ifc>"))?;
+    let source = absolute(PathBuf::from(source_raw));
+    let converter = args.value("cli").map(PathBuf::from);
+    let dry_run = args.flag("dry-run");
+    let run = match openarchi_core::ifc_import::import_ifc_file(
+        &source,
+        converter.as_deref(),
+        std::time::Duration::from_secs(120),
+        None,
+        true,
+    ) {
+        Ok(run) => run,
+        Err(error) => {
+            let out = json!({
+                "error": {
+                    "code": error.code,
+                    "message": error.message,
+                    "download_url": error.download_url,
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            return Ok(2);
+        }
+    };
+    if run.receipt.status == "validation_failed" {
+        emit_receipt_result(
+            args,
+            "IFC import receipt",
+            &json!({
+                "status": run.receipt.status,
+                "receipt": run.receipt,
+            }),
+        )?;
+        return Ok(1);
+    }
+    if dry_run {
+        emit_receipt_result(
+            args,
+            "IFC import receipt",
+            &json!({
+                "dry_run": true,
+                "receipt": run.receipt,
+            }),
+        )?;
+        return Ok(0);
+    }
+    let output_path = match args.value("output") {
+        Some(raw) => absolute(PathBuf::from(raw)),
+        None => {
+            let mut path = source.clone();
+            path.set_extension("openarchi.json");
+            path
+        }
+    };
+    let Some(project) = run.project.as_ref() else {
+        return Err(Failure::io("Import pipeline produced no project"));
+    };
+    let identity = openarchi_core::storage::new_document_identity();
+    openarchi_core::storage::default_storage()
+        .save_document(project, &output_path, &identity)
+        .map_err(|e| Failure::io(format!("{}: {e}", output_path.display())))?;
+    let parent = output_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = output_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("import.openarchi.json");
+    let stem = name
+        .strip_suffix(".openarchi.json")
+        .or_else(|| name.strip_suffix(".json"))
+        .unwrap_or(name);
+    let receipt_path = parent.join(format!("{stem}.import-receipt.json"));
+    std::fs::write(
+        &receipt_path,
+        serde_json::to_vec_pretty(&run.receipt).map_err(|e| Failure::io(e.to_string()))?,
+    )
+    .map_err(|e| Failure::io(format!("{}: {e}", receipt_path.display())))?;
+    emit_receipt_result(
+        args,
+        "IFC import receipt",
+        &json!({
+            "status": run.receipt.status,
+            "output": output_path.to_string_lossy(),
+            "receipt_path": receipt_path.to_string_lossy(),
+            "imported_ids": run.imported_ids,
+            "receipt": run.receipt,
+        }),
+    )?;
+    Ok(0)
+}
+
+fn import_skp(args: &Args) -> Result<i32, Failure> {
+    let source_raw = args
+        .value("file")
+        .ok_or_else(|| invalid_argument("import-skp requires --file <in.skp>"))?;
+    let source = absolute(PathBuf::from(source_raw));
+    let converter = args.value("cli").map(PathBuf::from);
+    let dry_run = args.flag("dry-run");
+    let run = match openarchi_core::skp_import::import_skp_file(
+        &source,
+        converter.as_deref(),
+        std::time::Duration::from_secs(120),
+        None,
+        true,
+    ) {
+        Ok(run) => run,
+        Err(error) => {
+            let out = json!({
+                "error": {
+                    "code": error.code,
+                    "message": error.message,
+                    "download_url": error.download_url,
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            return Ok(2);
+        }
+    };
+    if run.receipt.status == "failed" {
+        emit_receipt_result(
+            args,
+            "SKP import receipt",
+            &json!({
+                "status": run.receipt.status,
+                "receipt": run.receipt,
+            }),
+        )?;
+        return Ok(1);
+    }
+    if dry_run {
+        emit_receipt_result(
+            args,
+            "SKP import receipt",
+            &json!({
+                "dry_run": true,
+                "receipt": run.receipt,
+            }),
+        )?;
+        return Ok(0);
+    }
+    let output_path = match args.value("output") {
+        Some(raw) => absolute(PathBuf::from(raw)),
+        None => {
+            let mut path = source.clone();
+            path.set_extension("openarchi.json");
+            path
+        }
+    };
+    let Some(project) = run.project.as_ref() else {
+        return Err(Failure::io("Import pipeline produced no project"));
+    };
+    let identity = openarchi_core::storage::new_document_identity();
+    openarchi_core::storage::default_storage()
+        .save_document(project, &output_path, &identity)
+        .map_err(|e| Failure::io(format!("{}: {e}", output_path.display())))?;
+    let parent = output_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = output_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("import.openarchi.json");
+    let stem = name
+        .strip_suffix(".openarchi.json")
+        .or_else(|| name.strip_suffix(".json"))
+        .unwrap_or(name);
+    let receipt_path = parent.join(format!("{stem}.import-receipt.json"));
+    std::fs::write(
+        &receipt_path,
+        serde_json::to_vec_pretty(&run.receipt).map_err(|e| Failure::io(e.to_string()))?,
+    )
+    .map_err(|e| Failure::io(format!("{}: {e}", receipt_path.display())))?;
+    emit_receipt_result(
+        args,
+        "SKP import receipt",
+        &json!({
+            "status": run.receipt.status,
+            "output": output_path.to_string_lossy(),
+            "receipt_path": receipt_path.to_string_lossy(),
+            "imported_ids": run.imported_ids,
+            "mass_count": run.mass_count,
+            "source_face_count": run.source_face_count,
+            "max_face_vertices": run.max_face_vertices,
+            "receipt": run.receipt,
+        }),
+    )?;
+    Ok(0)
+}
+
+fn export_ifc(args: &Args) -> Result<i32, Failure> {
+    let (_project_dir, model_file) = resolve_project_and_file(args)?;
+    let (project, _ver, _id) = openarchi_core::storage::default_storage()
+        .load_document(&model_file)
+        .map_err(|e| Failure::io(format!("{}: {e}", model_file.display())))?;
+    let output_path = absolute(PathBuf::from(args.require("output")?));
+    let file_name = output_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_owned);
+    let options = openarchi_core::ifc_export::IfcExportOptions {
+        file_name,
+        include_geometry: !args.flag("no-geometry"),
+        ..Default::default()
+    };
+    match openarchi_core::ifc_export::export_project_to_ifc4_file(&project, &output_path, &options)
+    {
+        Ok(receipt) => {
+            let out = json!({
+                "result": {
+                    "output": output_path.to_string_lossy(),
+                    "receipt": receipt,
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            Ok(0)
+        }
+        Err(err) => {
+            let out = json!({
+                "error": {
+                    "code": "IFC_EXPORT_FAILED",
+                    "message": err.to_string(),
+                }
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+            Ok(2)
+        }
+    }
+}
+
 fn print_mcp_config(args: &Args) -> Result<i32, Failure> {
     let client = args.value("client").unwrap_or_else(|| "claude".into());
     if !matches!(client.as_str(), "claude" | "codex" | "cursor") {
@@ -834,6 +1909,103 @@ fn run() -> Result<i32, Failure> {
                 "config-dir",
             ],
         )?),
+        "oadp-context" => oadp_context(&Args::parse(
+            rest,
+            &[
+                "file",
+                "project",
+                "story",
+                "format",
+                "max-bytes",
+                "config-dir",
+            ],
+        )?),
+        "oadp-audit" => oadp_audit(&Args::parse(
+            rest,
+            &["file", "project", "story", "rule-pack", "config-dir"],
+        )?),
+        "oadp-view" => oadp_view(&Args::parse(
+            rest,
+            &[
+                "file",
+                "project",
+                "output",
+                "view",
+                "story",
+                "crop-entities",
+                "overlays",
+                "resolution",
+                "config-dir",
+            ],
+        )?),
+        "oadp-site" => oadp_site(&Args::parse(
+            rest,
+            &[
+                "file",
+                "project",
+                "apply",
+                "dry-run",
+                "idempotency-key",
+                "config-dir",
+                "json",
+            ],
+        )?),
+        "oadp-compare" => oadp_compare(&Args::parse(rest, &["files", "file", "baseline"])?),
+        "oadp-compile" => oadp_compile(&Args::parse(
+            rest,
+            &[
+                "file",
+                "project",
+                "story",
+                "zones",
+                "wwr-north",
+                "wwr-south",
+                "wwr-east",
+                "wwr-west",
+                "no-slabs",
+                "dry-run",
+                "idempotency-key",
+                "config-dir",
+                "json",
+            ],
+        )?),
+        "export-ifc" => export_ifc(&Args::parse(
+            rest,
+            &["file", "project", "output", "no-geometry", "config-dir"],
+        )?),
+        "import-ifc" => import_ifc(&Args::parse(
+            rest,
+            &[
+                "file",
+                "ifc",
+                "cli",
+                "dry-run",
+                "output",
+                "config-dir",
+                "json",
+            ],
+        )?),
+        "import-skp" => import_skp(&Args::parse(
+            rest,
+            &["file", "cli", "dry-run", "output", "config-dir", "json"],
+        )?),
+        "ifc-tree" => ifc_tree(&Args::parse(rest, &["file", "project", "json"])?),
+        "ifc-elements" => ifc_elements(&Args::parse(rest, &["file", "project", "type", "json"])?),
+        "ifc-properties" => ifc_properties(&Args::parse(
+            rest,
+            &["file", "project", "global-id", "name", "json"],
+        )?),
+        "add-story" => add_story(&Args::parse(
+            rest,
+            &[
+                "file",
+                "project",
+                "name",
+                "elevation",
+                "output",
+                "config-dir",
+            ],
+        )?),
         "eval" => eval(&Args::parse(rest, &["spec", "config-dir"])?),
         "print-mcp-config" => print_mcp_config(&Args::parse(rest, &["client"])?),
         other => Err(invalid_argument(format!(
@@ -844,6 +2016,7 @@ fn run() -> Result<i32, Failure> {
 }
 
 fn main() {
+    openarchi_core::runtime_temp::sweep_runtime_temp_on_startup("cli");
     let code = match run() {
         Ok(code) => code,
         Err(failure) => {
@@ -855,5 +2028,6 @@ fn main() {
         }
     };
     std::io::stdout().flush().ok();
+    openarchi_core::runtime_temp::cleanup_session();
     std::process::exit(code);
 }

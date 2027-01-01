@@ -319,6 +319,8 @@ mod tests {
                     holes: vec![rect(1.)],
                     height: 2.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

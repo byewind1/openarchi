@@ -303,6 +303,10 @@ struct Record {
     railing: Option<RailingInfo>,
     circulation_triangles: Option<Vec<[DVec3; 3]>>,
     opening: Option<OpeningInfo>,
+    /// Governance scope label (`Element.scope`), e.g. `canopy` / `non_walkable`.
+    scope: Option<String>,
+    /// Slab/ConceptMass marked to stay out of GFA/roof-edge walkability statistics.
+    excluded_from_gfa: bool,
     /// Authored bottom offset for base-elevation checks (0 when absent).
     authored_bottom_offset: Option<f64>,
     /// Normal sloped-slab soffit drop below the story base for a Stair. A
@@ -511,12 +515,12 @@ fn build_records(project: &Project) -> (Vec<Record>, usize) {
             // negative offset sinks the ramp below the floor (negative rise):
             // that is a ground-piercing defect, never an allowance.
             Shape::Ramp { spec } => Some(spec.bottom_offset.max(0.0)),
-            Shape::Stair { .. } => Some(0.0),
+            Shape::Stair { spec } => Some(spec.bottom_offset),
             Shape::CurtainWall { spec } => Some(spec.bottom_offset),
             _ => None,
         };
         let stair_soffit_drop = match &element.shape {
-            Shape::Stair { spec } => {
+            Shape::Stair { spec } if spec.kind.is_straight() => {
                 let run = spec.start.distance(spec.end);
                 if run.is_finite() && run > 1e-12 {
                     spec.slab_thickness * run.hypot(spec.total_rise) / run
@@ -544,6 +548,8 @@ fn build_records(project: &Project) -> (Vec<Record>, usize) {
             railing,
             circulation_triangles,
             opening,
+            scope: element.scope.clone(),
+            excluded_from_gfa: element.is_excluded_from_gfa(),
             authored_bottom_offset,
             stair_soffit_drop,
         });
@@ -595,6 +601,46 @@ fn fragments_centroid(fragments: &[Vec<Point>]) -> Option<Point> {
 
 fn polygon_overlap_area(a: &[Point], b: &[Point]) -> f64 {
     fragments_area(&polygon_fragments(a, b))
+}
+
+fn geo_line_string(ring: &[Point]) -> geo::LineString<f64> {
+    let mut coords: Vec<(f64, f64)> = ring.iter().map(|p| (p.x, p.y)).collect();
+    if let (Some(&first), Some(&last)) = (coords.first(), coords.last())
+        && (first.0 != last.0 || first.1 != last.1)
+    {
+        coords.push(first);
+    }
+    geo::LineString::from(coords)
+}
+
+fn geo_polygon_from_rings(rings: &[Vec<Point>]) -> Option<geo::Polygon<f64>> {
+    use geo::Orient;
+    let outer = rings.first()?;
+    if outer.len() < 3 {
+        return None;
+    }
+    let holes: Vec<geo::LineString<f64>> = rings[1..]
+        .iter()
+        .filter(|ring| ring.len() >= 3)
+        .map(|ring| geo_line_string(ring))
+        .collect();
+    let poly = geo::Polygon::new(geo_line_string(outer), holes);
+    Some(poly.orient(geo::orient::Direction::Default))
+}
+
+fn is_non_walkable_canopy_scope(scope: Option<&str>) -> bool {
+    let Some(raw) = scope else {
+        return false;
+    };
+    let normalized = raw.trim().to_ascii_lowercase();
+    let head = normalized
+        .split([':', '/', '.'])
+        .next()
+        .unwrap_or(normalized.as_str());
+    matches!(
+        head,
+        "canopy" | "roof_canopy" | "non_walkable" | "site" | "eave" | "overhang"
+    )
 }
 
 struct RawFinding {
@@ -655,17 +701,42 @@ fn check_overlapping_elements(records: &[Record]) -> Vec<RawFinding> {
                     continue;
                 }
             }
-            let smaller = a.footprint_area().min(b.footprint_area());
-            if smaller <= 1e-6 {
-                continue;
-            }
-            let fragments = polygon_fragments(&a.footprint, &b.footprint);
-            let intersection = fragments_area(&fragments);
-            let ratio = intersection / smaller;
-            if ratio + 1e-9 < OVERLAP_RATIO_THRESHOLD {
-                continue;
-            }
-            let center = fragments_centroid(&fragments).unwrap_or_else(|| a.center_xy());
+            let (smaller, _intersection, ratio, center) = if let (Some(ra), Some(rb)) =
+                (region_of_slab_or_roof(a), region_of_slab_or_roof(b))
+                && let (Some(pa), Some(pb)) = (
+                    geo_polygon_from_rings(&ra.rings),
+                    geo_polygon_from_rings(&rb.rings),
+                ) {
+                use geo::{Area, BooleanOps, Centroid};
+                let smaller = pa.unsigned_area().min(pb.unsigned_area());
+                if smaller <= 1e-6 {
+                    continue;
+                }
+                let inter = pa.intersection(&pb);
+                let intersection = inter.unsigned_area();
+                let ratio = intersection / smaller;
+                if ratio + 1e-9 < OVERLAP_RATIO_THRESHOLD {
+                    continue;
+                }
+                let center = inter
+                    .centroid()
+                    .map(|c| Point::new(c.x(), c.y()))
+                    .unwrap_or_else(|| a.center_xy());
+                (smaller, intersection, ratio, center)
+            } else {
+                let smaller = a.footprint_area().min(b.footprint_area());
+                if smaller <= 1e-6 {
+                    continue;
+                }
+                let fragments = polygon_fragments(&a.footprint, &b.footprint);
+                let intersection = fragments_area(&fragments);
+                let ratio = intersection / smaller;
+                if ratio + 1e-9 < OVERLAP_RATIO_THRESHOLD {
+                    continue;
+                }
+                let center = fragments_centroid(&fragments).unwrap_or_else(|| a.center_xy());
+                (smaller, intersection, ratio, center)
+            };
             let z_mid = (a.lo.z.max(b.lo.z) + a.hi.z.min(b.hi.z)) * 0.5;
             let (first, second) = if a.id <= b.id { (a, b) } else { (b, a) };
             out.push(RawFinding {
@@ -1027,10 +1098,15 @@ fn check_floating_elements(records: &[Record], project: &Project) -> Vec<RawFind
         ) {
             continue;
         }
-        if record.story_elevation <= min_elevation + FLOATING_VERTICAL_TOLERANCE_M {
+        let stair_base_z = (record.kind == Kind::Stair)
+            .then(|| record.story_elevation + record.authored_bottom_offset.unwrap_or(0.0));
+        if record.story_elevation <= min_elevation + FLOATING_VERTICAL_TOLERANCE_M
+            || stair_base_z.is_some_and(|z| z <= min_elevation + FLOATING_VERTICAL_TOLERANCE_M)
+        {
             continue;
         }
         let z_min = record.lo.z;
+        let ref_z = stair_base_z.unwrap_or(z_min);
         let mut supported = false;
         let mut nearest_below: Option<f64> = None;
         for support in &supports {
@@ -1041,14 +1117,17 @@ fn check_floating_elements(records: &[Record], project: &Project) -> Vec<RawFind
             if overlap <= AREA_EPS_M2 {
                 continue;
             }
-            if support.hi.z >= z_min - FLOATING_VERTICAL_TOLERANCE_M
-                && support.hi.z <= z_min + FLOATING_VERTICAL_TOLERANCE_M
-                && support.lo.z < support.hi.z
-            {
+            let meets_lo = support.hi.z >= z_min - FLOATING_VERTICAL_TOLERANCE_M
+                && support.hi.z <= z_min + FLOATING_VERTICAL_TOLERANCE_M;
+            let meets_stair_base = stair_base_z.is_some_and(|base_z| {
+                support.hi.z >= base_z - FLOATING_VERTICAL_TOLERANCE_M
+                    && support.hi.z <= base_z + FLOATING_VERTICAL_TOLERANCE_M
+            });
+            if (meets_lo || meets_stair_base) && support.lo.z < support.hi.z {
                 supported = true;
                 break;
             }
-            if support.hi.z <= z_min - FLOATING_VERTICAL_TOLERANCE_M {
+            if support.hi.z <= ref_z - FLOATING_VERTICAL_TOLERANCE_M {
                 nearest_below =
                     Some(nearest_below.map_or(support.hi.z, |current| current.max(support.hi.z)));
             }
@@ -1075,7 +1154,7 @@ fn check_floating_elements(records: &[Record], project: &Project) -> Vec<RawFind
         if supported {
             continue;
         }
-        let gap = nearest_below.map_or(z_min - min_elevation, |top| z_min - top);
+        let gap = nearest_below.map_or(ref_z - min_elevation, |top| ref_z - top);
         let center = record.center_xy();
         out.push(RawFinding {
             code: "FLOATING_ELEMENT",
@@ -1084,7 +1163,7 @@ fn check_floating_elements(records: &[Record], project: &Project) -> Vec<RawFind
             element_names: vec![record.name.clone()],
             story: record.story,
             involved_stories: vec![record.story],
-            location_m: [round4(center.x), round4(center.y), round4(z_min)],
+            location_m: [round4(center.x), round4(center.y), round4(ref_z)],
             measured_value: round4(gap),
             threshold_or_expected: FLOATING_VERTICAL_TOLERANCE_M,
             fix_hint: format!(
@@ -1098,7 +1177,7 @@ fn check_floating_elements(records: &[Record], project: &Project) -> Vec<RawFind
                 record.kind.label(),
                 record.id,
                 record.name,
-                z_min,
+                ref_z,
                 record.story,
                 gap
             ),
@@ -2217,7 +2296,10 @@ fn check_roof_edge_unprotected(records: &[Record], min_elevation: f64) -> Vec<Ra
         .collect();
     let mut out = Vec::new();
     for slab in records {
-        if slab.kind != Kind::Slab {
+        if slab.kind != Kind::Slab
+            || slab.excluded_from_gfa
+            || is_non_walkable_canopy_scope(slab.scope.as_deref())
+        {
             continue;
         }
         let Some(slab_region) = &slab.slab else {
@@ -2455,20 +2537,20 @@ pub fn description(name: &str) -> Option<Value> {
         "input_schema": schema,
         "parameters_schema": schema,
         "units": {"model_length": "m", "measured_value": "m for clash/penetration/length/gap, ratio for overlap", "location_m": "project metres [x,y,z]"},
-        "semantics": "Pure read-only deterministic BIM geometry audit over the authoritative derived geometry. Optional profile=standard (default when omitted) runs all twelve checks; profile=core runs only the original six: OVERLAPPING_ELEMENTS (error: same-kind Wall/Column/Slab/Ramp/Stair/Beam/Roof pair with 3D bbox overlap and XY footprint intersection >= 50% of the smaller footprint, e.g. a square column enclosing a round column or duplicated co-located solids; legitimate host wall openings and L/T wall corners are excluded); CIRCULATION_WALL_CLASH (error: Ramp/Stair solid penetrating a Wall laterally by more than 0.05 m with more than 0.10 m vertical overlap where the crossing is not fully covered by a Door/Window opening on that wall; side-by-side touching is allowed); COLUMN_BLOCKS_OPENING (error: Column 3D bounding box overlapping a Door/Window opening void by more than 0.02 m on X, Y and Z); BELOW_STORY_BASE (error: derived z_min below story_elevation + authored bottom_offset - 0.02 m for Ramp/Wall/Column/CurtainWall and below story_elevation - slab_thickness * hypot(run,total_rise) / run - 0.02 m for Stair; a negative ramp bottom_offset is a ground-piercing defect and is not an allowance, normal Stair sloped soffit drop and normal Slab/Beam downward extrusion are excluded); FLOATING_ELEMENT (warning: non-bottom-story Wall/Column/Ramp/Stair/CurtainWall with no Slab/Beam/Wall/Column/Roof/Ramp/ConceptMass support top within 0.05 m below and overlapping XY footprint); FRAGMENT_WALL (warning: straight or arc wall reference length below 0.15 m). Architectural Standard-only checks: BEAM_PROTRUDES_WALL (error: a transverse Beam crossing a Wall or CurtainWall with XY footprint intersection and > 0.02 m local Z overlap whose end protrudes 0.020..=0.500 m beyond the outer face along the beam axis; > 0.500 m is treated as an intentional cantilever and a beam end stopping inside/at the wall centreline is ignored; also an error when beam.hi.z is > 0.02 m above the top of an overlapping upper/roof Slab or Roof with > 0.02 m² XY overlap and Z overlap, i.e. the beam pierces the slab/roof top); COLUMN_EMBEDDED_IN_WALL (warning: Column/Wall Z overlap > 0.10 m and exact footprint intersection / column footprint area in 0.05..=0.90; < 0.05 face-touching and > 0.90 fully enclosed construction columns are excluded, as is a column occupying a hosted opening void); RAMP_LANDING_STEP (error: same-storey Ramp endpoints within 0.25 m XY whose walking top elevations differ by > 0.03 m, or a Ramp endpoint within 0.25 m of a Slab footprint whose top differs by 0.05..=0.45 m, excluding cross-storey long ramps far above/below a slab); WALL_ENDPOINT_GAP (warning: same-storey Wall solids with a real 0.005..=0.12 m air gap between an end vertex and the other joined wall, Z overlap > 0.10 m, and no Opening or third Wall/Column bridging the gap; joined L/T solids touch at zero gap and are excluded); CURTAIN_BEAM_Z_CLASH (error: a transverse CurtainWall/Beam pair with > 0.02 m² XY solid overlap and > 0.02 m Z overlap; exact head/sill contact <= 0.02 m and beams running along the curtain plane are excluded); ROOF_EDGE_UNPROTECTED (warning: a Slab whose top z >= lowest story elevation + 2.0 m, with no equal/larger upper Slab or Roof covering the edge, has an outer-contour or area >= 4.0 m² hole edge continuously exposed for > 3.0 m without a Wall/Railing/CurtainWall or vertically adjacent solid whose foot is <= slab top + 0.10 m, top >= slab top + 0.60 m and horizontal distance <= 0.40 m; sloped Shape::Roof is exempt). Every finding carries a deterministic non-empty fix_hint with a quantitative repair suggestion. Optional story filters findings belonging to or spanning that story; optional max_findings is 1..=200 (default 100) and truncation sets truncated=true while summary counts all filtered findings. Findings are sorted deterministically by severity, code and element_ids. Added optional highlight_findings=true selects the unique returned finding element_ids with the existing host selection (next host poll, get_context.selection/context_revision reflect the volatile selection). No write authorization, receipt, model write, revision change, undo/history change or recovery write occurs; without highlight_findings=true the selection is unchanged too; the audit never focuses a window.",
+        "semantics": "Pure read-only deterministic BIM geometry audit over the authoritative derived geometry. Optional profile=standard (default when omitted) runs all twelve checks; profile=core runs only the original six: OVERLAPPING_ELEMENTS (error: same-kind Wall/Column/Slab/Ramp/Stair/Beam/Roof pair with 3D bbox overlap and XY footprint intersection >= 50% of the smaller footprint, subtracting authored Slab/Roof holes via polygon boolean intersection; e.g. a square column enclosing a round column or duplicated co-located solids; legitimate host wall openings and L/T wall corners are excluded); CIRCULATION_WALL_CLASH (error: Ramp/Stair solid penetrating a Wall laterally by more than 0.05 m with more than 0.10 m vertical overlap where the crossing is not fully covered by a Door/Window opening on that wall; side-by-side touching is allowed); COLUMN_BLOCKS_OPENING (error: Column 3D bounding box overlapping a Door/Window opening void by more than 0.02 m on X, Y and Z); BELOW_STORY_BASE (error: derived z_min below story_elevation + authored bottom_offset - 0.02 m for Ramp/Wall/Column/CurtainWall and below story_elevation + bottom_offset - stair_soffit_drop - 0.02 m for Stair; a negative ramp bottom_offset is a ground-piercing defect and is not an allowance, while a Stair's negative bottom_offset supports suspended/split-level flights; normal Stair sloped soffit drop and normal Slab/Beam downward extrusion are excluded); FLOATING_ELEMENT (warning: non-bottom-story Wall/Column/Ramp/Stair/CurtainWall with no Slab/Beam/Wall/Column/Roof/Ramp/ConceptMass support top within 0.05 m below and overlapping XY footprint; for Stair, support top within 0.05 m of either derived lo.z or start datum story_elevation + bottom_offset satisfies support); FRAGMENT_WALL (warning: straight or arc wall reference length below 0.15 m). Architectural Standard-only checks: BEAM_PROTRUDES_WALL (error: a transverse Beam crossing a Wall or CurtainWall with XY footprint intersection and > 0.02 m local Z overlap whose end protrudes 0.020..=0.500 m beyond the outer face along the beam axis; > 0.500 m is treated as an intentional cantilever and a beam end stopping inside/at the wall centreline is ignored; also an error when beam.hi.z is > 0.02 m above the top of an overlapping upper/roof Slab or Roof with > 0.02 m² XY overlap and Z overlap, i.e. the beam pierces the slab/roof top); COLUMN_EMBEDDED_IN_WALL (warning: Column/Wall Z overlap > 0.10 m and exact footprint intersection / column footprint area in 0.05..=0.90; < 0.05 face-touching and > 0.90 fully enclosed construction columns are excluded, as is a column occupying a hosted opening void); RAMP_LANDING_STEP (error: same-storey Ramp endpoints within 0.25 m XY whose walking top elevations differ by > 0.03 m, or a Ramp endpoint within 0.25 m of a Slab footprint whose top differs by 0.05..=0.45 m, excluding cross-storey long ramps far above/below a slab); WALL_ENDPOINT_GAP (warning: same-storey Wall solids with a real 0.005..=0.12 m air gap between an end vertex and the other joined wall, Z overlap > 0.10 m, and no Opening or third Wall/Column bridging the gap; joined L/T solids touch at zero gap and are excluded); CURTAIN_BEAM_Z_CLASH (error: a transverse CurtainWall/Beam pair with > 0.02 m² XY solid overlap and > 0.02 m Z overlap; exact head/sill contact <= 0.02 m and beams running along the curtain plane are excluded); ROOF_EDGE_UNPROTECTED (warning: a Slab whose top z >= lowest story elevation + 2.0 m, with no equal/larger upper Slab or Roof covering the edge, has an outer-contour or area >= 4.0 m² hole edge continuously exposed for > 3.0 m without a Wall/Railing/CurtainWall or vertically adjacent solid whose foot is <= slab top + 0.10 m, top >= slab top + 0.60 m and horizontal distance <= 0.40 m; sloped Shape::Roof and Slabs marked with non-walkable Element.scope canopy/roof_canopy/non_walkable/site/eave/overhang are exempt). Every finding carries a deterministic non-empty fix_hint with a quantitative repair suggestion. Optional story filters findings belonging to or spanning that story; optional max_findings is 1..=200 (default 100) and truncation sets truncated=true while summary counts all filtered findings. Findings are sorted deterministically by severity, code and element_ids. Added optional highlight_findings=true selects the unique returned finding element_ids with the existing host selection (next host poll, get_context.selection/context_revision reflect the volatile selection). No write authorization, receipt, model write, revision change, undo/history change or recovery write occurs; without highlight_findings=true the selection is unchanged too; the audit never focuses a window.",
         "checks": {
-            "OVERLAPPING_ELEMENTS": "error, ratio >= 0.50",
+            "OVERLAPPING_ELEMENTS": "error, ratio >= 0.50 (Slab/Roof subtract authored holes)",
             "CIRCULATION_WALL_CLASH": "error, penetration > 0.05 m and Z overlap > 0.10 m without covering opening",
             "COLUMN_BLOCKS_OPENING": "error, XY and Z overlap > 0.02 m",
             "BELOW_STORY_BASE": "error, z_min < story_elevation + bottom_offset - stair_soffit_drop - 0.02 m",
-            "FLOATING_ELEMENT": "warning, no support within 0.05 m below on non-bottom stories",
+            "FLOATING_ELEMENT": "warning, no support within 0.05 m below on non-bottom stories (Stair checks lo.z or start datum)",
             "FRAGMENT_WALL": "warning, wall length < 0.15 m",
             "BEAM_PROTRUDES_WALL": "error, transverse beam protrudes 0.020..=0.500 m past wall/curtain face, or beam top > 0.02 m above an overlapping upper Slab/Roof top (XY overlap > 0.02 m²)",
             "COLUMN_EMBEDDED_IN_WALL": "warning, Column/Wall Z overlap > 0.10 m and footprint overlap ratio 0.05..=0.90",
             "RAMP_LANDING_STEP": "error, ramp endpoint XY < 0.25 m with > 0.03 m ramp-ramp top step, or 0.05..=0.45 m ramp-slab top step",
             "WALL_ENDPOINT_GAP": "warning, same-storey joined wall gap 0.005..=0.12 m with Z overlap > 0.10 m and no opening/wall/column bridging",
             "CURTAIN_BEAM_Z_CLASH": "error, transverse curtain/beam XY solid overlap > 0.02 m² and Z overlap > 0.02 m",
-            "ROOF_EDGE_UNPROTECTED": "warning, roof/terrace slab edge (> 3.0 m continuous run, slab top >= base + 2.0 m) with no >= 0.60 m guard within 0.40 m"
+            "ROOF_EDGE_UNPROTECTED": "warning, roof/terrace slab edge (> 3.0 m continuous run, slab top >= base + 2.0 m) with no >= 0.60 m guard within 0.40 m (exempt: canopy/roof_canopy/non_walkable/site/eave/overhang scope)"
         },
         "errors": ["TARGET_MISMATCH", "REVISION_CONFLICT", "INVALID_AUDIT_REQUEST", "AUDIT_BUSY"]
     }))
@@ -2550,6 +2632,7 @@ mod tests {
             slab_thickness: 0.10,
             handrail_height: 1.0,
             kind: crate::stairs::StairKind::Straight,
+            bottom_offset: 0.0,
         };
         project.add(0, Material::Concrete, Shape::Stair { spec: spec.clone() });
         let run = spec.start.distance(spec.end);

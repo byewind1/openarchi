@@ -1,0 +1,196 @@
+{
+  "query": "IfcRelAggregates",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 5,
+  "entities": [
+    {
+      "id": 23,
+      "type": "IfcRelAggregates",
+      "global_id": "2YO2PxI9OGmUJpP2Z3z48x",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 15
+          }
+        ],
+        "RelatingObject": {
+          "id": 14
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "IfcRelAggregates",
+      "global_id": "03H8DoSbvInFzGZfX0Tu9G",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 16
+          }
+        ],
+        "RelatingObject": {
+          "id": 15
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "IfcRelAggregates",
+      "global_id": "1Gx1Z6rS_94F5NpwkwIXCg",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 18
+          },
+          {
+            "id": 20
+          },
+          {
+            "id": 22
+          }
+        ],
+        "RelatingObject": {
+          "id": 16
+        }
+      }
+    },
+    {
+      "id": 1230,
+      "type": "IfcRelAggregates",
+      "global_id": "3u1fvbI75HjsT9We$ZSppg",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 423
+          },
+          {
+            "id": 429
+          },
+          {
+            "id": 435
+          },
+          {
+            "id": 441
+          },
+          {
+            "id": 447
+          },
+          {
+            "id": 453
+          },
+          {
+            "id": 459
+          },
+          {
+            "id": 465
+          },
+          {
+            "id": 471
+          },
+          {
+            "id": 519
+          },
+          {
+            "id": 525
+          },
+          {
+            "id": 531
+          },
+          {
+            "id": 537
+          },
+          {
+            "id": 543
+          },
+          {
+            "id": 549
+          },
+          {
+            "id": 555
+          },
+          {
+            "id": 561
+          },
+          {
+            "id": 567
+          },
+          {
+            "id": 573
+          },
+          {
+            "id": 579
+          },
+          {
+            "id": 585
+          },
+          {
+            "id": 591
+          },
+          {
+            "id": 597
+          },
+          {
+            "id": 603
+          },
+          {
+            "id": 609
+          },
+          {
+            "id": 615
+          },
+          {
+            "id": 621
+          },
+          {
+            "id": 702
+          },
+          {
+            "id": 708
+          }
+        ],
+        "RelatingObject": {
+          "id": 18
+        }
+      }
+    },
+    {
+      "id": 1231,
+      "type": "IfcRelAggregates",
+      "global_id": "2trw1spM1BcnEnKOd9uFR0",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 477
+          },
+          {
+            "id": 483
+          },
+          {
+            "id": 489
+          },
+          {
+            "id": 495
+          },
+          {
+            "id": 501
+          },
+          {
+            "id": 507
+          },
+          {
+            "id": 513
+          }
+        ],
+        "RelatingObject": {
+          "id": 20
+        }
+      }
+    }
+  ]
+}

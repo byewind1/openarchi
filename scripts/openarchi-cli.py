@@ -16,8 +16,9 @@ READ_ONLY = frozenset('''get_target get_context get_native_schema list_instances
 search_commands describe_command query_model validate_model list_workbench_commands
 get_operation get_workbench_operation query_project_rules query_source_evidence
 query_project_sources read_project_source query_terrain_height analyze_spaces
-query_publication get_publication_result query_cameras query_viewpoints query_drawings query_figures query_mass_spaces query_model_figures query_task_updates query_design_reviews query_object_task_operations query_schedule
+query_publication get_publication_result query_cameras query_viewport_camera query_viewpoints query_drawings query_figures query_mass_spaces query_model_figures query_task_updates query_design_reviews query_object_task_operations query_schedule
 render_view_snapshot audit_model_geometry highlight_elements export_ifc
+get_design_brief oa_inspect_design_context oa_audit_architecture oa_capture_annotated_view
 list_plugin_commands list_plugin_jobs read_plugin_job inspect_work_environment
 get_environment_proposal inspect_script get_object_tool list_installed_gsm_libraries inspect_surface_catalog detect_gsm_libraries inspect_gsm_library query_gsm_library evaluate_gsm_object'''.split())
 ALIASES = dict(target='get_target', context='get_context', schema='get_native_schema',
@@ -25,6 +26,7 @@ ALIASES = dict(target='get_target', context='get_context', schema='get_native_sc
                prepare='prepare_native_change', commit='commit_change',
                operation='get_operation', undo='undo_operation', cancel='cancel_operation',
                snapshot='render_view_snapshot', audit='audit_model_geometry', highlight='highlight_elements',
+               brief='get_design_brief', branch='manage_branches',
                export_ifc='export_ifc')
 
 
@@ -101,6 +103,7 @@ def call(endpoint, method, params, receipt=None, timeout=10):
 HEADLESS_TARGET_DIRECT = frozenset({'get_context'})
 
 HEADLESS_TARGET_METHODS = frozenset('''get_context query_model audit_model_geometry validate_model
+get_design_brief oa_inspect_design_context oa_audit_architecture oa_capture_annotated_view
 query_schedule analyze_spaces query_mass_spaces query_viewpoints query_cameras
 query_drawings query_figures query_publication query_project_rules
 query_source_evidence query_task_updates query_model_figures query_design_reviews
@@ -218,7 +221,7 @@ def main():
         if method == 'render_view_snapshot' and args.timeout == 10:
             # HLR + resvg snapshots can exceed ordinary query latency.
             args.timeout = 60
-        if method == 'audit_model_geometry' and args.timeout == 10:
+        if method in ('audit_model_geometry', 'oa_audit_architecture', 'oa_capture_annotated_view') and args.timeout == 10:
             args.timeout = 60
         if method == 'export_ifc' and args.timeout == 10:
             args.timeout = 120

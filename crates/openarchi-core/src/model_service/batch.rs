@@ -103,6 +103,7 @@ pub enum ReferencedCommand {
     Set3dStyle {
         style: Option<crate::view_settings::Model3dStyle>,
         zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
+        line_width_px: Option<u8>,
     },
     SetSchedules {
         schedules: Vec<crate::schedule::ScheduleDefinition>,
@@ -112,6 +113,10 @@ pub enum ReferencedCommand {
     },
     SetStoryElevation {
         story: u32,
+        elevation: f64,
+    },
+    AddStory {
+        name: String,
         elevation: f64,
     },
     Update {
@@ -409,11 +414,12 @@ impl Editor {
                 ReferencedCommand::Set3dStyle {
                     style,
                     zone_3d_display,
+                    line_width_px,
                 } => {
-                    if style.is_none() && zone_3d_display.is_none() {
+                    if style.is_none() && zone_3d_display.is_none() && line_width_px.is_none() {
                         return Err(error(
                             "INVALID_PROPOSAL",
-                            "set3d_style requires at least one of style (wireframe|shaded|shaded_with_edges) or zone_3d_display (hidden|wireframe|translucent)",
+                            "set3d_style requires at least one of style (wireframe|hidden_line|shaded|shaded_with_edges), zone_3d_display (hidden|wireframe|translucent) or line_width_px (1..=5)",
                         ));
                     }
                     if let Some(style) = style {
@@ -421,6 +427,9 @@ impl Editor {
                     }
                     if let Some(zone_3d_display) = zone_3d_display {
                         plan.zone_3d_display = *zone_3d_display;
+                    }
+                    if let Some(width_px) = line_width_px {
+                        plan.line_width_px = crate::view_settings::clamp_line_width_px(*width_px);
                     }
                     ModelCommand::SetOptions {
                         plan: Some(plan.clone()),
@@ -460,6 +469,10 @@ impl Editor {
                         elevation: *elevation,
                     }
                 }
+                ReferencedCommand::AddStory { name, elevation } => ModelCommand::AddStory {
+                    name: name.clone(),
+                    elevation: *elevation,
+                },
                 ReferencedCommand::Update { target, template } => ModelCommand::UpdateElement {
                     element: materialize(
                         template,

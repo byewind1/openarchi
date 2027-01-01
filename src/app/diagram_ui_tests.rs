@@ -927,14 +927,15 @@ mod linked_figure_product_path {
             let (ctx, mut app) = setup();
             app.language = language;
             ctx.global_style_mut(|s| s.animation_time = 0.);
-            let root = std::env::var_os("OPENARCHI_AXON_OUTPUT")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    std::env::temp_dir()
-                        .join(format!("oa-axon-ui-{}", storage::new_document_identity()))
-                });
-            std::fs::create_dir(&root)
-                .expect("inspect original results, do not replay unknown writes");
+            let root = match std::env::var_os("OPENARCHI_AXON_OUTPUT") {
+                Some(path) => {
+                    let path = PathBuf::from(path);
+                    std::fs::create_dir(&path)
+                        .expect("inspect original results, do not replay unknown writes");
+                    path
+                }
+                None => runtime_temp_dir("diagram-axon"),
+            };
             app.host.document.editor = if let Some(input) = &input {
                 Editor::from_stored_document(input).unwrap()
             } else {
@@ -2107,8 +2108,7 @@ mod linked_figure_product_path {
                 assert_eq!(&*expected, actual);
             }
             assert_eq!(reopened.project, rebound);
-            let raw: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            let raw = storage::load_json_value(&file).unwrap();
             assert_eq!(raw["schema_version"], 20);
             assert_eq!(after.design_process, baseline.design_process);
             assert_eq!(

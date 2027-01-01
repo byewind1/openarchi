@@ -846,6 +846,7 @@ impl AtelierApp {
                     &selected,
                     surfaces,
                     style,
+                    project.plan_options.line_width_px,
                     &state.camera,
                     [
                         (rect.width() * pixels).round() as u32,

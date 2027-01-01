@@ -1,0 +1,36 @@
+File                  /tmp/oa-ifc-parametric-m0/probe-roundtrip.ifc
+Format                STEP
+Schema                IFC4 (IFC4_ADD2_TC1, bundled)
+Description           OpenArchi IFC4 export
+Implementation level  2;1
+Name                  probe.ifc
+Time stamp            1970-01-01T00:00:00
+Author                OpenArchi
+Organization          OpenArchi
+Preprocessor          OpenArchi IFC4 Exporter
+Originating system    OpenArchi
+Entities              1231
+Entity types          35
+Read diagnostics      none
+
+  167  IFCCARTESIANPOINTLIST3D
+  167  IFCPRODUCTDEFINITIONSHAPE
+  167  IFCSHAPEREPRESENTATION
+  167  IFCSTYLEDITEM
+  167  IFCTRIANGULATEDFACESET
+   58  IFCPROPERTYSINGLEVALUE
+   37  IFCOPENINGELEMENT
+   37  IFCRELFILLSELEMENT
+   37  IFCRELVOIDSELEMENT
+   36  IFCSPACE
+   29  IFCPROPERTYSET
+   29  IFCRELDEFINESBYPROPERTIES
+   29  IFCWALL
+   21  IFCWINDOW
+   16  IFCDOOR
+   12  IFCBUILDINGELEMENTPROXY
+   11  IFCSLAB
+    6  IFCLOCALPLACEMENT
+    5  IFCRELAGGREGATES
+    4  IFCSIUNIT
+  ... 15 more types (--all-types lists them)

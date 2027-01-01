@@ -198,6 +198,8 @@ fn model_surface_point_is_on_real_nearest_solid_and_selection_keeps_its_identity
                     hole_arcs: vec![],
                     height: 3.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         ));
@@ -267,6 +269,8 @@ fn spatial_endpoint_input_uses_authored_vertices_at_multiple_origins_and_zoom_le
                     hole_arcs: vec![],
                     height: 21.,
                     bottom_offset: 2.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );
@@ -338,6 +342,8 @@ fn endpoint_input_rejects_occluded_hidden_and_clipped_vertices() {
                     hole_arcs: vec![],
                     height: 3.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

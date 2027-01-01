@@ -31,6 +31,8 @@ fn fixture() -> Editor {
                     holes: vec![],
                     height,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

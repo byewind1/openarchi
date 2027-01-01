@@ -81,6 +81,9 @@ fn villa() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(12., 8.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     p.add(
@@ -90,6 +93,9 @@ fn villa() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(12., 8.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     // South window in the left bay and an interior door into the middle room.
@@ -752,7 +758,7 @@ fn viewpoint_deletion_is_protected_history_restores_and_format59_roundtrips() {
     std::fs::create_dir(&directory).unwrap();
     let saved = directory.join("多源布局-v59.openarchi.json");
     storage::save_document(&editor.project, &saved, editor.project_identity()).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&saved).unwrap();
     assert_eq!(raw["schema_version"], 59);
     let reopened = Editor::from_stored_document(&saved).unwrap();
     assert_eq!(reopened.project, editor.project);
@@ -855,7 +861,7 @@ fn legacy_saved_view_layouts_keep_exact_serialization_and_legacy_format() {
     std::fs::create_dir(&directory).unwrap();
     let saved = directory.join("旧格式布局.openarchi.json");
     storage::save_document(&editor.project, &saved, editor.project_identity()).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&saved).unwrap();
     assert_ne!(raw["schema_version"], 59);
     let bytes = std::fs::read(&saved).unwrap();
     assert!(

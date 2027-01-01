@@ -94,6 +94,8 @@ mod tests {
                 warnings: vec![],
                 parameter_rules: Default::default(),
             }],
+
+            resident: Default::default(),
         };
         tx.send(LocalAssets {
             objects: Ok((catalogue, vec![])),
@@ -176,6 +178,8 @@ mod tests {
         let old = Arc::new(Catalogue {
             source: "/explicit/old.gsm".into(),
             entries: vec![],
+
+            resident: Default::default(),
         });
         app.gsm_ui.catalogue = Some(old.clone());
         *app.host.gsm_catalogue.lock().unwrap() = Some(old.clone());
@@ -197,6 +201,8 @@ mod tests {
         tx.send(Ok(Catalogue {
             source: request.path.clone(),
             entries: vec![],
+
+            resident: Default::default(),
         }))
         .unwrap();
         app.gsm_poll(&ctx);
@@ -238,6 +244,8 @@ mod tests {
         tx.send(Ok(Catalogue {
             source: request.path,
             entries: vec![],
+
+            resident: Default::default(),
         }))
         .unwrap();
         app.gsm_poll(&ctx);
@@ -282,6 +290,8 @@ mod tests {
             tx.send(Ok(Some(Catalogue {
                 source: path.clone(),
                 entries: vec![],
+
+                resident: Default::default(),
             })))
             .unwrap();
             app.gsm_poll(&ctx);
@@ -294,6 +304,8 @@ mod tests {
         let external = Arc::new(Catalogue {
             source: "/explicit/remote-library".into(),
             entries: vec![],
+
+            resident: Default::default(),
         });
         app.gsm_ui.catalogue = None;
         *app.host.gsm_catalogue.lock().unwrap() = Some(external.clone());
@@ -307,6 +319,8 @@ mod tests {
         tx.send(Ok(Some(Catalogue {
             source: path,
             entries: vec![],
+
+            resident: Default::default(),
         })))
         .unwrap();
         app.gsm_poll(&ctx);
@@ -348,6 +362,8 @@ mod tests {
                 tx.send(Ok(Some(Catalogue {
                     source: source.path.clone(),
                     entries: vec![],
+
+                    resident: Default::default(),
                 })))
                 .unwrap();
                 app.gsm_poll(&ctx);
@@ -1440,7 +1456,8 @@ impl AtelierApp {
                             }
                             let v = Arc::new(v);
                             if let Ok(mut shared) = self.host.gsm_catalogue.lock() {
-                                *shared = Some(v.clone());
+                                let merged = gsm::catalog::merge_resident(shared.take(), v.clone());
+                                *shared = Some(merged);
                             }
                             self.gsm_ui.catalogue = Some(v);
                             self.gsm_ui.selected = None;

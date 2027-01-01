@@ -85,8 +85,8 @@ pub fn run_bounded(
     timeout: Duration,
     stdout_limit: usize,
 ) -> Result<ProcessCapture, String> {
-    if stdout_limit > 4 * 1024 * 1024 {
-        return Err("Process capture limit exceeds4 MiB".into());
+    if stdout_limit > 128 * 1024 * 1024 {
+        return Err("Process capture limit exceeds 128 MiB".into());
     }
     let mut command = Command::new(executable);
     command

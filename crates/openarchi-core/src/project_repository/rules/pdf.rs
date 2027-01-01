@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::Serialize;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs,
     io::Write,
@@ -34,16 +34,7 @@ impl Input {
         if bytes.len() > 32 * 1024 * 1024 || !bytes.starts_with(b"%PDF-") {
             return Err("Choose a PDF original no larger than32 MiB".into());
         }
-        let root = std::env::temp_dir().join(format!(
-            "openarchi-rule-pdf-{}",
-            crate::storage::new_document_identity()
-        ));
-        let mut directory = fs::DirBuilder::new();
-        #[cfg(unix)]
-        directory.mode(0o700);
-        directory
-            .create(&root)
-            .map_err(|_| "Cannot create a temporary PDF inspection folder")?;
+        let root = crate::runtime_temp::runtime_dir("rule-pdf");
         let input = Self {
             path: root.join("original.pdf"),
             root,

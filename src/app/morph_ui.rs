@@ -17,6 +17,7 @@ impl AtelierApp {
         spec: &mut MorphSpec,
         namespace: &str,
         id: u64,
+        placeholder: bool,
     ) {
         let label = |en, zh| caption(language, en, zh);
         ui.label(label("Geometry", "几何"));
@@ -31,6 +32,13 @@ impl AtelierApp {
         ui.label(label("Vertices / faces", "顶点数 / 面数"));
         ui.label(format!("{} / {}", spec.vertices.len(), spec.faces.len()));
         ui.end_row();
+        if placeholder {
+            ui.label(language.translate("Placeholder shape"));
+            ui.label(language.translate(
+                "Editing shape is a bounding-box placeholder; display and data keep the real geometry",
+            ));
+            ui.end_row();
+        }
         ui.collapsing(label("Vertex XYZ table", "顶点 XYZ 表"), |ui| {
             ScrollArea::vertical()
                 .id_salt(("morph_vertices_scroll", namespace, id))

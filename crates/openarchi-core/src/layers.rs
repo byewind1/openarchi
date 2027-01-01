@@ -694,6 +694,8 @@ mod tests {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: crate::model::Shape::Wall {
                 start: Point::default(),
                 end: Point::default(),

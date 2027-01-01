@@ -413,7 +413,7 @@ mod object_task_tests {
             h.document.editor.project_identity(),
         )
         .unwrap();
-        let raw: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let raw: Value = crate::storage::load_json_value(&file).unwrap();
         assert_eq!(raw["schema_version"], 30);
         let mut wrong = raw.clone();
         wrong["schema_version"] = json!(29);

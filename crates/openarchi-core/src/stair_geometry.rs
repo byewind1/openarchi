@@ -30,6 +30,9 @@ impl StairSnapshot {
     pub fn parameters(&self) -> &StairSpec {
         &self.parameters
     }
+    pub fn effective_base(&self) -> f64 {
+        self.base + self.parameters.bottom_offset
+    }
     pub fn clipped(
         &self,
         clip: Option<&[Point]>,

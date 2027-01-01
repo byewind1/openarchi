@@ -1,0 +1,2179 @@
+{
+  "query": "IfcProductDefinitionShape",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 167,
+  "entities": [
+    {
+      "id": 33,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": 43,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 42
+          }
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 52
+          }
+        ]
+      }
+    },
+    {
+      "id": 63,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 62
+          }
+        ]
+      }
+    },
+    {
+      "id": 73,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 72
+          }
+        ]
+      }
+    },
+    {
+      "id": 83,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 82
+          }
+        ]
+      }
+    },
+    {
+      "id": 93,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 92
+          }
+        ]
+      }
+    },
+    {
+      "id": 103,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 102
+          }
+        ]
+      }
+    },
+    {
+      "id": 113,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 112
+          }
+        ]
+      }
+    },
+    {
+      "id": 123,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 122
+          }
+        ]
+      }
+    },
+    {
+      "id": 133,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 132
+          }
+        ]
+      }
+    },
+    {
+      "id": 143,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 142
+          }
+        ]
+      }
+    },
+    {
+      "id": 156,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 155
+          }
+        ]
+      }
+    },
+    {
+      "id": 162,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 161
+          }
+        ]
+      }
+    },
+    {
+      "id": 172,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 171
+          }
+        ]
+      }
+    },
+    {
+      "id": 182,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 181
+          }
+        ]
+      }
+    },
+    {
+      "id": 192,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 191
+          }
+        ]
+      }
+    },
+    {
+      "id": 202,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 201
+          }
+        ]
+      }
+    },
+    {
+      "id": 212,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 211
+          }
+        ]
+      }
+    },
+    {
+      "id": 222,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 221
+          }
+        ]
+      }
+    },
+    {
+      "id": 232,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 231
+          }
+        ]
+      }
+    },
+    {
+      "id": 242,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 241
+          }
+        ]
+      }
+    },
+    {
+      "id": 252,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 251
+          }
+        ]
+      }
+    },
+    {
+      "id": 262,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 261
+          }
+        ]
+      }
+    },
+    {
+      "id": 268,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 267
+          }
+        ]
+      }
+    },
+    {
+      "id": 274,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 273
+          }
+        ]
+      }
+    },
+    {
+      "id": 284,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 283
+          }
+        ]
+      }
+    },
+    {
+      "id": 294,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 293
+          }
+        ]
+      }
+    },
+    {
+      "id": 304,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 303
+          }
+        ]
+      }
+    },
+    {
+      "id": 310,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 309
+          }
+        ]
+      }
+    },
+    {
+      "id": 320,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 319
+          }
+        ]
+      }
+    },
+    {
+      "id": 330,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 329
+          }
+        ]
+      }
+    },
+    {
+      "id": 340,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 339
+          }
+        ]
+      }
+    },
+    {
+      "id": 350,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 349
+          }
+        ]
+      }
+    },
+    {
+      "id": 356,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 355
+          }
+        ]
+      }
+    },
+    {
+      "id": 362,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 361
+          }
+        ]
+      }
+    },
+    {
+      "id": 368,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 367
+          }
+        ]
+      }
+    },
+    {
+      "id": 374,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 373
+          }
+        ]
+      }
+    },
+    {
+      "id": 380,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 379
+          }
+        ]
+      }
+    },
+    {
+      "id": 386,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 385
+          }
+        ]
+      }
+    },
+    {
+      "id": 392,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 391
+          }
+        ]
+      }
+    },
+    {
+      "id": 398,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 397
+          }
+        ]
+      }
+    },
+    {
+      "id": 404,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 403
+          }
+        ]
+      }
+    },
+    {
+      "id": 410,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 409
+          }
+        ]
+      }
+    },
+    {
+      "id": 416,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 415
+          }
+        ]
+      }
+    },
+    {
+      "id": 422,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 421
+          }
+        ]
+      }
+    },
+    {
+      "id": 428,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 427
+          }
+        ]
+      }
+    },
+    {
+      "id": 434,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 433
+          }
+        ]
+      }
+    },
+    {
+      "id": 440,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 439
+          }
+        ]
+      }
+    },
+    {
+      "id": 446,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 445
+          }
+        ]
+      }
+    },
+    {
+      "id": 452,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 451
+          }
+        ]
+      }
+    },
+    {
+      "id": 458,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 457
+          }
+        ]
+      }
+    },
+    {
+      "id": 464,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 463
+          }
+        ]
+      }
+    },
+    {
+      "id": 470,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 469
+          }
+        ]
+      }
+    },
+    {
+      "id": 476,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 475
+          }
+        ]
+      }
+    },
+    {
+      "id": 482,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 481
+          }
+        ]
+      }
+    },
+    {
+      "id": 488,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 487
+          }
+        ]
+      }
+    },
+    {
+      "id": 494,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 493
+          }
+        ]
+      }
+    },
+    {
+      "id": 500,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 499
+          }
+        ]
+      }
+    },
+    {
+      "id": 506,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 505
+          }
+        ]
+      }
+    },
+    {
+      "id": 512,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 511
+          }
+        ]
+      }
+    },
+    {
+      "id": 518,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 517
+          }
+        ]
+      }
+    },
+    {
+      "id": 524,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 523
+          }
+        ]
+      }
+    },
+    {
+      "id": 530,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 529
+          }
+        ]
+      }
+    },
+    {
+      "id": 536,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 535
+          }
+        ]
+      }
+    },
+    {
+      "id": 542,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 541
+          }
+        ]
+      }
+    },
+    {
+      "id": 548,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 547
+          }
+        ]
+      }
+    },
+    {
+      "id": 554,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 553
+          }
+        ]
+      }
+    },
+    {
+      "id": 560,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 559
+          }
+        ]
+      }
+    },
+    {
+      "id": 566,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 565
+          }
+        ]
+      }
+    },
+    {
+      "id": 572,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 571
+          }
+        ]
+      }
+    },
+    {
+      "id": 578,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 577
+          }
+        ]
+      }
+    },
+    {
+      "id": 584,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 583
+          }
+        ]
+      }
+    },
+    {
+      "id": 590,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 589
+          }
+        ]
+      }
+    },
+    {
+      "id": 596,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 595
+          }
+        ]
+      }
+    },
+    {
+      "id": 602,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 601
+          }
+        ]
+      }
+    },
+    {
+      "id": 608,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 607
+          }
+        ]
+      }
+    },
+    {
+      "id": 614,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 613
+          }
+        ]
+      }
+    },
+    {
+      "id": 620,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 619
+          }
+        ]
+      }
+    },
+    {
+      "id": 626,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 625
+          }
+        ]
+      }
+    },
+    {
+      "id": 632,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 631
+          }
+        ]
+      }
+    },
+    {
+      "id": 641,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 640
+          }
+        ]
+      }
+    },
+    {
+      "id": 647,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 646
+          }
+        ]
+      }
+    },
+    {
+      "id": 653,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 652
+          }
+        ]
+      }
+    },
+    {
+      "id": 659,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 658
+          }
+        ]
+      }
+    },
+    {
+      "id": 665,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 664
+          }
+        ]
+      }
+    },
+    {
+      "id": 671,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 670
+          }
+        ]
+      }
+    },
+    {
+      "id": 677,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 676
+          }
+        ]
+      }
+    },
+    {
+      "id": 683,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 682
+          }
+        ]
+      }
+    },
+    {
+      "id": 689,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 688
+          }
+        ]
+      }
+    },
+    {
+      "id": 695,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 694
+          }
+        ]
+      }
+    },
+    {
+      "id": 701,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 700
+          }
+        ]
+      }
+    },
+    {
+      "id": 707,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 706
+          }
+        ]
+      }
+    },
+    {
+      "id": 713,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 712
+          }
+        ]
+      }
+    },
+    {
+      "id": 719,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 718
+          }
+        ]
+      }
+    },
+    {
+      "id": 727,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 726
+          }
+        ]
+      }
+    },
+    {
+      "id": 733,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 732
+          }
+        ]
+      }
+    },
+    {
+      "id": 741,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 740
+          }
+        ]
+      }
+    },
+    {
+      "id": 747,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 746
+          }
+        ]
+      }
+    },
+    {
+      "id": 755,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 754
+          }
+        ]
+      }
+    },
+    {
+      "id": 761,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 760
+          }
+        ]
+      }
+    },
+    {
+      "id": 769,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 768
+          }
+        ]
+      }
+    },
+    {
+      "id": 775,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 774
+          }
+        ]
+      }
+    },
+    {
+      "id": 783,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 782
+          }
+        ]
+      }
+    },
+    {
+      "id": 789,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 788
+          }
+        ]
+      }
+    },
+    {
+      "id": 797,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 796
+          }
+        ]
+      }
+    },
+    {
+      "id": 803,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 802
+          }
+        ]
+      }
+    },
+    {
+      "id": 811,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 810
+          }
+        ]
+      }
+    },
+    {
+      "id": 817,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 816
+          }
+        ]
+      }
+    },
+    {
+      "id": 825,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 824
+          }
+        ]
+      }
+    },
+    {
+      "id": 831,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 830
+          }
+        ]
+      }
+    },
+    {
+      "id": 839,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 838
+          }
+        ]
+      }
+    },
+    {
+      "id": 845,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 844
+          }
+        ]
+      }
+    },
+    {
+      "id": 853,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 852
+          }
+        ]
+      }
+    },
+    {
+      "id": 859,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 858
+          }
+        ]
+      }
+    },
+    {
+      "id": 867,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 866
+          }
+        ]
+      }
+    },
+    {
+      "id": 873,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 872
+          }
+        ]
+      }
+    },
+    {
+      "id": 881,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 880
+          }
+        ]
+      }
+    },
+    {
+      "id": 887,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 886
+          }
+        ]
+      }
+    },
+    {
+      "id": 895,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 894
+          }
+        ]
+      }
+    },
+    {
+      "id": 901,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 900
+          }
+        ]
+      }
+    },
+    {
+      "id": 909,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 908
+          }
+        ]
+      }
+    },
+    {
+      "id": 915,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 914
+          }
+        ]
+      }
+    },
+    {
+      "id": 923,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 922
+          }
+        ]
+      }
+    },
+    {
+      "id": 929,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 928
+          }
+        ]
+      }
+    },
+    {
+      "id": 937,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 936
+          }
+        ]
+      }
+    },
+    {
+      "id": 943,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 942
+          }
+        ]
+      }
+    },
+    {
+      "id": 951,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 950
+          }
+        ]
+      }
+    },
+    {
+      "id": 957,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 956
+          }
+        ]
+      }
+    },
+    {
+      "id": 965,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 964
+          }
+        ]
+      }
+    },
+    {
+      "id": 971,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 970
+          }
+        ]
+      }
+    },
+    {
+      "id": 979,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 978
+          }
+        ]
+      }
+    },
+    {
+      "id": 985,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 984
+          }
+        ]
+      }
+    },
+    {
+      "id": 993,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 992
+          }
+        ]
+      }
+    },
+    {
+      "id": 999,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 998
+          }
+        ]
+      }
+    },
+    {
+      "id": 1007,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1006
+          }
+        ]
+      }
+    },
+    {
+      "id": 1013,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1012
+          }
+        ]
+      }
+    },
+    {
+      "id": 1021,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1020
+          }
+        ]
+      }
+    },
+    {
+      "id": 1027,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1026
+          }
+        ]
+      }
+    },
+    {
+      "id": 1035,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1034
+          }
+        ]
+      }
+    },
+    {
+      "id": 1041,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1040
+          }
+        ]
+      }
+    },
+    {
+      "id": 1049,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1048
+          }
+        ]
+      }
+    },
+    {
+      "id": 1055,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1054
+          }
+        ]
+      }
+    },
+    {
+      "id": 1063,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1062
+          }
+        ]
+      }
+    },
+    {
+      "id": 1069,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1068
+          }
+        ]
+      }
+    },
+    {
+      "id": 1077,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1076
+          }
+        ]
+      }
+    },
+    {
+      "id": 1083,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1082
+          }
+        ]
+      }
+    },
+    {
+      "id": 1091,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1090
+          }
+        ]
+      }
+    },
+    {
+      "id": 1097,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1096
+          }
+        ]
+      }
+    },
+    {
+      "id": 1105,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1104
+          }
+        ]
+      }
+    },
+    {
+      "id": 1111,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1110
+          }
+        ]
+      }
+    },
+    {
+      "id": 1119,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1118
+          }
+        ]
+      }
+    },
+    {
+      "id": 1125,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1124
+          }
+        ]
+      }
+    },
+    {
+      "id": 1133,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1132
+          }
+        ]
+      }
+    },
+    {
+      "id": 1139,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1138
+          }
+        ]
+      }
+    },
+    {
+      "id": 1147,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1146
+          }
+        ]
+      }
+    },
+    {
+      "id": 1153,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1152
+          }
+        ]
+      }
+    },
+    {
+      "id": 1161,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1160
+          }
+        ]
+      }
+    },
+    {
+      "id": 1167,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1166
+          }
+        ]
+      }
+    },
+    {
+      "id": 1175,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1174
+          }
+        ]
+      }
+    },
+    {
+      "id": 1181,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1180
+          }
+        ]
+      }
+    },
+    {
+      "id": 1189,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1188
+          }
+        ]
+      }
+    },
+    {
+      "id": 1195,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1194
+          }
+        ]
+      }
+    },
+    {
+      "id": 1203,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1202
+          }
+        ]
+      }
+    },
+    {
+      "id": 1209,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1208
+          }
+        ]
+      }
+    },
+    {
+      "id": 1217,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1216
+          }
+        ]
+      }
+    },
+    {
+      "id": 1223,
+      "type": "IfcProductDefinitionShape",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Representations": [
+          {
+            "id": 1222
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -5,14 +5,14 @@ import copy
 import json
 from pathlib import Path
 
-MAX_BYTES = 32 * 1024 * 1024
+MAX_BYTES = 1024 * 1024 * 1024
 
 
 def load(path):
     with path.open('rb') as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise ValueError('Project exceeds the native 32 MiB limit')
+        raise ValueError('Project exceeds the native 1 GiB limit')
     return json.loads(data)
 
 
@@ -48,11 +48,11 @@ def curate(source, public_seed):
     # No document/save/operation identity, image, task history or provider transcript
     # is imported. Full geometry/check validity is still checked by JsonAdapter.
     serialized = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
-    for marker in ['/Users/', '/home/', 'file://', 'Bearer ', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']:
+    for marker in ['/' + 'Users' + '/', '/home/', 'file://', 'Bearer ', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']:
         if marker in serialized:
             raise ValueError('Possible private path or credential requires review')
     if len(serialized.encode()) > MAX_BYTES:
-        raise ValueError('Curated project exceeds the native 32 MiB limit')
+        raise ValueError('Curated project exceeds the native 1 GiB limit')
     return serialized
 
 

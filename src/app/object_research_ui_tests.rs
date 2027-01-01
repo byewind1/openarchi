@@ -123,6 +123,8 @@ mod object_research_product_path {
                             holes: vec![],
                             height: 3.,
                             bottom_offset: 0.,
+                            exclude_from_gfa: false,
+                            imported_open_surface: false,
                         },
                     },
                 );
@@ -1762,8 +1764,7 @@ mod object_research_product_path {
                 pm::current_parameters(&saved.project, &task.id, option).unwrap(),
                 now
             );
-            let raw: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            let raw = storage::load_json_value(&file).unwrap();
             assert_eq!(raw["schema_version"], 28);
             let (fresh_ctx, mut fresh) = setup();
             fresh_ctx.enable_accesskit();

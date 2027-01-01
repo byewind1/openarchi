@@ -1980,6 +1980,9 @@ mod tests {
                 min: Point::new(0., 0.),
                 max: Point::new(100., 4.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         app.host.document.editor = Editor::new(project);

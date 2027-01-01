@@ -6,7 +6,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
@@ -67,10 +67,105 @@ impl Entry {
         self.placeable() == Some(true) && self.error.is_none()
     }
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ResidentHistory {
+    #[serde(default)]
+    pub order: Vec<PathBuf>,
+    #[serde(default)]
+    pub origins: BTreeMap<PathBuf, Vec<PathBuf>>,
+}
+impl ResidentHistory {
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty() && self.origins.is_empty()
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Catalogue {
     pub source: PathBuf,
     pub entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "ResidentHistory::is_empty")]
+    pub resident: ResidentHistory,
+}
+pub const RESIDENT_LIBRARY_LIMIT: usize = 8;
+fn entry_origin(entry: &Entry) -> PathBuf {
+    entry
+        .instance
+        .as_ref()
+        .map(|instance| {
+            let source = instance.bundle.source();
+            source
+                .container
+                .as_ref()
+                .map(|container| container.path.clone())
+                .unwrap_or_else(|| source.path.clone())
+        })
+        .unwrap_or_else(|| entry.path.clone())
+}
+/// Merge one admitted library catalogue into the host's bounded resident set.
+/// Oldest libraries are evicted beyond [`RESIDENT_LIBRARY_LIMIT`]; refreshing an
+/// existing source moves it to the most-recent end. Entries retain honest source
+/// paths and immutable bundle identities so cross-package definition_id
+/// resolution works without re-reading disk or silently rebinding names.
+pub fn merge_resident(
+    existing: Option<Arc<Catalogue>>,
+    incoming: Arc<Catalogue>,
+) -> Arc<Catalogue> {
+    let key = incoming.source.clone();
+    let mut history = existing
+        .as_ref()
+        .map(|catalogue| catalogue.resident.clone())
+        .unwrap_or_default();
+    let mut entries = existing
+        .as_ref()
+        .map(|catalogue| catalogue.entries.clone())
+        .unwrap_or_default();
+    if let Some(old) = existing.as_ref()
+        && history.order.is_empty()
+        && !entries.is_empty()
+    {
+        let origins = entries.iter().map(entry_origin).collect::<Vec<_>>();
+        history.order.push(old.source.clone());
+        history.origins.insert(old.source.clone(), origins);
+    }
+    let incoming_origins = incoming
+        .entries
+        .iter()
+        .map(entry_origin)
+        .collect::<Vec<_>>();
+    let incoming_origin_set: BTreeSet<PathBuf> = incoming_origins.iter().cloned().collect();
+    if let Some(old_origins) = history.origins.remove(&key) {
+        let old_set: BTreeSet<PathBuf> = old_origins.into_iter().collect();
+        entries.retain(|entry| !old_set.contains(&entry_origin(entry)));
+    }
+    entries.retain(|entry| {
+        let origin = entry_origin(entry);
+        !incoming_origin_set.contains(&origin)
+            && !incoming.entries.iter().any(|item| item.path == entry.path)
+    });
+    history.order.retain(|source| source != &key);
+    history.order.push(key.clone());
+    let mut stored_origins: BTreeSet<PathBuf> = incoming_origin_set;
+    stored_origins.insert(key.clone());
+    history
+        .origins
+        .insert(key.clone(), stored_origins.into_iter().collect());
+    entries.extend(incoming.entries.iter().cloned());
+    while history.order.len() > RESIDENT_LIBRARY_LIMIT {
+        let oldest = history.order.remove(0);
+        let mut removed: BTreeSet<PathBuf> = history
+            .origins
+            .remove(&oldest)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        removed.insert(oldest);
+        entries.retain(|entry| !removed.contains(&entry_origin(entry)));
+    }
+    Arc::new(Catalogue {
+        source: key,
+        entries,
+        resident: history,
+    })
 }
 pub type SharedCatalogue = Arc<std::sync::Mutex<Option<Arc<Catalogue>>>>;
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -91,9 +186,57 @@ pub struct Query {
     pub parameter_offset: usize,
     #[serde(default = "parameter_limit")]
     pub parameter_limit: usize,
+    /// Optional instance summary projection used with include_instance=true to
+    /// avoid oversized full-bundle output. Empty preserves the legacy full instance.
+    #[serde(default)]
+    pub fields: Vec<String>,
 }
 fn parameter_limit() -> usize {
     32
+}
+pub const QUERY_INSTANCE_FIELDS: [&str; 13] = [
+    "definition_id",
+    "reference_input",
+    "name",
+    "main_guid",
+    "version",
+    "parameters",
+    "material_bindings",
+    "position",
+    "rotation_degrees",
+    "bottom_offset",
+    "random_seed",
+    "source",
+    "source_path",
+];
+fn instance_summary(instance: &Instance, fields: &[String]) -> Result<serde_json::Value, String> {
+    let definition = instance.bundle.definition();
+    let mut summary = serde_json::Map::new();
+    for field in fields {
+        let value = match field.as_str() {
+            "definition_id" => serde_json::json!(instance.bundle.identity()),
+            "reference_input" => serde_json::json!(instance.reference_input()),
+            "name" => serde_json::json!(definition.name),
+            "main_guid" => serde_json::json!(definition.main_guid),
+            "version" => serde_json::json!(definition.version),
+            "parameters" => serde_json::json!(instance.parameters),
+            "material_bindings" => serde_json::json!(instance.material_bindings),
+            "position" => serde_json::json!(instance.position),
+            "rotation_degrees" => serde_json::json!(instance.rotation_degrees),
+            "bottom_offset" => serde_json::json!(instance.bottom_offset),
+            "random_seed" => serde_json::json!(instance.random_seed),
+            "source" => serde_json::json!(instance.bundle.source()),
+            "source_path" => serde_json::json!(instance.bundle.source().location()),
+            _ => {
+                return Err(format!(
+                    "INVALID_GSM_FIELDS: unknown instance field {field:?}; allowed: {}",
+                    QUERY_INSTANCE_FIELDS.join(", ")
+                ));
+            }
+        };
+        summary.insert(field.clone(), value);
+    }
+    Ok(serde_json::Value::Object(summary))
 }
 pub fn query(catalogue: &Catalogue, request: &Query) -> Result<serde_json::Value, String> {
     if !(1..=50).contains(&request.limit)
@@ -101,6 +244,19 @@ pub fn query(catalogue: &Catalogue, request: &Query) -> Result<serde_json::Value
         || ((request.include_instance || request.include_parameters) && request.limit != 1)
     {
         return Err("INVALID_GSM_PAGE: parameters/instance require limit=1".into());
+    }
+    if !request.fields.is_empty() && !request.include_instance {
+        return Err(
+            "GSM_FIELDS_REQUIRE_INSTANCE: fields trimming requires include_instance=true".into(),
+        );
+    }
+    for field in &request.fields {
+        if !QUERY_INSTANCE_FIELDS.contains(&field.as_str()) {
+            return Err(format!(
+                "INVALID_GSM_FIELDS: unknown instance field {field:?}; allowed: {}",
+                QUERY_INSTANCE_FIELDS.join(", ")
+            ));
+        }
     }
     let found = catalogue
         .entries
@@ -131,7 +287,20 @@ pub fn query(catalogue: &Catalogue, request: &Query) -> Result<serde_json::Value
             .parameter_offset
             .saturating_add(request.parameter_limit)
             .min(parameters.len());
-        entries.push(serde_json::json!({"definition_id":e.instance.as_ref().map(|i|i.bundle.identity()),"name":e.name,"path":e.path,"entry_kind":e.entry_kind(),"placeable":e.placeable(),"main_guid":definition.map(|d|&d.main_guid),"compatible":e.error.is_none()&&e.warnings.is_empty(),"can_insert":e.can_insert(),"instance_ref":if e.can_insert(){e.instance.as_ref().map(|i|i.reference_input())}else{None},"warnings":e.warnings,"parameter_rules":e.parameter_rules,"error":e.error,"parameter_count":parameters.len(),"parameters":if request.include_parameters{Some(&parameters[request.parameter_offset..parameter_end])}else{None},"next_parameter_offset":(request.include_parameters&&parameter_end<parameters.len()).then_some(parameter_end),"instance":if request.include_instance&&e.can_insert(){e.instance.as_ref()}else{None}}));
+        let instance = if request.include_instance && e.can_insert() {
+            let value = e
+                .instance
+                .as_ref()
+                .ok_or_else(|| "INVALID_GSM_ENTRY: instance missing".to_owned())?;
+            if request.fields.is_empty() {
+                Some(serde_json::to_value(value).map_err(|error| error.to_string())?)
+            } else {
+                Some(instance_summary(value, &request.fields)?)
+            }
+        } else {
+            None
+        };
+        entries.push(serde_json::json!({"definition_id":e.instance.as_ref().map(|i|i.bundle.identity()),"name":e.name,"path":e.path,"entry_kind":e.entry_kind(),"placeable":e.placeable(),"main_guid":definition.map(|d|&d.main_guid),"compatible":e.error.is_none()&&e.warnings.is_empty(),"can_insert":e.can_insert(),"instance_ref":if e.can_insert(){e.instance.as_ref().map(|i|i.reference_input())}else{None},"warnings":e.warnings,"parameter_rules":e.parameter_rules,"error":e.error,"parameter_count":parameters.len(),"parameters":if request.include_parameters{Some(&parameters[request.parameter_offset..parameter_end])}else{None},"next_parameter_offset":(request.include_parameters&&parameter_end<parameters.len()).then_some(parameter_end),"instance":instance}));
     }
     Ok(
         serde_json::json!({"source":catalogue.source,"total":found.len(),"entries":entries,"next_offset":(end<found.len()).then_some(end)}),
@@ -333,11 +502,7 @@ pub(super) fn inspect_uncached(
     if paths.is_empty() {
         return Err("NO_GSM_LIBRARY_FILES".into());
     }
-    let root = std::env::temp_dir().join(format!(
-        "openarchi-gsm-{}",
-        crate::storage::new_document_identity()
-    ));
-    std::fs::create_dir(&root).map_err(|e| e.to_string())?;
+    let root = crate::runtime_temp::runtime_dir("gsm");
     let mut parsed = Vec::new();
     let mut entries = Vec::new();
     let mut sources = Vec::new();
@@ -507,6 +672,7 @@ pub(super) fn inspect_uncached(
     Ok(Catalogue {
         source: request.path.clone(),
         entries,
+        resident: Default::default(),
     })
 }
 
@@ -575,6 +741,7 @@ pub fn restore_installed(cancelled: &AtomicBool) -> Result<(Catalogue, Vec<Strin
     let mut catalogue = Catalogue {
         source: PathBuf::from("OA installed libraries"),
         entries: Vec::new(),
+        resident: Default::default(),
     };
     let mut errors = Vec::new();
     for source in list_installed()? {
@@ -682,5 +849,6 @@ pub fn inspect_hsf(request: &HsfInspect, cancelled: &AtomicBool) -> Result<Catal
     Ok(Catalogue {
         source: request.path.clone(),
         entries,
+        resident: Default::default(),
     })
 }

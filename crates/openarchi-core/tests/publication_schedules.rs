@@ -72,6 +72,9 @@ fn schedule_project() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(10., 5.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     name_element(&mut p, slab, "首层楼板");
@@ -144,6 +147,9 @@ fn house_project() -> Project {
             min: Point::new(0., 0.),
             max: Point::new(8., 6.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     name_element(&mut p, slab, "屋面板");
@@ -871,7 +877,7 @@ fn referenced_schedule_deletion_is_atomic_history_restores_and_format59_roundtri
     let directory = temp_dir("protect");
     let saved = directory.join("清单布局-v59.openarchi.json");
     storage::save_document(&editor.project, &saved, editor.project_identity()).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&saved).unwrap();
     assert_eq!(raw["schema_version"], 59);
     let reopened = Editor::from_stored_document(&saved).unwrap();
     assert_eq!(reopened.project, editor.project);
@@ -914,7 +920,7 @@ fn referenced_schedule_deletion_is_atomic_history_restores_and_format59_roundtri
     let legacy_path = directory.join("无清单布局.openarchi.json");
     storage::save_document(&editor.project, &legacy_path, editor.project_identity()).unwrap();
     let legacy_raw: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&legacy_path).unwrap()).unwrap();
+        openarchi_core::storage::load_json_value(&legacy_path).unwrap();
     assert_ne!(legacy_raw["schema_version"], 59);
     let legacy_bytes = std::fs::read(&legacy_path).unwrap();
     let legacy_text = String::from_utf8_lossy(&legacy_bytes);

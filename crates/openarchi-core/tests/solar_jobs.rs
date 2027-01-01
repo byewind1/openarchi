@@ -161,7 +161,7 @@ fn native21_archive_reopens_without_local_jobs_and_rejects_corrupted_result_or_o
     let path = r.join("saved.openarchi.json");
     storage::save_document(&project, &path, h.document.editor.project_identity()).unwrap();
     let raw = std::fs::read(&path).unwrap();
-    let mut j: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    let mut j: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(j["schema_version"], 21);
     j["schema_version"] = 20.into();
     assert!(
@@ -306,6 +306,8 @@ fn measure_actual_bounded_job_query_validation_chain_without_changing_solver_sem
                     holes: vec![],
                     height: 2.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

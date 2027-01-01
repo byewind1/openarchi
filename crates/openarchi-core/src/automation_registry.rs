@@ -236,6 +236,8 @@ pub enum Geometry {
         height: f64,
         #[serde(default)]
         bottom_offset: f64,
+        #[serde(default)]
+        exclude_from_gfa: Option<bool>,
     },
     Zone {
         /// Unicode room name; creates.name remains the ASCII transaction reference.
@@ -276,6 +278,14 @@ pub enum Geometry {
         thickness: f64,
         #[serde(default)]
         elevation: f64,
+        #[serde(default)]
+        exclude_from_gfa: Option<bool>,
+        /// Outer-plan corner fillet radius (m); omitted preserves existing or 0 on create.
+        #[serde(default)]
+        corner_radius: Option<f64>,
+        /// Top-edge bevel size (m); omitted preserves existing or 0 on create.
+        #[serde(default)]
+        top_chamfer: Option<f64>,
     },
     Column {
         center: XY,
@@ -322,6 +332,8 @@ pub enum Geometry {
         handrail_height: f64,
         #[serde(default, skip_serializing_if = "crate::stairs::StairKind::is_straight")]
         kind: crate::stairs::StairKind,
+        #[serde(default, skip_serializing_if = "crate::beam::is_zero")]
+        bottom_offset: f64,
     },
     Ramp {
         start: XY,
@@ -515,6 +527,9 @@ pub enum Edit {
         style: Option<crate::view_settings::Model3dStyle>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
+        /// 3D edge line width in whole pixels, clamped to 1..=5.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_width_px: Option<u8>,
     },
     SetSchedules {
         schedules: Vec<crate::schedule::ScheduleDefinition>,
@@ -524,6 +539,10 @@ pub enum Edit {
     },
     SetStoryElevation {
         story: u32,
+        elevation: f64,
+    },
+    AddStory {
+        name: String,
         elevation: f64,
     },
     Move {
@@ -785,6 +804,7 @@ impl Geometry {
                 holes,
                 height,
                 bottom_offset,
+                exclude_from_gfa,
             } => {
                 if !arcs.is_empty() && arcs.len() != outline.len() {
                     return Err("Concept mass arcs must be empty or parallel to outline".into());
@@ -796,6 +816,9 @@ impl Geometry {
                         None => None,
                     });
                 }
+                let exclude = exclude_from_gfa.unwrap_or_else(|| {
+                    existing.is_some_and(|element| element.is_excluded_from_gfa())
+                });
                 let spec = crate::concept_mass::ConceptMassSpec {
                     deformation: vec![],
                     polyhedron: None,
@@ -805,6 +828,8 @@ impl Geometry {
                     holes: holes.iter().map(|p| points(p)).collect(),
                     height: *height,
                     bottom_offset: *bottom_offset,
+                    exclude_from_gfa: exclude,
+                    imported_open_surface: false,
                 };
                 spec.validate()?;
                 Shape::ConceptMass { spec }
@@ -870,10 +895,14 @@ impl Geometry {
                 holes,
                 thickness,
                 elevation,
+                exclude_from_gfa,
+                corner_radius,
+                top_chamfer,
             } => {
                 if !arcs.is_empty() && arcs.len() != outline.len() {
                     return Err("Slab arcs must be empty or parallel to outline".into());
                 }
+                crate::model::validate_slab_thickness(*thickness)?;
                 let mut segments = Vec::with_capacity(arcs.len());
                 for arc in arcs {
                     segments.push(match arc {
@@ -894,13 +923,36 @@ impl Geometry {
                     elevation: *elevation,
                     ..Default::default()
                 };
+                let (existing_corner_radius, existing_top_chamfer) =
+                    match existing.map(|element| &element.shape) {
+                        Some(Shape::Slab {
+                            corner_radius,
+                            top_chamfer,
+                            ..
+                        }) => (*corner_radius, *top_chamfer),
+                        _ => (0.0, 0.0),
+                    };
+                let corner_radius = corner_radius.unwrap_or(existing_corner_radius);
+                let top_chamfer = top_chamfer.unwrap_or(existing_top_chamfer);
+                crate::slab_geometry::validate_slab_features(
+                    &c,
+                    *thickness,
+                    corner_radius,
+                    top_chamfer,
+                )?;
                 let mut e = editor.slab_creation_candidate(c)?;
                 contour = e.slab_contour.take();
+                let exclude = exclude_from_gfa.unwrap_or_else(|| {
+                    existing.is_some_and(|element| element.is_excluded_from_gfa())
+                });
                 match e.shape {
                     Shape::Slab { min, max, .. } => Shape::Slab {
                         min,
                         max,
                         thickness: *thickness,
+                        exclude_from_gfa: exclude,
+                        corner_radius,
+                        top_chamfer,
                     },
                     _ => unreachable!(),
                 }
@@ -1002,6 +1054,7 @@ impl Geometry {
                 slab_thickness,
                 handrail_height,
                 kind,
+                bottom_offset,
             } => Shape::Stair {
                 spec: crate::stairs::StairSpec {
                     start: (*start).into(),
@@ -1012,6 +1065,7 @@ impl Geometry {
                     slab_thickness: *slab_thickness,
                     handrail_height: *handrail_height,
                     kind: *kind,
+                    bottom_offset: *bottom_offset,
                 },
             },
             Self::Ramp {
@@ -1436,9 +1490,11 @@ impl NativeBatch {
                 Edit::Set3dStyle {
                     style,
                     zone_3d_display,
+                    line_width_px,
                 } => ReferencedCommand::Set3dStyle {
                     style: *style,
                     zone_3d_display: *zone_3d_display,
+                    line_width_px: *line_width_px,
                 },
                 Edit::SetSchedules { schedules } => ReferencedCommand::SetSchedules {
                     schedules: schedules.clone(),
@@ -1450,6 +1506,10 @@ impl NativeBatch {
                         elevation: *elevation,
                     }
                 }
+                Edit::AddStory { name, elevation } => ReferencedCommand::AddStory {
+                    name: name.clone(),
+                    elevation: *elevation,
+                },
                 Edit::Move { targets, offset } => ReferencedCommand::Move {
                     targets: targets
                         .iter()
@@ -1563,6 +1623,7 @@ pub fn command_names() -> Vec<&'static str> {
             "constraint",
             "remove",
             "story_elevation",
+            "add_story",
             "3d_style",
             "set_schedules",
             "cutaway",
@@ -1582,6 +1643,7 @@ pub fn command_names() -> Vec<&'static str> {
             "camera",
             "prepare_camera_change",
             "query_cameras",
+            "query_viewport_camera",
             "section",
             "elevation",
             "interior_elevation",
@@ -1605,6 +1667,17 @@ pub fn command_names() -> Vec<&'static str> {
             "set_element_governance",
             "manage_branches",
             "get_design_brief",
+            "oa_inspect_design_context",
+            "oa_define_program_graph",
+            "oa_manage_design_locks",
+            "oa_lowlevel_catalog_exec",
+            "oa_audit_architecture",
+            "oa_capture_annotated_view",
+            "oa_define_site_envelope",
+            "oa_explore_branches",
+            "oa_compile_zones_to_bim",
+            "oa_propose_zone_layout",
+            "oa_apply_semantic_edit",
         ])
         .collect()
 }
@@ -1767,18 +1840,274 @@ pub fn describe(name: &str) -> Option<Value> {
                 "target":target_schema(),
                 "expected_revision":{"type":"integer","minimum":0},
                 "action":{"type":"string","enum":["fork","switch","list","diff","commit","discard"]},
-                "name":{"type":"string"},
-                "from_branch":{"type":"string"},
-                "to_base":{"type":"boolean"}
+                "name":{"type":"string","description":"Branch name (never use 'branch'; unknown fields are rejected). Required for fork; optional for diff/commit/discard (defaults to active branch)."},
+                "from_branch":{"type":"string","description":"Optional source branch for action='fork'. Defaults to the active branch; pass 'base' to fork from Main."},
+                "to_base":{"type":"boolean","description":"Set true with action='switch' to return to Main/base (passing name='base' without to_base=true returns BRANCH_UNKNOWN)."}
             }
         });
         return Some(json!({
             "name":name,"version":1,"native_type":false,"read_only":false,"method":"manage_branches",
             "input_schema":input_schema,"parameters_schema":input_schema,
-            "usage":"Fork, switch, list, diff, commit or discard named design branches in ApplicationHost. Fork defaults to the currently active branch (pass from_branch='base' to fork from Main) and returns source_branch. Commit requires write grant and refuses on base-drift or manual_lock conflicts with structured fix_hint. Saving main project file refuses while switched onto a non-base branch.",
-            "semantics":"In-memory copy-on-write BranchSandbox integrated with ApplicationHost. Switching rotates document_session; committing advances base_revision atomically.",
-            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","WRITE_NOT_AUTHORIZED","BRANCH_NO_SANDBOX","BRANCH_INVALID_NAME","BRANCH_UNKNOWN","BRANCH_ALREADY_EXISTS","BRANCH_COMMIT_CONFLICT"],
+            "usage":"Fork, switch, list, diff, commit or discard named design branches in ApplicationHost. Always pass branch name in 'name' (not 'branch'). Use action='switch' with to_base=true to return to Main. Fork defaults to the active branch (pass from_branch='base' to fork from Main) and returns source_branch. diff/commit/discard default to the active branch when 'name' is omitted. list and diff do not require write authorization. switch/commit/active-discard rotate document_session_id and return fresh target/revision. Commit requires write grant and refuses on base-drift or manual_lock conflicts with structured fix_hint. Saving main project file refuses while switched onto a non-base branch.",
+            "semantics":"In-memory copy-on-write BranchSandbox integrated with ApplicationHost. Switching rotates document_session_id; committing advances base_revision atomically.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","HOST_SESSION_UNAVAILABLE","WRITE_NOT_AUTHORIZED","BRANCH_NO_SANDBOX","BRANCH_INVALID_NAME","BRANCH_UNKNOWN","BRANCH_ALREADY_EXISTS","BRANCH_COMMIT_CONFLICT","BRANCH_ERROR"],
             "effects":{"fork":"creates isolated branch copy","switch":"loads branch or base and rotates session","diff":"read-only diff vs live base","commit":"merges branch onto base and rotates session","discard":"drops branch"}
+        }));
+    }
+    if name == "oa_inspect_design_context" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "scope":{"type":"array","items":{"type":"string","enum":["site","program","skeleton","zones","locks","kpis","audit_digest","branches"]}},
+                "story_filter":{"type":"integer","minimum":0},
+                "zone_key":{"type":"string"},
+                "response_format":{"type":"string","enum":["concise","detailed"]},
+                "max_bytes":{"type":"integer","minimum":512,"maximum":32768}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":true,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Architect-level aggregated context brief reusing design_brief, branch state, program_graph, zones and design_locks. Default concise output stays <=4KB.",
+            "example":{"scope":["program","zones","locks","kpis"],"story_filter":0,"response_format":"concise"}
+        }));
+    }
+    if name == "oa_propose_zone_layout" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "story":{"type":"integer","minimum":0},
+                "origin":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
+                "max_candidates":{"type":"integer","minimum":2,"maximum":3}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":true,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Deterministic rule-engine proposal of 2-3 orthogonal editable Zone layouts from the project's ProgramGraph (flow/adjacency order, preferred orientation bands, balanced area slicing; area tolerance, min width/aspect and required relation checks). Read-only: no LLM, no random numbers, no model write and no lock override; identical input returns identical candidates.",
+            "example":{"story":0,"max_candidates":3}
+        }));
+    }
+    if name == "oa_define_program_graph" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","spaces"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "spaces":{"type":"array"},
+                "relations":{"type":"array"},
+                "zoning_limits":{"type":"object"},
+                "structural_intent":{"type":"object"},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Validate and persist strongly-typed ProgramGraph inside Project via ProjectStorage as one undoable transaction. Returns quantitative Steering Errors on budget overflow or contradictions.",
+            "example":{"dry_run":true,"spaces":[{"key":"lobby","label":"Lobby","story":0,"category":"public","area_target_m2":60}],"relations":[]}
+        }));
+    }
+    if name == "oa_manage_design_locks" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","action"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "action":{"type":"string","enum":["list","lock","unlock"]},
+                "lock_id":{"type":"string"},
+                "kind":{"type":"string","enum":["hard_lock","geometry_lock","program_lock"]},
+                "owner":{"type":"string","enum":["human","agent"]},
+                "lock_target":{"type":"object"},
+                "reason":{"type":"string"},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Query or declare element/region DesignLocks. AI may only create/unlock owner='agent' locks; human locks are hard-enforced by the Rust kernel and return lock_id + avoidance_boundary.",
+            "example":{"action":"lock","lock_id":"lock.agent_zone","kind":"geometry_lock","lock_target":{"type":"region","story":0,"polygon":[[0,0],[5,0],[5,5],[0,5]]},"idempotency_key":"lock-1"}
+        }));
+    }
+    if name == "oa_apply_semantic_edit" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","selector","patch"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "selector":{
+                    "type":"object","additionalProperties":false,
+                    "properties":{
+                        "semantic_keys":{"type":"array","items":{"type":"string"}},
+                        "kinds":{"type":"array","items":{"type":"string"}},
+                        "scopes":{"type":"array","items":{"type":"string"}},
+                        "source_anchors":{"type":"array","items":{"type":"string"}},
+                        "story":{"type":"integer","minimum":0}
+                    }
+                },
+                "patch":{
+                    "type":"object","additionalProperties":false,
+                    "properties":{
+                        "height_m":{"type":"number"},
+                        "thickness_m":{"type":"number"},
+                        "bottom_offset_m":{"type":"number"},
+                        "purpose":{"type":"string"}
+                    }
+                },
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Semantic batch parameter edit: select existing elements by semantic_keys, element kinds/categories, scopes, source_anchors (Drafting source_identity/semantic key/compiled_from edge) and/or story (OR within a criterion, AND across criteria; empty selector rejected), then apply height_m/thickness_m/bottom_offset_m/purpose where the element type supports it. Every selected element must accept every requested parameter or the whole batch rejects. Validation uses shared atomic UpdateElement commands, dry_run, idempotency_key, one undo. Hard-rejects manual_lock, human/agent DesignLocks on elements or intersecting lock regions and returns the lock_id, lock_owner and avoidance_boundary.",
+            "example":{"selector":{"kinds":["Zone"],"scopes":["interior"]},"patch":{"height_m":3.2,"purpose":"office"},"dry_run":true}
+        }));
+    }
+    if name == "oa_lowlevel_catalog_exec" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","action"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "action":{"type":"string","enum":["search_and_describe","execute_batch"]},
+                "query":{"type":"string"},
+                "limit":{"type":"integer","minimum":1,"maximum":20},
+                "steps":{"type":"array"},
+                "allowed_scopes":{"type":"array","items":{"type":"string"}},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Folded catalog search and declarative atomic batch executor with $ref:'step_0.id' chaining, governance checks, dry_run, idempotency_key, and single-step undo.",
+            "example":{"action":"search_and_describe","query":"wall","limit":3}
+        }));
+    }
+    if name == "oa_audit_architecture" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "story":{"type":"integer","minimum":0},
+                "dimensions":{"type":"array","items":{"type":"string","enum":["geometry","program","topology","circulation","daylight_proportion","rule_pack","structure"]}},
+                "rule_pack":{"type":"object"},
+                "max_issues":{"type":"integer","minimum":1,"maximum":200}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":true,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Read-only 7-dimension architectural audit (geometry/program/topology/circulation/daylight_proportion/rule_pack/structure) returning overall_score, status, KPIs and Steering Errors.",
+            "example":{"dimensions":["geometry","program","topology","circulation","daylight_proportion","structure"]}
+        }));
+    }
+    if name == "oa_capture_annotated_view" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "view_type":{"type":"string","enum":["plan","section","elevation","axonometric_cut"]},
+                "story":{"type":"integer","minimum":0},
+                "elevation_side":{"type":"string","enum":["south","north","east","west"]},
+                "crop_to_entities":{"type":"array","items":{"type":"string"}},
+                "overlays":{"type":"array","items":{"type":"string","enum":["room_labels_and_area","grid_bubbles","audit_error_markers","human_locks","north_arrow_scale","flow_arrows","site_envelope","daylight_depth","structural_skeleton"]}},
+                "resolution":{"type":"string"},
+                "output_path":{"type":"string"},
+                "include_base64":{"type":"boolean"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":true,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Read-only semantic review snapshot with high-contrast SVG overlays (room labels/area, grid bubbles, audit error markers, human locks, north arrow/scale) and optional entity crop.",
+            "example":{"view_type":"plan","story":0,"output_path":"/tmp/plan.png","overlays":["room_labels_and_area","audit_error_markers","human_locks","north_arrow_scale"]}
+        }));
+    }
+    if name == "oa_define_site_envelope" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","plot_polygon","zoning_limits","source"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "plot_polygon":{"type":"array"},
+                "north_angle_deg":{"type":["number","null"]},
+                "setbacks":{"type":"array"},
+                "zoning_limits":{"type":"object"},
+                "source":{"type":"object"},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Validate and persist declarative SiteConstraints (plot polygon, per-edge setbacks, zoning limits, SourceCredibility) inside Project as one undoable transaction. Derives analytical buildable_footprint; rejects collapsed/self-intersecting setbacks with SteeringError. Declared inputs are not legal approval.",
+            "example":{"dry_run":true,"plot_polygon":[[0,0],[15,0],[15,20],[0,20]],"setbacks":[{"edge_index":0,"distance_m":4,"role":"road"}],"zoning_limits":{"max_height_m":6},"source":{"credibility":"design_assumption"}}
+        }));
+    }
+    if name == "oa_compile_zones_to_bim" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "story":{"type":"integer","minimum":0},
+                "zone_keys":{"type":"array","items":{"type":"string"}},
+                "exterior_wall_thickness_m":{"type":"number"},
+                "interior_wall_thickness_m":{"type":"number"},
+                "wall_height_m":{"type":"number"},
+                "facade_wwr_by_orientation":{"type":"object"},
+                "generate_slabs":{"type":"boolean"},
+                "slab_thickness_m":{"type":"number"},
+                "door_width_m":{"type":"number"},
+                "door_height_m":{"type":"number"},
+                "window_sill_m":{"type":"number"},
+                "window_height_m":{"type":"number"},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Reversible orthogonal Zone-to-BIM compiler: generates exterior walls + WWR windows (avoiding corners), deduplicated shared interior walls verified by wall_join2d, doors from ProgramGraph flow/adjacent relations, and optional slabs. Preserves manual_override/manual_lock elements, hard-rejects human DesignLocks, enforces dry_run/idempotency_key and commits in one undoable transaction.",
+            "example":{"story":0,"generate_slabs":true,"dry_run":true}
+        }));
+    }
+    if name == "oa_explore_branches" {
+        let input_schema = json!({
+            "type":"object","additionalProperties":false,"required":["target","expected_revision","action"],
+            "properties":{
+                "target":target_schema(),
+                "expected_revision":{"type":"integer","minimum":0},
+                "action":{"type":"string","enum":["fork","switch","list","compare_kpis","promote","discard"]},
+                "name":{"type":"string"},
+                "from_branch":{"type":"string"},
+                "to_base":{"type":"boolean"},
+                "branches":{"type":"array","items":{"type":"string"}},
+                "baseline":{"type":"string"},
+                "dry_run":{"type":"boolean"},
+                "idempotency_key":{"type":"string"}
+            }
+        });
+        return Some(json!({
+            "name":name,"version":1,"native_type":false,"read_only":false,"method":name,
+            "input_schema":input_schema,"parameters_schema":input_schema,
+            "semantics":"Multi-branch exploration over BranchSandbox. compare_kpis is strictly read-only (GFA, net zone, efficiency_ratio, perimeter/area ratio, 6-dim audit score, site violations, delta_vs_baseline, credibility notice). promote requires write grant, dry_run/idempotency_key, single-step undo, and hard-rejects human manual_lock or DesignLockSet(owner='human') with lock_id and avoidance_boundary.",
+            "example":{"action":"compare_kpis","baseline":"base"}
         }));
     }
     if let Some(description) = crate::publication_api::description(name) {
@@ -1790,17 +2119,27 @@ pub fn describe(name: &str) -> Option<Value> {
             "additionalProperties": false,
             "required": ["output_dir"],
             "properties": {
-                "output_dir": {"type": "string"},
+                "output_dir": {
+                    "type": "string",
+                    "description": "Absolute path to an existing ordinary directory (no '..' or symlinks)."
+                },
                 "prefix": {
                     "type": "string",
                     "description": "Literal file-name prefix added in front of each channel file name. Callers must supply their own trailing separator (for example \"persp_\"), because no separator is inserted and the prefix is concatenated verbatim."
                 },
                 "channels": {
                     "type": "array",
+                    "description": "Channels to export; defaults to all four (shaded, line, depth, id_mask).",
                     "items": {"type": "string", "enum": ["shaded", "line", "depth", "id_mask"]}
                 }
             }
         });
+        if let Some(obj) = description.as_object_mut() {
+            obj.insert(
+                "usage".to_owned(),
+                json!("Pass either output_path (absolute .png) or control_pack:{output_dir,prefix?,channels?}. control_pack supports single-camera views only (perspective_3d, axon_3d, cutaway_axon, elevation, section); plan, sheet and arch_review are rejected. render_style='shaded' works on axon_3d, elevation, perspective_3d and cutaway_axon (plan/section reject). view uses 'kind' tag; section start/end are {x,y} objects while eye_m/target_m/up_m/origin_m/view_direction are [x,y,z] arrays."),
+            );
+        }
         for key in ["input_schema", "parameters_schema"] {
             if let Some(schema) = description.get_mut(key).and_then(Value::as_object_mut) {
                 if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
@@ -1873,7 +2212,7 @@ pub fn describe(name: &str) -> Option<Value> {
     }
     if name == "query_gsm_library" {
         return Some(
-            json!({"name":name,"version":1,"method":name,"input_schema":schemars::schema_for!(crate::gsm::catalog::Query),"semantics":"Read the host-owned admitted catalogue without disk access or evaluation. Search/paginate definitions; exact definition_id distinguishes same names. limit=1 for paginated parameters or compatible immutable instance. Reloading a library changes admission identity; never infer identity from name. No model change or write authorization."}),
+            json!({"name":name,"version":1,"method":name,"input_schema":schemars::schema_for!(crate::gsm::catalog::Query),"semantics":"Read the host-owned admitted catalogue without disk access or evaluation. Search/paginate definitions across all resident libraries (bounded LRU); exact definition_id distinguishes same names and remains resolvable after another library is loaded until evicted. limit=1 for paginated parameters or compatible immutable instance. With include_instance=true, optional fields trims the instance summary to named keys to avoid oversized output; empty preserves the full legacy instance. Reloading a library changes admission identity; never infer identity from name. No model change or write authorization."}),
         );
     }
 
@@ -2055,7 +2394,7 @@ pub fn describe(name: &str) -> Option<Value> {
             .clone();
         edit["$defs"] = referenced_defs(&edit, &root["$defs"]);
         return Some(
-            json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Set 3D view presentation (style and/or zone_3d_display: hidden|wireframe|translucent) through change.edits; no geometry change. Shared preview, commit, cancel and Undo. 2D floor plan Zone tints and area labels are unaffected."}),
+            json!({"name":name,"version":1,"native_type":false,"input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),"usage":"Set 3D view presentation (style: wireframe|hidden_line|shaded|shaded_with_edges and/or zone_3d_display: hidden|wireframe|translucent and/or line_width_px 1..=5) through change.edits; no geometry change. Shared preview, commit, cancel and Undo. 2D floor plan Zone tints and area labels are unaffected."}),
         );
     }
     if name == "set_schedules" {
@@ -2083,6 +2422,22 @@ pub fn describe(name: &str) -> Option<Value> {
             "semantics":"Delete one or many existing elements in a single atomic operation. Single and batch removal are both supported; this is not a whole-model reset and there is no one-click clear. Each target is a structured reference. Removing a host wall cascades to its hosted openings and the preview lists the affected dependencies. Any locked (manual_lock) target rejects the whole batch as a hard rejection independent of write authorization. One shared atomic transaction and Undo.",
             "preconditions":["explicit current target and expected revision","existing element references; no locked manual_lock target","fresh context guard for context-dependent references"],
             "effects":{"prepare":"immutable preview; no model, ID or history change","commit":"existing Editor transaction and durable operation journal","cancel":"existing preview cancellation","undo":"unchanged top transaction only"}}));
+    }
+    if name == "add_story" {
+        let root = schema();
+        let edit = root["$defs"]["Edit"]["oneOf"]
+            .as_array()?
+            .iter()
+            .find(|v| v["properties"]["operation"]["const"] == "add_story")?
+            .clone();
+        return Some(
+            json!({"name":name,"version":1,"native_type":false,"units":{"length":"m"},
+            "input_schema":edit,"parameters_schema":edit,"output_schema":preview_schema(),
+            "usage":"Put this object in change.edits of prepare_native_change or prepare_discovered_change. It is an edit, never a creates.geometry command.",
+            "semantics":"Append one new story with an absolute project elevation in metres. Negative elevations support valley/basement levels; independent high elevations support roof-only levels. Name must be non-empty (<=256 characters, no control characters) and unique case-insensitively; elevation must be finite within -10000..10000 m; project story count stays <=100. New story id is max existing id + 1. Existing stories/elements are unchanged and every element keeps its relative parameters. One shared atomic transaction/Undo; preview reports header change.",
+            "preconditions":["explicit current target and expected revision","unique non-empty story name; elevation within -10000..10000m","fewer than 100 existing stories"],
+            "effects":{"prepare":"immutable preview, no model/history change","commit":"existing Editor transaction and durable operation journal","cancel":"existing preview cancellation","undo":"unchanged top transaction only"}}),
+        );
     }
     if name == "story_elevation" {
         let root = schema();
@@ -2123,6 +2478,8 @@ pub fn describe(name: &str) -> Option<Value> {
             "coordinate_space":"project XY; story-relative Z",
             "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
             "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "usage":"Wrap vertices and faces inside 'spec' (required). vertices are [x,y,z] number arrays (never {x,y,z} objects); faces are 0-based outward-oriented CCW [i,j,k] triangles.",
+            "example":{"type":"morph","spec":{"vertices":[[0,0,0],[2,0,0],[0,2,0],[0,0,2]],"faces":[[0,2,1],[0,1,3],[1,2,3],[2,0,3]]}},
             "semantics":"One native Morph with authoritative indexed vertices and outward oriented triangular faces. Requires one connected closed 2-manifold shell; concavity and through-holes (nonzero genus) are supported. Separate/nested shells, duplicate vertices/faces, nonmanifold topology, degenerate triangles and self-intersection refuse. Complete spec replacement preserves element identity, story, layer and metadata; updates cannot change any native Shape type. Lowering performs bounded structural validation; prepare performs full derived-shell validation before any mutation. query_model fields=shape returns the exact original vertices/faces. Nominal area is total triangle surface area; material volume is the closed polyhedral solid volume, not its bounding box. Plan queries use actual projected triangles and mesh edges, never a convex hull or fictitious single outline. Ray hits are physical metre distances independent of direction magnitude; invalid queries remain errors.",
             "limits":{"vertices":[4,crate::morph::MAX_VERTICES],"faces":[4,crate::morph::MAX_FACES],"coordinate_abs_exclusive_m":100000,"intersection_face_pairs_max":crate::morph::MAX_FACES*(crate::morph::MAX_FACES-1)/2},
             "preconditions":["explicit current target/revision and original write authorization","fresh expected_context_revision","existing writable architectural story/layer; worksheet creation refuses","full snapshot validation succeeds before prepare","prepare then immutable commit"],
@@ -2265,6 +2622,17 @@ pub fn describe(name: &str) -> Option<Value> {
             "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
         }));
     }
+    if name == "stair" {
+        return Some(json!({
+            "name":name,"version":1,"native_type":true,
+            "units":{"coordinates":"m","width":"m","total_rise":"m","slab_thickness":"m","handrail_height":"m","bottom_offset":"m"},
+            "input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","allOf":[variant],"$defs":definitions},
+            "parameters_schema":parameters_schema,"output_schema":preview_schema(),
+            "limits":{"run_min_m":0.3,"width_m":[0.5,5.0],"total_rise_m":[0.1,10.0],"risers":[2,100],"slab_thickness_m":[0.05,0.5],"handrail_height_m":[0.5,1.5],"bottom_offset_m":[-100.0,100.0]},
+            "semantics":"One native Stair solid. kind is straight (default) or two-flight u_turn/l_turn (schema v63). Optional bottom_offset (default 0.0, omitted when 0.0) shifts the start datum relative to the owning story elevation; negative values support suspended or split-level flights (nonzero bottom_offset requires schema v66). Update replaces the full spec while preserving identity and uses the shared undo transaction.",
+            "errors":["TARGET_MISMATCH","REVISION_CONFLICT","CONTEXT_CONFLICT","WRITE_NOT_AUTHORIZED","INVALID_NATIVE_COMMAND","INVALID_PROPOSAL"]
+        }));
+    }
     if name == "ramp" {
         return Some(json!({
             "name":name,"version":1,"native_type":true,
@@ -2398,5 +2766,51 @@ mod contract_tests {
             props.get("story").is_some() && props.get("elevation").is_some(),
             "story_elevation must keep story and elevation parameters"
         );
+    }
+
+    #[test]
+    fn aligned_command_descriptions_cover_branch_snapshot_morph_and_stair() {
+        let snapshot = describe("render_view_snapshot").unwrap();
+        let snap_usage = snapshot["usage"].as_str().unwrap();
+        assert!(snap_usage.contains("control_pack"), "{snap_usage}");
+        assert!(snap_usage.contains("output_path"), "{snap_usage}");
+        assert!(snap_usage.contains("cutaway_axon"), "{snap_usage}");
+        assert!(snap_usage.contains("[x,y,z]"), "{snap_usage}");
+
+        let branches = describe("manage_branches").unwrap();
+        let branch_props = &branches["input_schema"]["properties"];
+        assert!(
+            branch_props["name"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("never use 'branch'")
+        );
+        assert!(
+            branch_props["to_base"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("BRANCH_UNKNOWN")
+        );
+        assert!(
+            branches["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "HOST_SESSION_UNAVAILABLE")
+        );
+
+        let morph = describe("morph").unwrap();
+        assert!(morph["usage"].as_str().unwrap().contains("spec"));
+        assert!(morph["example"]["spec"]["vertices"].is_array());
+        assert!(morph["example"]["spec"]["faces"].is_array());
+
+        let stair = describe("stair").unwrap();
+        assert!(
+            stair["semantics"]
+                .as_str()
+                .unwrap()
+                .contains("bottom_offset")
+        );
+        assert!(stair["limits"]["bottom_offset_m"].is_array());
     }
 }

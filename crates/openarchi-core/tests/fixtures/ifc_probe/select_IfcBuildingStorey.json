@@ -1,0 +1,35 @@
+{
+  "query": "IfcBuildingStorey",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 3,
+  "entities": [
+    {
+      "id": 18,
+      "type": "IfcBuildingStorey",
+      "global_id": "0omSs4jJV2dgKolbqiEzB3",
+      "name": "Ground floor",
+      "values": {
+        "Elevation": 0.0
+      }
+    },
+    {
+      "id": 20,
+      "type": "IfcBuildingStorey",
+      "global_id": "3ciHKePF1HjfN4HUOoihRP",
+      "name": "First floor",
+      "values": {
+        "Elevation": 3.2
+      }
+    },
+    {
+      "id": 22,
+      "type": "IfcBuildingStorey",
+      "global_id": "3xSSxUyttjMp9eciIcOJ9z",
+      "name": "Roof level",
+      "values": {
+        "Elevation": 6.4
+      }
+    }
+  ]
+}

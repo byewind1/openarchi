@@ -1,0 +1,329 @@
+{
+  "query": "IfcRelContainedInSpatialStructure",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 3,
+  "entities": [
+    {
+      "id": 1227,
+      "type": "IfcRelContainedInSpatialStructure",
+      "global_id": "0eOlulHB5FOvQURWKhegtg",
+      "name": null,
+      "values": {
+        "RelatedElements": [
+          {
+            "id": 34
+          },
+          {
+            "id": 44
+          },
+          {
+            "id": 54
+          },
+          {
+            "id": 64
+          },
+          {
+            "id": 74
+          },
+          {
+            "id": 84
+          },
+          {
+            "id": 94
+          },
+          {
+            "id": 104
+          },
+          {
+            "id": 114
+          },
+          {
+            "id": 124
+          },
+          {
+            "id": 134
+          },
+          {
+            "id": 144
+          },
+          {
+            "id": 157
+          },
+          {
+            "id": 269
+          },
+          {
+            "id": 351
+          },
+          {
+            "id": 357
+          },
+          {
+            "id": 363
+          },
+          {
+            "id": 369
+          },
+          {
+            "id": 627
+          },
+          {
+            "id": 633
+          },
+          {
+            "id": 642
+          },
+          {
+            "id": 648
+          },
+          {
+            "id": 654
+          },
+          {
+            "id": 660
+          },
+          {
+            "id": 666
+          },
+          {
+            "id": 672
+          },
+          {
+            "id": 678
+          },
+          {
+            "id": 684
+          },
+          {
+            "id": 690
+          },
+          {
+            "id": 696
+          },
+          {
+            "id": 720
+          },
+          {
+            "id": 734
+          },
+          {
+            "id": 748
+          },
+          {
+            "id": 762
+          },
+          {
+            "id": 776
+          },
+          {
+            "id": 846
+          },
+          {
+            "id": 860
+          },
+          {
+            "id": 874
+          },
+          {
+            "id": 888
+          },
+          {
+            "id": 902
+          },
+          {
+            "id": 944
+          },
+          {
+            "id": 958
+          },
+          {
+            "id": 972
+          },
+          {
+            "id": 986
+          },
+          {
+            "id": 1000
+          },
+          {
+            "id": 1014
+          },
+          {
+            "id": 1028
+          },
+          {
+            "id": 1042
+          },
+          {
+            "id": 1056
+          },
+          {
+            "id": 1070
+          },
+          {
+            "id": 1084
+          }
+        ],
+        "RelatingStructure": {
+          "id": 18
+        }
+      }
+    },
+    {
+      "id": 1228,
+      "type": "IfcRelContainedInSpatialStructure",
+      "global_id": "2XSvIJe9pqvvl9ZlIC1OGR",
+      "name": null,
+      "values": {
+        "RelatedElements": [
+          {
+            "id": 163
+          },
+          {
+            "id": 173
+          },
+          {
+            "id": 183
+          },
+          {
+            "id": 193
+          },
+          {
+            "id": 203
+          },
+          {
+            "id": 213
+          },
+          {
+            "id": 223
+          },
+          {
+            "id": 233
+          },
+          {
+            "id": 243
+          },
+          {
+            "id": 253
+          },
+          {
+            "id": 263
+          },
+          {
+            "id": 275
+          },
+          {
+            "id": 285
+          },
+          {
+            "id": 295
+          },
+          {
+            "id": 375
+          },
+          {
+            "id": 381
+          },
+          {
+            "id": 387
+          },
+          {
+            "id": 393
+          },
+          {
+            "id": 399
+          },
+          {
+            "id": 405
+          },
+          {
+            "id": 411
+          },
+          {
+            "id": 417
+          },
+          {
+            "id": 790
+          },
+          {
+            "id": 804
+          },
+          {
+            "id": 818
+          },
+          {
+            "id": 832
+          },
+          {
+            "id": 916
+          },
+          {
+            "id": 930
+          },
+          {
+            "id": 1098
+          },
+          {
+            "id": 1112
+          },
+          {
+            "id": 1126
+          },
+          {
+            "id": 1140
+          },
+          {
+            "id": 1154
+          },
+          {
+            "id": 1168
+          },
+          {
+            "id": 1182
+          },
+          {
+            "id": 1196
+          },
+          {
+            "id": 1210
+          },
+          {
+            "id": 1224
+          }
+        ],
+        "RelatingStructure": {
+          "id": 20
+        }
+      }
+    },
+    {
+      "id": 1229,
+      "type": "IfcRelContainedInSpatialStructure",
+      "global_id": "3e1RIA5TfzPVygrIqasPXi",
+      "name": null,
+      "values": {
+        "RelatedElements": [
+          {
+            "id": 305
+          },
+          {
+            "id": 311
+          },
+          {
+            "id": 321
+          },
+          {
+            "id": 331
+          },
+          {
+            "id": 341
+          }
+        ],
+        "RelatingStructure": {
+          "id": 22
+        }
+      }
+    }
+  ]
+}

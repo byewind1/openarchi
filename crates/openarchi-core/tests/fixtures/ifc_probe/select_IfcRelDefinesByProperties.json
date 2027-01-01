@@ -1,0 +1,472 @@
+{
+  "query": "IfcRelDefinesByProperties",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 29,
+  "entities": [
+    {
+      "id": 38,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1WVSEG8v2a7qWIDS3AVMdy",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 34
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 37
+        }
+      }
+    },
+    {
+      "id": 48,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "01Zc1MfYLYJUyHS0o1qN8W",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 44
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 47
+        }
+      }
+    },
+    {
+      "id": 58,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3_RVcA5KIbwDv_gbJrOjW7",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 54
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 57
+        }
+      }
+    },
+    {
+      "id": 68,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0ZSry1nvM5GjcdYLa0LWtc",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 64
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 67
+        }
+      }
+    },
+    {
+      "id": 78,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3e56g4V44$vlAMMrol40hc",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 74
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 77
+        }
+      }
+    },
+    {
+      "id": 88,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "01viMcbFFQLo9v9FzGaVgz",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 84
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 87
+        }
+      }
+    },
+    {
+      "id": 98,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1yzHd9KNmBLFA5FiZdKK8z",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 94
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 97
+        }
+      }
+    },
+    {
+      "id": 108,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "06zVT9ugIWubvLL15u0Lem",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 104
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 107
+        }
+      }
+    },
+    {
+      "id": 118,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3pmddp8IKxQoXEN1Uk_T4p",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 114
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 117
+        }
+      }
+    },
+    {
+      "id": 128,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0nCT5Aqvthr7aS_JkK9gFd",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 124
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 127
+        }
+      }
+    },
+    {
+      "id": 138,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1FIvdfb6KcsNgo4Xoj58Qf",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 134
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 137
+        }
+      }
+    },
+    {
+      "id": 148,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "35QbhmQZQXdP9O_wZaPc57",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 144
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 147
+        }
+      }
+    },
+    {
+      "id": 167,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1ytXiFdUHGQOntROKW1cpY",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 163
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 166
+        }
+      }
+    },
+    {
+      "id": 177,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0acZMd6yF6Jryl0pzjkA2r",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 173
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 176
+        }
+      }
+    },
+    {
+      "id": 187,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0kDgjbkvzgqH0uq181LfTN",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 183
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 186
+        }
+      }
+    },
+    {
+      "id": 197,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "2aWSfupIBBLJKV6$Uk_pqN",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 193
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 196
+        }
+      }
+    },
+    {
+      "id": 207,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1ZZFw0z8xnvX5uap71x3uO",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 203
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 206
+        }
+      }
+    },
+    {
+      "id": 217,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0W0RGqKmG4J1A58bW3RY3K",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 213
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 216
+        }
+      }
+    },
+    {
+      "id": 227,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3$AE8lp5gRbVldUevtdTLV",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 223
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 226
+        }
+      }
+    },
+    {
+      "id": 237,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "12Uwo4N70jlbPJTvTqfZLQ",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 233
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 236
+        }
+      }
+    },
+    {
+      "id": 247,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1nOgawQQAlZdOqCDeoTI5g",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 243
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 246
+        }
+      }
+    },
+    {
+      "id": 257,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3w_BErKHLV40LIPD3v6wdI",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 253
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 256
+        }
+      }
+    },
+    {
+      "id": 279,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1KBGJ$XfcTwWUGFjDRogyW",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 275
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 278
+        }
+      }
+    },
+    {
+      "id": 289,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "11KvUY36GkFPUgbu4nGzyW",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 285
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 288
+        }
+      }
+    },
+    {
+      "id": 299,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3SaXjrzlXpxsChtjLVdJh5",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 295
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 298
+        }
+      }
+    },
+    {
+      "id": 315,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "3gLI0v1BPeevbJhUB$FJtJ",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 311
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 314
+        }
+      }
+    },
+    {
+      "id": 325,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "0WbqRJnITBVtp4DJX4_wuy",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 321
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 324
+        }
+      }
+    },
+    {
+      "id": 335,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "2OKQ2QUlIsEujF_O2npqpN",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 331
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 334
+        }
+      }
+    },
+    {
+      "id": 345,
+      "type": "IfcRelDefinesByProperties",
+      "global_id": "1i_QoOXC7vKfqMl5$1EWAq",
+      "name": null,
+      "values": {
+        "RelatedObjects": [
+          {
+            "id": 341
+          }
+        ],
+        "RelatingPropertyDefinition": {
+          "id": 344
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "query": "IfcSurfaceStyleRendering",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 3,
+  "entities": [
+    {
+      "id": 29,
+      "type": "IfcSurfaceStyleRendering",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "SurfaceColour": {
+          "id": 28
+        }
+      }
+    },
+    {
+      "id": 152,
+      "type": "IfcSurfaceStyleRendering",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "SurfaceColour": {
+          "id": 151
+        }
+      }
+    },
+    {
+      "id": 637,
+      "type": "IfcSurfaceStyleRendering",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "SurfaceColour": {
+          "id": 636
+        }
+      }
+    }
+  ]
+}

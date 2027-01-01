@@ -96,6 +96,7 @@ fn zone_surfaces_omitted_update_preserves_explicit_reset_and_styles_use_native_p
     assert_eq!(b.height, 4.);
     for (n, style) in [
         Model3dStyle::Wireframe,
+        Model3dStyle::HiddenLine,
         Model3dStyle::Shaded,
         Model3dStyle::ShadedWithEdges,
     ]

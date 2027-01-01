@@ -295,6 +295,8 @@ mod mass_space_product_path {
                             holes: vec![],
                             height: 5.15,
                             bottom_offset: 0.,
+                            exclude_from_gfa: false,
+                            imported_open_surface: false,
                         },
                     },
                 );

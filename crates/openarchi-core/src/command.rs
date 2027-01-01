@@ -38,7 +38,10 @@ pub struct ProjectHeader {
     pub evidence: crate::evidence::EvidenceRegister,
     pub rules: crate::rules::RuleBook,
     pub program: crate::program::Program,
+    pub program_graph: crate::program::ProgramGraph,
+    pub design_locks: crate::governance::DesignLockSet,
     pub site: crate::site::SiteContext,
+    pub site_constraints: Option<crate::site::SiteConstraints>,
     pub drawings: crate::drawings::DrawingDocument,
     pub edit_state: crate::editing::EditState,
     pub schema_version: u32,
@@ -62,13 +65,18 @@ impl ProjectHeader {
             elements: _,
             job_archive: _,
             trace: _,
+            ifc_semantics: _,
+            ifc_brep_display: _,
             gsm_libraries,
             script_records,
             design_process,
             evidence,
             rules,
             program,
+            program_graph,
+            design_locks,
             site,
+            site_constraints,
             drawings,
             edit_state,
             schema_version,
@@ -92,7 +100,10 @@ impl ProjectHeader {
             evidence: evidence.clone(),
             rules: rules.clone(),
             site: site.clone(),
+            site_constraints: site_constraints.clone(),
             program: program.clone(),
+            program_graph: program_graph.clone(),
+            design_locks: design_locks.clone(),
             drawings: drawings.clone(),
             edit_state: edit_state.clone(),
             schema_version: *schema_version,
@@ -119,7 +130,10 @@ impl ProjectHeader {
             evidence,
             rules,
             program,
+            program_graph,
+            design_locks,
             site,
+            site_constraints,
             drawings,
             edit_state,
             schema_version,
@@ -142,7 +156,10 @@ impl ProjectHeader {
         project.evidence.clone_from(evidence);
         project.rules.clone_from(rules);
         project.site.clone_from(site);
+        project.site_constraints.clone_from(site_constraints);
         project.program.clone_from(program);
+        project.program_graph.clone_from(program_graph);
+        project.design_locks.clone_from(design_locks);
         project.drawings.clone_from(drawings);
         project.edit_state = edit_state.clone();
         project.schema_version = *schema_version;
@@ -166,13 +183,18 @@ impl ProjectHeader {
             elements: _,
             job_archive: _,
             trace: _,
+            ifc_semantics: _,
+            ifc_brep_display: _,
             gsm_libraries: b_gsm_libraries,
             script_records: b_script_records,
             design_process: b_design_process,
             evidence: b_evidence,
             rules: b_rules,
             program: b_program,
+            program_graph: b_program_graph,
+            design_locks: b_design_locks,
             site: b_site,
+            site_constraints: b_site_constraints,
             drawings: b_drawings,
             edit_state: b_edit_state,
             schema_version: b_schema_version,
@@ -193,13 +215,18 @@ impl ProjectHeader {
             elements: _,
             job_archive: _,
             trace: _,
+            ifc_semantics: _,
+            ifc_brep_display: _,
             gsm_libraries: a_gsm_libraries,
             script_records: a_script_records,
             design_process: a_design_process,
             evidence: a_evidence,
             rules: a_rules,
             program: a_program,
+            program_graph: a_program_graph,
+            design_locks: a_design_locks,
             site: a_site,
+            site_constraints: a_site_constraints,
             drawings: a_drawings,
             edit_state: a_edit_state,
             schema_version: a_schema_version,
@@ -222,7 +249,10 @@ impl ProjectHeader {
             || b_rules != a_rules
             || b_evidence != a_evidence
             || b_program != a_program
+            || b_program_graph != a_program_graph
+            || b_design_locks != a_design_locks
             || b_site != a_site
+            || b_site_constraints != a_site_constraints
             || b_drawings != a_drawings
             || b_edit_state != a_edit_state
             || b_schema_version != a_schema_version
@@ -494,6 +524,12 @@ pub enum ModelCommand {
     Program {
         edit: crate::program::ProgramEdit,
     },
+    SetProgramGraph {
+        graph: crate::program::ProgramGraph,
+    },
+    SetDesignLocks {
+        locks: crate::governance::DesignLockSet,
+    },
     ApplySiteBoundary {
         proposal: crate::site::boundary::BoundaryProposal,
     },
@@ -505,9 +541,16 @@ pub enum ModelCommand {
     SetSiteContext {
         context: crate::site::SiteContext,
     },
+    SetSiteConstraints {
+        constraints: Option<crate::site::SiteConstraints>,
+    },
     /// Absolute elevation of an existing story; element offsets remain relative.
     SetStoryElevation {
         story: u32,
+        elevation: f64,
+    },
+    AddStory {
+        name: String,
         elevation: f64,
     },
     External(crate::external::ReferenceEdit),

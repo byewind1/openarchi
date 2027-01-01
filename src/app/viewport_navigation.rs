@@ -1186,6 +1186,9 @@ mod tests {
                 min: Point::new(-2., -2.),
                 max: Point::new(2., 2.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         a.trace.enabled = true;
@@ -1233,6 +1236,9 @@ mod tests {
                 min: Point::new(54530., 50382.),
                 max: Point::new(54630., 50456.),
                 thickness: 2.,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         let before = a.host.document.editor.project.clone();
@@ -1267,6 +1273,9 @@ mod tests {
                 min: Point::new(60000., 50000.),
                 max: Point::new(60100., 50100.),
                 thickness: 2.,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         a.fit_model_contents_for_aspect(1.5);

@@ -54,6 +54,9 @@ fn p2_audit_highlight_and_highlight_elements_select_through_existing_selection()
                 min: Point::new(0., 0.),
                 max: Point::new(4., 4.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
     }

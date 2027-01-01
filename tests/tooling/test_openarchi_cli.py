@@ -74,6 +74,27 @@ class CliSafety(unittest.TestCase):
         self.assertEqual(result['error']['code'], 'HOST_UNAVAILABLE')
         self.assertTrue(result['error']['retry_safe'])
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
+    def test_design_brief_and_oadp_queries_are_readonly_without_receipt(self):
+        readonly_methods = [
+            'get_design_brief',
+            'oa_inspect_design_context',
+            'oa_audit_architecture',
+            'oa_capture_annotated_view',
+        ]
+        for method in readonly_methods:
+            with self.subTest(method=method):
+                self.assertIn(method, cli.READ_ONLY)
+                self.assertIn(method, cli.HEADLESS_TARGET_METHODS)
+                result = cli.call('/not-present', method, {'target': {}, 'expected_revision': 0})
+                self.assertEqual(result['error']['code'], 'HOST_UNAVAILABLE')
+                self.assertTrue(result['error']['retry_safe'])
+        self.assertEqual(cli.ALIASES['brief'], 'get_design_brief')
+        self.assertEqual(cli.ALIASES['branch'], 'manage_branches')
+        self.assertNotIn('manage_branches', cli.READ_ONLY)
+        with self.assertRaises(ValueError):
+            cli.call('/not-present', 'manage_branches', {'action': 'list'})
+
     def test_invalid_payload_is_rejected_before_record_or_connection(self):
         with tempfile.TemporaryDirectory() as root:
             record = str(Path(root) / 'request.json')

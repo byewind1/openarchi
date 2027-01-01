@@ -158,7 +158,7 @@ def build_commit(tag, snap, params_path, *extra):
 def main():
     tgt = target()
     capability = script('capabilities')
-    assert capability['sdk_version'] == '0.4.0', capability
+    assert capability['sdk_version'] == '0.5.0', capability
     for name in ('ramp', 'wall', 'column', 'curtain_wall'):
         assert name in capability['types'], (name, capability['types'])
 

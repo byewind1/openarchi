@@ -521,6 +521,20 @@ impl AtelierApp {
             &mut spec.panel_thickness_m,
             " m",
         );
+        ui.label(label("Corner mullion", "角部竖梃"));
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut spec.corner_mullion,
+                crate::curtain_wall::CornerMullion::None,
+                label("Standard", "标准角柱"),
+            );
+            ui.selectable_value(
+                &mut spec.corner_mullion,
+                crate::curtain_wall::CornerMullion::MiterGlass,
+                label("Miter glass", "拼缝玻璃"),
+            );
+        });
+        ui.end_row();
     }
     pub(super) fn lamp_fields(
         ui: &mut Ui,

@@ -8,9 +8,11 @@
 //!
 //! Area conventions:
 //! - `site_area_m2` reuses the site-boundary polyline area (`site::boundary`).
-//! - `footprint_area_m2` is the union of the lowest-storey Slab plan outlines.
+//! - `footprint_area_m2` is the union of the lowest-storey Slab plan outlines,
+//!   excluding Slabs marked `exclude_from_gfa` (site/water features).
 //! - `gross_floor_area_m2` sums building-scope Slab plan areas on stories at or
-//!   above elevation 0; Slabs explicitly scoped `site` are excluded. Roof slabs
+//!   above elevation 0; Slabs explicitly scoped `site` or marked
+//!   `exclude_from_gfa` are excluded. Roof slabs
 //!   are still included and overlapping/duplicated slabs are not geometrically
 //!   de-duplicated, so this is a rough indicator, not a statutory gross floor
 //!   area.
@@ -237,6 +239,7 @@ fn footprint_area(project: &Project) -> (f64, &'static str) {
             .elements
             .iter()
             .filter(|element| matches!(element.shape, Shape::Slab { .. }))
+            .filter(|element| !element.is_excluded_from_gfa())
             .filter(|element| {
                 story_filter.is_none_or(|elevation| {
                     (project.elevation(element.story) - elevation).abs() <= 1e-9
@@ -253,6 +256,7 @@ fn footprint_area(project: &Project) -> (f64, &'static str) {
         .elements
         .iter()
         .filter(|element| matches!(element.shape, Shape::Slab { .. }))
+        .filter(|element| !element.is_excluded_from_gfa())
         .map(|element| project.elevation(element.story))
         .filter(|value| value.is_finite())
         .min_by(f64::total_cmp);
@@ -275,6 +279,7 @@ fn gross_floor_area(project: &Project) -> f64 {
         .elements
         .iter()
         .filter(|element| matches!(element.shape, Shape::Slab { .. }))
+        .filter(|element| !element.is_excluded_from_gfa())
         // Only the native `site` scope is excluded; no other custom scope key is
         // inferred. Non-building semantics beyond `site` stay in the sum.
         .filter(|element| element.scope.as_deref() != Some("site"))
@@ -548,12 +553,25 @@ mod tests {
                 min: crate::model::Point::new(0.0, 0.0),
                 max: crate::model::Point::new(width, depth),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         if let Some(scope) = scope {
             if let Some(element) = project.elements.iter_mut().find(|e| e.id == id) {
                 element.scope = Some(scope.into());
             }
+        }
+    }
+
+    fn mark_excluded(project: &mut Project, id: u64) {
+        if let Some(element) = project.elements.iter_mut().find(|e| e.id == id)
+            && let Shape::Slab {
+                exclude_from_gfa, ..
+            } = &mut element.shape
+        {
+            *exclude_from_gfa = true;
         }
     }
 
@@ -577,6 +595,52 @@ mod tests {
 
         approx(gross_floor_area(&project), 800.0);
         approx(round3(gross_floor_area(&project)), 800.0);
+    }
+
+    #[test]
+    fn excluded_from_gfa_slab_is_removed_from_footprint_gfa_far_and_coverage() {
+        let mut project = Project::default();
+        let ground = project.add(
+            0,
+            Material::Concrete,
+            Shape::Slab {
+                min: crate::model::Point::new(0., 0.),
+                max: crate::model::Point::new(20., 10.),
+                thickness: 0.2,
+                exclude_from_gfa: true,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
+            },
+        );
+        let _ = ground;
+        add_slab(&mut project, 0, 20.0, 10.0, Some("building"));
+        add_slab(&mut project, 1, 20.0, 10.0, Some("building"));
+        let brief = build_design_brief(&project, 1, &DesignBriefOptions::default());
+        approx(brief.metrics.footprint_area_m2, 200.0);
+        approx(brief.metrics.gross_floor_area_m2, 400.0);
+
+        let waterfall = project.add(
+            2,
+            Material::Concrete,
+            Shape::Slab {
+                min: crate::model::Point::new(0., 0.),
+                max: crate::model::Point::new(50., 10.),
+                thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
+            },
+        );
+        mark_excluded(&mut project, waterfall);
+        assign_scope(&mut project, waterfall, "site");
+        let brief = build_design_brief(&project, 2, &DesignBriefOptions::default());
+        approx(brief.metrics.gross_floor_area_m2, 400.0);
+    }
+
+    fn assign_scope(project: &mut Project, id: u64, scope: &str) {
+        if let Some(element) = project.elements.iter_mut().find(|e| e.id == id) {
+            element.scope = Some(scope.into());
+        }
     }
 
     #[test]

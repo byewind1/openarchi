@@ -521,6 +521,7 @@ fn p2_turn_stairs_are_closed_and_legacy_straight_bytes_stay_unchanged() {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: StairKind::UTurn,
+                bottom_offset: 0.0,
             },
         ),
         (
@@ -534,6 +535,7 @@ fn p2_turn_stairs_are_closed_and_legacy_straight_bytes_stay_unchanged() {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: StairKind::LTurn,
+                bottom_offset: 0.0,
             },
         ),
     ];

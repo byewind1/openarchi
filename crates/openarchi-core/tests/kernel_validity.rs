@@ -245,6 +245,9 @@ fn slab_aggregate_clip_is_closed_and_matches_independent_prism_with_hole_volume(
             min: p(0., 0.),
             max: p(4., 4.),
             thickness: 0.3,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     project.elements[0].slab_contour = Some(SlabContour {

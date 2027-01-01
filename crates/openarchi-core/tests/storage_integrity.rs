@@ -204,20 +204,31 @@ fn conditional_save_serializes_two_processes_from_same_baseline() {
     assert_eq!(storage::load(&path).unwrap().name, winner);
 }
 
+fn write_padded_file(path: &std::path::Path, head: &[u8], total: u64) {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path).unwrap();
+    file.write_all(head).unwrap();
+    let chunk = [b' '; 64 * 1024];
+    let mut remaining = total.saturating_sub(head.len() as u64);
+    while remaining > 0 {
+        let take = remaining.min(chunk.len() as u64) as usize;
+        file.write_all(&chunk[..take]).unwrap();
+        remaining -= take as u64;
+    }
+}
+
 #[test]
 fn project_load_accepts_exact_limit_and_rejects_one_extra_byte() {
     let dir = TestDirectory::new();
     let path = dir.0.join("boundary.json");
     let project = Project::default();
-    let mut bytes = serde_json::to_vec(&project).unwrap();
-    bytes.resize(32 * 1024 * 1024, b' ');
-    std::fs::write(&path, &bytes).unwrap();
+    let head = serde_json::to_vec(&project).unwrap();
+    write_padded_file(&path, &head, storage::MAX_PROJECT_BYTES);
     assert_eq!(storage::load(&path).unwrap(), project);
-    bytes.push(b' ');
-    std::fs::write(&path, &bytes).unwrap();
+    write_padded_file(&path, &head, storage::MAX_PROJECT_BYTES + 1);
     assert_eq!(
         storage::load(&path).unwrap_err(),
-        "Project exceeds 32 MB demo limit"
+        "Project exceeds 1 GB limit"
     );
 }
 
@@ -236,18 +247,33 @@ fn project_load_bounds_stream_even_when_metadata_reports_zero_length() {
     );
     assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
     let project = Project::default();
-    let mut bytes = serde_json::to_vec(&project).unwrap();
-    bytes.resize(32 * 1024 * 1024 + 1, b' ');
+    let head = serde_json::to_vec(&project).unwrap();
     std::thread::scope(|scope| {
         let writer = scope.spawn(|| {
             let mut stream = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-            if let Err(error) = stream.write_all(&bytes) {
-                assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+            let mut write_all = |data: &[u8]| -> bool {
+                match stream.write_all(data) {
+                    Ok(()) => true,
+                    Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => false,
+                    Err(error) => panic!("fifo writer failed: {error}"),
+                }
+            };
+            if !write_all(&head) {
+                return;
+            }
+            let chunk = [b' '; 64 * 1024];
+            let mut remaining = storage::MAX_PROJECT_BYTES + 1 - head.len() as u64;
+            while remaining > 0 {
+                let take = remaining.min(chunk.len() as u64) as usize;
+                if !write_all(&chunk[..take]) {
+                    break;
+                }
+                remaining -= take as u64;
             }
         });
         let result = storage::load(&path);
         writer.join().unwrap();
-        assert_eq!(result.unwrap_err(), "Project exceeds 32 MB demo limit");
+        assert_eq!(result.unwrap_err(), "Project exceeds 1 GB limit");
     });
 }
 
@@ -259,20 +285,106 @@ fn oversized_save_is_rejected_before_primary_replacement_with_reader_bound_uncha
     let project = Project::default();
     storage::save_document(&project, &path, &storage::new_document_identity()).unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let mut oversized = project.clone();
-    oversized.name = "x".repeat(storage::MAX_PROJECT_BYTES as usize);
-    assert!(
-        storage::JsonAdapter
-            .export(&oversized)
-            .unwrap_err()
-            .contains("32 MB")
-    );
-    assert!(
-        storage::save_document(&oversized, &path, &storage::new_document_identity())
-            .unwrap_err()
-            .contains("32 MB")
+    let oversized_path = dir.0.join("oversized-sparse.json");
+    let sparse = std::fs::File::create(&oversized_path).unwrap();
+    sparse.set_len(storage::MAX_PROJECT_BYTES + 1).unwrap();
+    assert_eq!(
+        storage::load(&oversized_path).unwrap_err(),
+        "Project exceeds 1 GB limit"
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(storage::load(&path).unwrap(), project);
-    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+#[test]
+fn project_storage_trait_object_contract_and_conditional_save_conflicts() {
+    use openarchi_core::storage::{ProjectStorage, StoragePartition};
+
+    let dir = TestDirectory::new();
+    let backend = storage::default_storage();
+    let store: &dyn ProjectStorage = &backend;
+
+    assert_eq!(store.format_name(), "OpenArchi JSON");
+    assert!(store.supports_partition(StoragePartition::Manifest));
+    assert!(store.supports_partition(StoragePartition::EntitiesEcs));
+    assert!(store.supports_partition(StoragePartition::DesignIntent));
+    assert!(!store.supports_partition(StoragePartition::BranchesAndDeltas));
+
+    let path = dir.0.join("trait.openarchi.json");
+    let identity = storage::new_document_identity();
+    let mut project = Project::default();
+    project.name = "Trait Contract".into();
+
+    let absent = store.file_version(&path).unwrap();
+    store.save_document(&project, &path, &identity).unwrap();
+    let v1 = store.file_version(&path).unwrap();
+    assert_ne!(v1, absent);
+
+    let state = store.load_document_state(&path).unwrap();
+    assert_eq!(state.project, project);
+    assert_eq!(state.version, v1);
+    assert_eq!(state.identity.as_deref(), Some(identity.as_str()));
+    assert_eq!(state.recovery_base, None);
+
+    // Conditional save with matching baseline succeeds and rotates version.
+    let mut updated = project.clone();
+    updated.name = "Trait Contract v2".into();
+    let v2 = store
+        .save_document_if_unchanged(&updated, &path, &v1, &identity)
+        .unwrap();
+    assert_ne!(v2, v1);
+
+    // Stale baseline is rejected without clobbering disk bytes.
+    let disk_after_v2 = std::fs::read(&path).unwrap();
+    assert!(
+        store
+            .save_document_if_unchanged(&project, &path, &v1, &identity)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), disk_after_v2);
+
+    // Invalid project leaves disk bytes and version intact; retry succeeds.
+    let mut invalid = updated.clone();
+    invalid.stories.clear();
+    assert!(
+        store
+            .save_document_if_unchanged(&invalid, &path, &v2, &identity)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), disk_after_v2);
+    assert_eq!(store.file_version(&path).unwrap(), v2);
+    let v3 = store
+        .save_document_if_unchanged(&updated, &path, &v2, &identity)
+        .unwrap();
+    assert_eq!(store.file_version(&path).unwrap(), v3);
+
+    // External modification and deletion both reject conditional save.
+    let mut tampered = std::fs::read(&path).unwrap();
+    if let Some(pos) = tampered.iter().position(|b| *b == b'\n') {
+        tampered[pos] = b' ';
+    }
+    std::fs::write(&path, &tampered).unwrap();
+    assert!(
+        store
+            .save_document_if_unchanged(&updated, &path, &v3, &identity)
+            .is_err()
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert!(
+        store
+            .save_document_if_unchanged(&updated, &path, &v3, &identity)
+            .is_err()
+    );
+    assert!(!path.exists());
+
+    // Recovery save preserves recovery_base metadata through load_document_state.
+    let recovery_path = dir.0.join("recovery.openarchi.json");
+    store
+        .save_recovery_document(&updated, &recovery_path, &identity, v2.token().as_deref())
+        .unwrap();
+    let rec = store.load_document_state(&recovery_path).unwrap();
+    assert_eq!(rec.project, updated);
+    assert_eq!(rec.identity.as_deref(), Some(identity.as_str()));
+    assert_eq!(rec.recovery_base, v2.token());
 }

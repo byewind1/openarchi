@@ -713,6 +713,8 @@ mod tests {
                         hole_arcs: vec![],
                         height: 0.3,
                         bottom_offset,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             )

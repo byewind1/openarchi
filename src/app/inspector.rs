@@ -15,6 +15,170 @@ impl AtelierApp {
         }
     }
 
+    fn ifc_semantic_inspector_ui(&self, ui: &mut Ui, element: &Element) {
+        let project = &self.host.document.editor.project;
+        if project.ifc_semantics.is_empty() {
+            return;
+        }
+        let layer = &project.ifc_semantics;
+        let Some(semantic) = element
+            .semantic_key
+            .as_deref()
+            .and_then(|key| layer.element_by_global_id(key))
+            .or_else(|| {
+                element
+                    .semantic_key
+                    .as_deref()
+                    .and_then(|key| key.parse::<u64>().ok())
+                    .and_then(|id| layer.element_by_ifc_id(id))
+            })
+        else {
+            return;
+        };
+        fn find_spatial<'a>(
+            nodes: &'a [crate::ifc_semantic::IfcSpatialNode],
+            id: u64,
+        ) -> Option<&'a crate::ifc_semantic::IfcSpatialNode> {
+            for node in nodes {
+                if node.ifc_id == Some(id) {
+                    return Some(node);
+                }
+                if let Some(found) = find_spatial(&node.children, id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        let ifc_storey = semantic.ifc_id.and_then(|ifc_id| {
+            layer.relationships.iter().find_map(|relation| {
+                if relation.kind != "IfcRelContainedInSpatialStructure"
+                    || !relation.related_ids.contains(&ifc_id)
+                {
+                    return None;
+                }
+                let relating = relation.relating_id?;
+                find_spatial(&layer.spatial, relating).map(|node| {
+                    node.name
+                        .clone()
+                        .unwrap_or_else(|| node.entity_type.clone())
+                })
+            })
+        });
+        let mut opening_lines = Vec::new();
+        if let Some(ifc_id) = semantic.ifc_id {
+            for relation in &layer.relationships {
+                if relation.kind != "IfcRelVoidsElement" || relation.relating_id != Some(ifc_id) {
+                    continue;
+                }
+                for opening_id in &relation.related_ids {
+                    let opening = layer.element_by_ifc_id(*opening_id);
+                    let opening_label = opening
+                        .map(|record| {
+                            format!(
+                                "{} #{} {}",
+                                record.entity_type,
+                                record.ifc_id.unwrap_or_default(),
+                                record.name.as_deref().unwrap_or("-")
+                            )
+                        })
+                        .unwrap_or_else(|| format!("IfcOpeningElement #{opening_id}"));
+                    let fills: Vec<String> = layer
+                        .relationships
+                        .iter()
+                        .filter(|fill| {
+                            fill.kind == "IfcRelFillsElement"
+                                && fill.relating_id == Some(*opening_id)
+                        })
+                        .flat_map(|fill| fill.related_ids.iter())
+                        .filter_map(|id| layer.element_by_ifc_id(*id))
+                        .map(|record| {
+                            format!(
+                                "{} #{} {}",
+                                record.entity_type,
+                                record.ifc_id.unwrap_or_default(),
+                                record.name.as_deref().unwrap_or("-")
+                            )
+                        })
+                        .collect();
+                    if fills.is_empty() {
+                        opening_lines.push(opening_label);
+                    } else {
+                        for fill in fills {
+                            opening_lines.push(format!("{opening_label} → {fill}"));
+                        }
+                    }
+                }
+            }
+        }
+        ui.add_space(14.);
+        Self::label(ui, self.language.translate("IFC semantics"));
+        Grid::new(("inspector_ifc_semantics", element.id))
+            .num_columns(2)
+            .spacing([14., 6.])
+            .show(ui, |ui| {
+                Self::property_row(ui, self.language, "IFC type", &semantic.entity_type);
+                Self::property_row(
+                    ui,
+                    self.language,
+                    "IFC GlobalId",
+                    semantic.global_id.as_deref().unwrap_or("-"),
+                );
+                Self::property_row(
+                    ui,
+                    self.language,
+                    "IFC name",
+                    semantic.name.as_deref().unwrap_or("-"),
+                );
+                Self::property_row(
+                    ui,
+                    self.language,
+                    "IFC storey",
+                    ifc_storey.as_deref().unwrap_or("-"),
+                );
+            });
+        ui.horizontal_wrapped(|ui| {
+            Self::label(ui, self.language.translate("IFC openings"));
+            if opening_lines.is_empty() {
+                ui.label(self.language.translate("No IFC openings"));
+            } else {
+                for line in &opening_lines {
+                    ui.label(line);
+                }
+            }
+        });
+        ui.add_space(4.);
+        Self::label(ui, self.language.translate("IFC property sets"));
+        if semantic.property_sets.is_empty() {
+            ui.label(self.language.translate("No IFC properties"));
+        } else {
+            for set in &semantic.property_sets {
+                CollapsingHeader::new(&set.name)
+                    .id_salt(("inspector_ifc_pset", element.id, set.name.as_str()))
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        Grid::new(("inspector_ifc_props", element.id, set.name.as_str()))
+                            .num_columns(2)
+                            .spacing([14., 4.])
+                            .show(ui, |ui| {
+                                for property in &set.properties {
+                                    ui.label(&property.name);
+                                    ui.label(&property.value);
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
+        }
+        let brep_faces: usize = semantic.breps.iter().map(|brep| brep.faces.len()).sum();
+        if brep_faces > 0 {
+            ui.label(format!(
+                "{}: {}",
+                self.language.translate("IFC structured Brep"),
+                brep_faces
+            ));
+        }
+    }
+
     fn compact_concept_inspector(&self) -> bool {
         let editor = &self.host.document.editor;
         crate::design_process::service::selected_space(editor).is_some()
@@ -733,6 +897,7 @@ impl AtelierApp {
                     StrokeKind::Inside,
                 ),
             );
+            self.ifc_semantic_inspector_ui(ui, &e);
             if let Shape::Wall {
                 thickness, height, ..
             } = e.shape
@@ -1101,6 +1266,9 @@ impl AtelierApp {
         project: Option<&crate::model::Project>,
     ) {
         let original_joinery = element.opening_joinery;
+        let morph_placeholder = project.is_some_and(|p| {
+            crate::ifc_brep_display::is_placeholder_element(&p.ifc_brep_display, element)
+        });
         ui.label(language.translate("Element name"));
         ui.text_edit_singleline(&mut element.name);
         ui.add_space(8.);
@@ -1199,6 +1367,10 @@ impl AtelierApp {
                         } else {
                             spec.derived_measurements()
                         };
+                        let exclude_label = ui.label(language.translate("Exclude from GFA"));
+                        ui.checkbox(&mut spec.exclude_from_gfa, "")
+                            .labelled_by(exclude_label.id);
+                        ui.end_row();
                         ui.label(language.translate("Mass footprint"));
                         ui.label(format!("{:.2} m²", area));
                         ui.end_row();
@@ -1445,9 +1617,17 @@ impl AtelierApp {
                         min,
                         max,
                         thickness,
+                        exclude_from_gfa,
+                        corner_radius,
+                        top_chamfer,
                     } => {
                         Self::bounds_fields(ui, language, min, max, element.slab_contour.is_none());
                         Self::number(ui, language, "Thickness", thickness);
+                        Self::number(ui, language, "Corner radius", corner_radius);
+                        Self::number(ui, language, "Top chamfer", top_chamfer);
+                        let label = ui.label(language.translate("Exclude from GFA"));
+                        ui.checkbox(exclude_from_gfa, "").labelled_by(label.id);
+                        ui.end_row();
                     }
                     Shape::VoidOpening { spec } => {
                         Self::void_opening_fields(ui, language, spec, namespace, element.id)
@@ -1465,9 +1645,14 @@ impl AtelierApp {
                     Shape::Lamp { spec } => {
                         Self::lamp_fields(ui, language, spec, namespace, element.id)
                     }
-                    Shape::Morph { spec } => {
-                        Self::morph_fields(ui, language, spec, namespace, element.id)
-                    }
+                    Shape::Morph { spec } => Self::morph_fields(
+                        ui,
+                        language,
+                        spec,
+                        namespace,
+                        element.id,
+                        morph_placeholder,
+                    ),
                     Shape::Railing { spec } => Self::railing_fields(ui, language, spec),
                     Shape::Stair { spec } => {
                         Self::number(ui, language, "Start X", &mut spec.start.x);
@@ -2077,6 +2262,8 @@ impl AtelierApp {
         project: &crate::model::Project,
     ) {
         let original_joinery = element.opening_joinery;
+        let morph_placeholder =
+            crate::ifc_brep_display::is_placeholder_element(&project.ifc_brep_display, element);
         Grid::new(("dialog_geometry_grid", element.id))
             .num_columns(2)
             .spacing([12., 8.])
@@ -2154,6 +2341,9 @@ impl AtelierApp {
                         min,
                         max,
                         thickness,
+                        exclude_from_gfa,
+                        corner_radius,
+                        top_chamfer,
                     } => {
                         if element.slab_contour.is_some() {
                             Self::readonly_bounds_summary_row(ui, language, *min, *max);
@@ -2161,6 +2351,11 @@ impl AtelierApp {
                             Self::bounds_fields(ui, language, min, max, true);
                         }
                         Self::number(ui, language, "Thickness", thickness);
+                        Self::number(ui, language, "Corner radius", corner_radius);
+                        Self::number(ui, language, "Top chamfer", top_chamfer);
+                        let label = ui.label(language.translate("Exclude from GFA"));
+                        ui.checkbox(exclude_from_gfa, "").labelled_by(label.id);
+                        ui.end_row();
                     }
                     Shape::Column {
                         center,
@@ -2316,6 +2511,10 @@ impl AtelierApp {
                             spec.bottom_offset += bottom - old_bottom;
                         }
                         let (area, volume) = spec.derived_measurements();
+                        let exclude_label = ui.label(language.translate("Exclude from GFA"));
+                        ui.checkbox(&mut spec.exclude_from_gfa, "")
+                            .labelled_by(exclude_label.id);
+                        ui.end_row();
                         ui.label(language.translate("Mass footprint"));
                         ui.label(theme::mono_text(
                             theme::fmt_area_m2(area),
@@ -2445,9 +2644,14 @@ impl AtelierApp {
                     Shape::Lamp { spec } => {
                         Self::lamp_fields(ui, language, spec, "dialog", element.id)
                     }
-                    Shape::Morph { spec } => {
-                        Self::morph_fields(ui, language, spec, "dialog", element.id)
-                    }
+                    Shape::Morph { spec } => Self::morph_fields(
+                        ui,
+                        language,
+                        spec,
+                        "dialog",
+                        element.id,
+                        morph_placeholder,
+                    ),
                     Shape::Railing { spec } => Self::railing_fields(ui, language, spec),
                 }
             });
@@ -2467,9 +2671,11 @@ impl AtelierApp {
         ui: &mut Ui,
         element: &mut Element,
         language: UiLanguage,
-        _project: &crate::model::Project,
+        project: &crate::model::Project,
     ) {
         let original_joinery = element.opening_joinery;
+        let morph_placeholder =
+            crate::ifc_brep_display::is_placeholder_element(&project.ifc_brep_display, element);
         Grid::new(("dialog_advanced_grid", element.id))
             .num_columns(2)
             .spacing([12., 8.])

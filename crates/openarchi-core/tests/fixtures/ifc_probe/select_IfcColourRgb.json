@@ -1,0 +1,41 @@
+{
+  "query": "IfcColourRgb",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 3,
+  "entities": [
+    {
+      "id": 28,
+      "type": "IfcColourRgb",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Red": 0.890196,
+        "Green": 0.870588,
+        "Blue": 0.8
+      }
+    },
+    {
+      "id": 151,
+      "type": "IfcColourRgb",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Red": 0.568627,
+        "Green": 0.619608,
+        "Blue": 0.631373
+      }
+    },
+    {
+      "id": 636,
+      "type": "IfcColourRgb",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Red": 0.658824,
+        "Green": 0.439216,
+        "Blue": 0.25098
+      }
+    }
+  ]
+}

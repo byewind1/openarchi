@@ -158,6 +158,8 @@ mod proposed_parameter_check_product_path {
                     holes: vec![],
                     height: 3.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );
@@ -713,6 +715,8 @@ mod common_context_complete_product_path {
                         holes: vec![],
                         height: 3.6,
                         bottom_offset: 0.,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );

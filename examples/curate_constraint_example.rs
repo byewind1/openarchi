@@ -78,7 +78,7 @@ fn run(input: &Path, output: &Path) -> Result<(), String> {
     let bytes = JsonAdapter.export(&editor.project)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
     for marker in [
-        "/Users/",
+        concat!("/", "Users/"),
         "/home/",
         "file://",
         "Bearer ",

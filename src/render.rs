@@ -1,6 +1,9 @@
 //! Native wgpu offscreen scene. The depth-tested texture is composited by egui.
 use crate::{
-    derived_geometry::GeometryDiagnostic, editor::MarqueeArea, geometry::Camera, model::*,
+    derived_geometry::{DiagnosticSeverity, GeometryDiagnostic},
+    editor::MarqueeArea,
+    geometry::Camera,
+    model::*,
 };
 use eframe::{
     egui,
@@ -35,6 +38,372 @@ fn gpu_vertices(vertices: &[Vertex], origin: glam::DVec3) -> Vec<GpuVertex> {
             texture_layer: v.texture_layer,
         })
         .collect()
+}
+
+/// Screen-space quad-expanded line vertex. `position` is this corner's line
+/// endpoint, `other` the opposite endpoint, and `side` (+/-1) picks which side
+/// of the screen-space normal the corner is offset to. Six consecutive corners
+/// form two independent triangles per line segment. Line fragments only ever
+/// sample the default white texture at uv 0, so no uv/layer fields are stored.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LineVertex {
+    position: [f32; 3],
+    other: [f32; 3],
+    color: [f32; 3],
+    side: f32,
+}
+
+fn line_vertex_pos(position: [f64; 3], origin: glam::DVec3) -> [f32; 3] {
+    crate::precision::RenderOrigin(origin).position(glam::DVec3::from_array(position))
+}
+
+/// Expands a LineList vertex slice (pairs) into independent TriangleList
+/// quads: 6 vertices / 2 triangles per segment for adjustable screen-space
+/// width. Segments never share vertices, so no triangle can bridge two
+/// different edges (a TriangleStrip would connect segment N's last corner to
+/// segment N+1's first corner and draw bogus faces across the model).
+fn line_quads(vertices: &[Vertex], origin: glam::DVec3) -> Vec<LineVertex> {
+    let mut out = Vec::with_capacity(vertices.len() * 3);
+    for pair in vertices.chunks_exact(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let pa = line_vertex_pos(a.position, origin);
+        let pb = line_vertex_pos(b.position, origin);
+        // Corners: a(-), a(+), b(-), b(+). The b corners pass the opposite
+        // endpoint so their screen-space direction (and normal) flips, and the
+        // side signs flip with it to keep the quad rectangular. Two explicit
+        // triangles: (a-, a+, b-) and (a+, b+, b-).
+        for (vertex, position, other, side) in [
+            (&a, pa, pb, -1.0),
+            (&a, pa, pb, 1.0),
+            (&b, pb, pa, 1.0),
+            (&a, pa, pb, 1.0),
+            (&b, pb, pa, -1.0),
+            (&b, pb, pa, 1.0),
+        ] {
+            out.push(LineVertex {
+                position,
+                other,
+                color: vertex.color,
+                side,
+            });
+        }
+    }
+    out
+}
+
+/// Line vertex buffer payload: legacy 1 px LineList vertices or the
+/// screen-space quad TriangleList used for wider lines.
+enum LineGpuBuffer {
+    Narrow(Vec<GpuVertex>),
+    Wide(Vec<LineVertex>),
+}
+
+impl LineGpuBuffer {
+    fn new(vertices: &[Vertex], origin: glam::DVec3, wide: bool) -> Self {
+        if wide {
+            Self::Wide(line_quads(vertices, origin))
+        } else {
+            Self::Narrow(gpu_vertices(vertices, origin))
+        }
+    }
+
+    fn from_vertices(&self) -> usize {
+        match self {
+            Self::Narrow(vertices) => vertices.len(),
+            Self::Wide(vertices) => vertices.len(),
+        }
+    }
+
+    #[allow(dead_code)]
+    fn is_empty(&self) -> bool {
+        self.from_vertices() == 0
+    }
+}
+
+/// Safety ceiling for one chunked line vertex buffer. The power-of-two buffer
+/// capacity must stay within both this ceiling and the device's
+/// `max_buffer_size` (256 MiB on Metal today).
+const LINE_BUFFER_CHUNK_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
+
+fn warning_diagnostic(code: &str, feature: &str, message: &str) -> GeometryDiagnostic {
+    GeometryDiagnostic {
+        code: code.into(),
+        severity: DiagnosticSeverity::Warning,
+        location_m: None,
+        element_id: 0,
+        feature: feature.into(),
+        message: message.into(),
+    }
+}
+
+fn line_width_degraded_diagnostic() -> GeometryDiagnostic {
+    warning_diagnostic(
+        "LINE_WIDTH_DEGRADED",
+        "lines",
+        "Scene too large: line width automatically reduced to 1 px",
+    )
+}
+
+fn push_render_notice(diagnostics: &mut Vec<GeometryDiagnostic>, notice: GeometryDiagnostic) {
+    if !diagnostics.iter().any(|d| d.code == notice.code) {
+        diagnostics.push(notice);
+    }
+}
+
+fn scene_buffer_limit_diagnostic() -> GeometryDiagnostic {
+    warning_diagnostic(
+        "SCENE_BUFFER_LIMIT",
+        "lines",
+        "Scene too large: part of the geometry is hidden",
+    )
+}
+
+/// Splits a vertex byte payload into upload chunks aligned to `align_bytes`.
+/// Every chunk's `next_power_of_two` buffer capacity stays within both
+/// `max_buffer_size` and `chunk_limit`; an empty result means no aligned chunk
+/// fits and the upload must degrade instead of calling `create_buffer`.
+fn plan_line_buffer_chunks(
+    needed_bytes: u64,
+    align_bytes: u64,
+    max_buffer_size: u64,
+    chunk_limit: u64,
+) -> Vec<u64> {
+    if needed_bytes == 0 || align_bytes == 0 {
+        return Vec::new();
+    }
+    let bound = max_buffer_size.min(chunk_limit);
+    if bound == 0 {
+        return Vec::new();
+    }
+    // Largest power of two within the bound keeps next_power_of_two <= bound.
+    let mut cap = 1u64 << (63 - bound.leading_zeros());
+    cap -= cap % align_bytes;
+    if cap == 0 {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    let mut remaining = needed_bytes;
+    while remaining > 0 {
+        let take = remaining.min(cap);
+        chunks.push(take);
+        remaining -= take;
+    }
+    chunks
+}
+
+fn vertex_buffer_capacity(needed_bytes: u64) -> u64 {
+    needed_bytes.next_power_of_two().max(4096)
+}
+
+fn vertex_buffer_fits(needed_bytes: u64, max_buffer_size: u64) -> bool {
+    vertex_buffer_capacity(needed_bytes) <= max_buffer_size
+}
+
+/// Whether a line payload of `vertex_count` output vertices fits the device
+/// once chunked. Uses the narrow/wide layout stride and segment alignment.
+fn line_buffer_fits_device(vertex_count: usize, wide: bool, max_buffer_size: u64) -> bool {
+    let (stride, segment_vertices) = if wide {
+        (std::mem::size_of::<LineVertex>() as u64, 6u64)
+    } else {
+        (std::mem::size_of::<GpuVertex>() as u64, 2u64)
+    };
+    let needed = vertex_count as u64 * stride;
+    let align = stride * segment_vertices;
+    !plan_line_buffer_chunks(
+        needed,
+        align,
+        max_buffer_size,
+        LINE_BUFFER_CHUNK_LIMIT_BYTES,
+    )
+    .is_empty()
+}
+
+fn create_vertex_buffer(device: &wgpu::Device, label: &str, capacity: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: capacity,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Persistent chunked line buffers reused across frames. Each chunk holds a
+/// whole number of segments (wide: 6 vertices, narrow: 2) so no triangle spans
+/// a chunk boundary.
+#[derive(Default)]
+struct ChunkedLineBuffer {
+    chunks: Vec<PersistentVertexBuffer>,
+    counts: Vec<u32>,
+    vertex_count: u32,
+    wide: bool,
+    attempted: bool,
+}
+
+impl ChunkedLineBuffer {
+    fn settled(&self) -> bool {
+        self.attempted
+    }
+
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        data: &LineGpuBuffer,
+        counter: &mut u64,
+    ) -> UploadOutcome {
+        self.attempted = true;
+        self.vertex_count = 0;
+        self.counts.clear();
+        let (bytes, stride, segment_vertices, wide): (&[u8], u64, u64, bool) = match data {
+            LineGpuBuffer::Narrow(vertices) => (
+                bytemuck::cast_slice(vertices.as_slice()),
+                std::mem::size_of::<GpuVertex>() as u64,
+                2,
+                false,
+            ),
+            LineGpuBuffer::Wide(vertices) => (
+                bytemuck::cast_slice(vertices.as_slice()),
+                std::mem::size_of::<LineVertex>() as u64,
+                6,
+                true,
+            ),
+        };
+        self.wide = wide;
+        if bytes.is_empty() {
+            self.chunks.clear();
+            return UploadOutcome::Uploaded;
+        }
+        let max_buffer = device.limits().max_buffer_size;
+        let align = stride * segment_vertices;
+        let plan = plan_line_buffer_chunks(
+            bytes.len() as u64,
+            align,
+            max_buffer,
+            LINE_BUFFER_CHUNK_LIMIT_BYTES,
+        );
+        if plan.is_empty() {
+            self.chunks.clear();
+            return UploadOutcome::SkippedOversize;
+        }
+        let mut offset = 0usize;
+        for (index, chunk_bytes) in plan.into_iter().enumerate() {
+            let chunk_bytes = chunk_bytes as usize;
+            let slice = &bytes[offset..offset + chunk_bytes];
+            let required = chunk_bytes as u64;
+            let capacity = vertex_buffer_capacity(required);
+            if !vertex_buffer_fits(required, max_buffer) {
+                self.chunks.clear();
+                self.counts.clear();
+                self.vertex_count = 0;
+                return UploadOutcome::SkippedOversize;
+            }
+            if index < self.chunks.len() {
+                let existing = &mut self.chunks[index];
+                if existing.capacity >= required {
+                    queue.write_buffer(&existing.buffer, 0, slice);
+                } else {
+                    let buffer = create_vertex_buffer(device, label, capacity);
+                    queue.write_buffer(&buffer, 0, slice);
+                    *existing = PersistentVertexBuffer { buffer, capacity };
+                    *counter += 1;
+                }
+            } else {
+                let buffer = create_vertex_buffer(device, label, capacity);
+                queue.write_buffer(&buffer, 0, slice);
+                self.chunks
+                    .push(PersistentVertexBuffer { buffer, capacity });
+                *counter += 1;
+            }
+            let vertices = required / stride;
+            self.counts.push(vertices as u32);
+            self.vertex_count += vertices as u32;
+            offset += chunk_bytes;
+        }
+        self.chunks.truncate(self.counts.len());
+        UploadOutcome::Uploaded
+    }
+}
+
+/// One-shot chunked line buffers for cached CAD overlays and frozen review
+/// views, created with the same chunk planner as the persistent scene lines.
+#[derive(Default)]
+struct LineChunkBuffers {
+    buffers: Vec<wgpu::Buffer>,
+    counts: Vec<u32>,
+    vertex_count: u32,
+    wide: bool,
+    skipped: bool,
+}
+
+impl LineChunkBuffers {
+    fn is_empty(&self) -> bool {
+        self.buffers.is_empty()
+    }
+
+    fn create(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        data: &LineGpuBuffer,
+    ) -> Self {
+        let (bytes, stride, segment_vertices, wide): (&[u8], u64, u64, bool) = match data {
+            LineGpuBuffer::Narrow(vertices) => (
+                bytemuck::cast_slice(vertices.as_slice()),
+                std::mem::size_of::<GpuVertex>() as u64,
+                2,
+                false,
+            ),
+            LineGpuBuffer::Wide(vertices) => (
+                bytemuck::cast_slice(vertices.as_slice()),
+                std::mem::size_of::<LineVertex>() as u64,
+                6,
+                true,
+            ),
+        };
+        let mut out = Self {
+            wide,
+            ..Default::default()
+        };
+        if bytes.is_empty() {
+            return out;
+        }
+        let max_buffer = device.limits().max_buffer_size;
+        let align = stride * segment_vertices;
+        let plan = plan_line_buffer_chunks(
+            bytes.len() as u64,
+            align,
+            max_buffer,
+            LINE_BUFFER_CHUNK_LIMIT_BYTES,
+        );
+        if plan.is_empty() {
+            out.skipped = true;
+            return out;
+        }
+        let mut offset = 0usize;
+        for chunk_bytes in plan {
+            let chunk_bytes = chunk_bytes as usize;
+            let slice = &bytes[offset..offset + chunk_bytes];
+            let required = chunk_bytes as u64;
+            if !vertex_buffer_fits(required, max_buffer) {
+                out.buffers.clear();
+                out.counts.clear();
+                out.vertex_count = 0;
+                out.skipped = true;
+                return out;
+            }
+            let capacity = vertex_buffer_capacity(required);
+            let buffer = create_vertex_buffer(device, label, capacity);
+            queue.write_buffer(&buffer, 0, slice);
+            out.buffers.push(buffer);
+            let vertices = required / stride;
+            out.counts.push(vertices as u32);
+            out.vertex_count += vertices as u32;
+            offset += chunk_bytes;
+        }
+        out
+    }
 }
 
 fn vertex(p: glam::DVec3, color: [f32; 3]) -> Vertex {
@@ -852,12 +1221,22 @@ fn append_column_snapshot(
     append_lit_mesh(&mesh, base, MeshStyle::Section, vertices, lines);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ElementVertexRange {
+    id: u64,
+    start: usize,
+    end: usize,
+    base_color: [f32; 3],
+}
+
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct CpuScene {
     vertices: Vec<Vertex>,
     translucent_vertices: Vec<Vertex>,
     lines: Vec<Vertex>,
     grid_vertices: usize,
+    triangle_ranges: Vec<ElementVertexRange>,
+    line_ranges: Vec<ElementVertexRange>,
     pub diagnostics: Vec<GeometryDiagnostic>,
 }
 impl CpuScene {
@@ -982,6 +1361,8 @@ pub fn prepare_scene_with_cutaway(
     let mut zone_lines = vec![];
     let mut lines = vec![];
     let zone_display = p.plan_options.zone_3d_display;
+    let mut triangle_ranges: Vec<ElementVertexRange> = Vec::new();
+    let mut line_ranges: Vec<ElementVertexRange> = Vec::new();
     // Construction grid on the ground plane, derived from the same
     // settings as the floor plan (rotation, cycle and colors).
     let grid = &p.grid_settings;
@@ -1108,10 +1489,7 @@ pub fn prepare_scene_with_cutaway(
             }
             if join_3d_display
                 && !walls.iter().any(|wall| {
-                    selected.contains(&wall.id)
-                        || hovered == Some(wall.id)
-                        || walls_with_openings.contains(&wall.id)
-                        || wall_has_surface_attributes(p, wall)
+                    walls_with_openings.contains(&wall.id) || wall_has_surface_attributes(p, wall)
                 })
             {
                 for (bottom, top, indices) in wall_level_groups(p, &walls) {
@@ -1132,14 +1510,36 @@ pub fn prepare_scene_with_cutaway(
                         && outlines[0].len() > 3
                         && outlines[0][0].distance(*outlines[0].last().unwrap()) <= 1e-3
                     {
+                        let merged_start = (vertices.len(), lines.len());
+                        let merged_color = p.surfaces.color(material);
                         if append_joined_wall_prism(
                             bottom,
                             top,
-                            p.surfaces.color(material),
+                            merged_color,
                             outlines.into_iter().next().unwrap(),
                             &mut vertices,
                             &mut lines,
                         ) {
+                            let merged_end = (vertices.len(), lines.len());
+                            for index in indices.iter() {
+                                let id = walls[*index].id;
+                                if merged_start.0 < merged_end.0 {
+                                    triangle_ranges.push(ElementVertexRange {
+                                        id,
+                                        start: merged_start.0,
+                                        end: merged_end.0,
+                                        base_color: merged_color,
+                                    });
+                                }
+                                if merged_start.1 < merged_end.1 {
+                                    line_ranges.push(ElementVertexRange {
+                                        id,
+                                        start: merged_start.1,
+                                        end: merged_end.1,
+                                        base_color: merged_color,
+                                    });
+                                }
+                            }
                             merged_wall_ids.extend(indices.iter().map(|index| walls[*index].id));
                         }
                     }
@@ -1210,18 +1610,7 @@ pub fn prepare_scene_with_cutaway(
             continue;
         }
         let base = if is_zone {
-            let color = crate::zones::surfaces::zone_display_color(p, e);
-            if hovered == Some(e.id) {
-                color.map(|v| v * 0.8 + 0.2)
-            } else if selected.contains(&e.id) {
-                color.map(|v| v * 0.9 + 0.1)
-            } else {
-                color
-            }
-        } else if hovered == Some(e.id) {
-            [0.55, 0.8, 1.]
-        } else if selected.contains(&e.id) {
-            [0.31, 0.70, 0.70]
+            crate::zones::surfaces::zone_display_color(p, e)
         } else {
             crate::zones::surfaces::element_color(p, e)
         };
@@ -1296,7 +1685,28 @@ pub fn prepare_scene_with_cutaway(
             !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::CornerWindow { .. });
         let cut_skylight =
             !cutaway.active_planes().is_empty() && matches!(e.shape, Shape::Skylight { .. });
-        let result = if let Some(read) = cached.as_deref_mut() {
+        // Brep display cache triangles are stored in project world coordinates
+        // (unit scale + full IFC placement chain already applied during import);
+        // no additional story elevation is added here.
+        let brep_display = p.ifc_brep_display.item_for_element(e).map(|item| {
+            let triangles = item
+                .triangles
+                .iter()
+                .map(|triangle| {
+                    triangle.map(|point| glam::DVec3::new(point[0], point[1], point[2]))
+                })
+                .collect();
+            let edges = item
+                .edges
+                .iter()
+                .map(|[a, b]| [glam::DVec3::from_array(*a), glam::DVec3::from_array(*b)])
+                .collect();
+            crate::derived_geometry::SurfaceMesh { triangles, edges }
+        });
+        let result = if let Some(mesh) = &brep_display {
+            append_lit_mesh(mesh, base, MeshStyle::Section, &mut vertices, &mut lines);
+            Ok(())
+        } else if let Some(read) = cached.as_deref_mut() {
             read.source(e.id).and_then(|handle| {
                 if cut_opening
                     && let crate::derivation_cache::GeometrySource::Opening(g) =
@@ -1507,6 +1917,36 @@ pub fn prepare_scene_with_cutaway(
             vertices.truncate(starts.0);
             lines.truncate(starts.1);
             diagnostics.push(diagnostic);
+        } else if p.plan_options.model_3d_style
+            == crate::view_settings::Model3dStyle::ShadedWithEdges
+        {
+            let suppress_edges = match p.ifc_brep_display.item_for_element(e) {
+                // Normal Brep display items keep their precomputed feature edges;
+                // only simplified bounding-box display items lose lines.
+                Some(item) => item.simplified || (item.placeholder && item.edges.is_empty()),
+                // Legacy imported mesh proxies without Brep display cache keep
+                // the old ShadedWithEdges edge suppression.
+                None => openarchi_core::ifc_import::is_imported_proxy(e),
+            };
+            if suppress_edges {
+                lines.truncate(starts.1);
+            }
+        }
+        if starts.0 < vertices.len() {
+            triangle_ranges.push(ElementVertexRange {
+                id: e.id,
+                start: starts.0,
+                end: vertices.len(),
+                base_color: base,
+            });
+        }
+        if starts.1 < lines.len() {
+            line_ranges.push(ElementVertexRange {
+                id: e.id,
+                start: starts.1,
+                end: lines.len(),
+                base_color: base,
+            });
         }
     }
     if valid_view && !selection_only && p.plan_options.active_worksheet.is_none() {
@@ -1563,13 +2003,35 @@ pub fn prepare_scene_with_cutaway(
             }
         }
     }
-    apply_model_style(
+    let retained_grid_lines = apply_model_style(
         p.plan_options.model_3d_style,
         &mut vertices,
         &mut lines,
         grid_line_count,
     );
-    if p.plan_options.model_3d_style == crate::view_settings::Model3dStyle::Wireframe {
+    if grid_line_count > 0 && retained_grid_lines == 0 {
+        // HiddenLine strips the leading construction grid; shift the per-element
+        // line ranges that were recorded against the pre-strip indices.
+        for range in &mut line_ranges {
+            range.start -= grid_line_count.min(range.start);
+            range.end -= grid_line_count.min(range.end);
+        }
+    }
+    let triangle_len = vertices.len();
+    triangle_ranges.iter_mut().for_each(|range| {
+        range.end = range.end.min(triangle_len);
+    });
+    triangle_ranges.retain(|range| range.start < range.end);
+    let line_len = lines.len();
+    line_ranges.iter_mut().for_each(|range| {
+        range.end = range.end.min(line_len);
+    });
+    line_ranges.retain(|range| range.start < range.end);
+    if matches!(
+        p.plan_options.model_3d_style,
+        crate::view_settings::Model3dStyle::Wireframe
+            | crate::view_settings::Model3dStyle::HiddenLine
+    ) {
         translucent_vertices.clear();
     }
     // Keep explicit Zone boundary lines visible even in Shaded mode when the
@@ -1579,7 +2041,9 @@ pub fn prepare_scene_with_cutaway(
         vertices,
         translucent_vertices,
         lines,
-        grid_vertices: grid_line_count,
+        grid_vertices: retained_grid_lines,
+        triangle_ranges,
+        line_ranges,
         diagnostics,
     }
 }
@@ -1598,6 +2062,54 @@ fn apply_cutaway_vertices(
 ) -> Result<(), GeometryDiagnostic> {
     let planes = cutaway.active_planes();
     if planes.is_empty() {
+        return Ok(());
+    }
+    // Per-element bbox pre-screen: compute once, skip clip_mesh entirely for
+    // elements wholly on the retained side (byte-identical output) or wholly
+    // removed (empty output), exactly matching clip_mesh's half-space result.
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut any_point = false;
+    for point in vertices[starts.0..]
+        .iter()
+        .chain(lines[starts.1..].iter())
+        .map(|v| v.position)
+    {
+        any_point = true;
+        for axis in 0..3 {
+            lo[axis] = lo[axis].min(point[axis]);
+            hi[axis] = hi[axis].max(point[axis]);
+        }
+    }
+    if !any_point {
+        return Ok(());
+    }
+    let tolerance = crate::precision::GeometryContext::TOPOLOGY.clip_plane_distance_m;
+    let mut wholly_retained = true;
+    for plane in planes {
+        let normal = glam::DVec3::from_array(plane.normal);
+        let min_point = glam::DVec3::new(
+            if normal.x >= 0. { lo[0] } else { hi[0] },
+            if normal.y >= 0. { lo[1] } else { hi[1] },
+            if normal.z >= 0. { lo[2] } else { hi[2] },
+        );
+        let max_point = glam::DVec3::new(
+            if normal.x >= 0. { hi[0] } else { lo[0] },
+            if normal.y >= 0. { hi[1] } else { lo[1] },
+            if normal.z >= 0. { hi[2] } else { lo[2] },
+        );
+        let min_distance = normal.dot(min_point) - plane.offset_m;
+        let max_distance = normal.dot(max_point) - plane.offset_m;
+        if min_distance > tolerance {
+            vertices.truncate(starts.0);
+            lines.truncate(starts.1);
+            return Ok(());
+        }
+        if max_distance > tolerance {
+            wholly_retained = false;
+        }
+    }
+    if wholly_retained {
         return Ok(());
     }
     let triangles: Vec<_> = vertices[starts.0..]
@@ -2012,17 +2524,56 @@ mod morph_display_tests {
         );
     }
 }
+/// Applies style-only buffer transforms and returns how many leading
+/// construction-grid line vertices survive (always 0 or `grid_lines`).
+/// Hidden Line draws its solid faces through a white occlusion pipeline
+/// (depth-write, positive bias) and clears the viewport to paper white; every
+/// other style keeps the original coloured face pipeline and warm paper clear.
+fn uses_hidden_line_pass(style: crate::view_settings::Model3dStyle) -> bool {
+    style == crate::view_settings::Model3dStyle::HiddenLine
+}
+
+/// Wide lines are drawn as independent per-segment quads, never a strip.
+fn wide_line_topology() -> wgpu::PrimitiveTopology {
+    wgpu::PrimitiveTopology::TriangleList
+}
+
+/// The adjustable width targets edge styles only. Wireframe (pure line frame)
+/// and Shaded (no model edges) keep the legacy 1 px width and use the original
+/// LineList path, so their output stays pixel-identical at every setting.
+fn uses_wide_lines(style: crate::view_settings::Model3dStyle, line_width_px: u8) -> bool {
+    effective_line_width_px(style, line_width_px) > crate::view_settings::LINE_WIDTH_MIN_PX
+}
+
+fn effective_line_width_px(style: crate::view_settings::Model3dStyle, line_width_px: u8) -> u8 {
+    if style.supports_line_width() {
+        crate::view_settings::clamp_line_width_px(line_width_px)
+    } else {
+        crate::view_settings::LINE_WIDTH_MIN_PX
+    }
+}
+
 fn apply_model_style(
     style: crate::view_settings::Model3dStyle,
     vertices: &mut Vec<Vertex>,
     lines: &mut Vec<Vertex>,
     grid_lines: usize,
-) {
+) -> usize {
+    let grid_lines = grid_lines.min(lines.len());
     match style {
         crate::view_settings::Model3dStyle::Wireframe => vertices.clear(),
         crate::view_settings::Model3dStyle::Shaded => lines.truncate(grid_lines),
         crate::view_settings::Model3dStyle::ShadedWithEdges => {}
+        crate::view_settings::Model3dStyle::HiddenLine => {
+            // Hidden Line reads like a paper drawing: keep only model edges,
+            // never the ground construction grid.
+            if grid_lines > 0 {
+                lines.drain(..grid_lines);
+            }
+            return 0;
+        }
     }
+    grid_lines
 }
 
 #[derive(Clone, Copy, Default, Debug, serde::Serialize)]
@@ -2321,6 +2872,11 @@ impl CpuSceneCache {
                 m.scope == crate::editor::MarqueeScope::AllStories,
             )
         });
+        let geometry_selected: &[u64] = if view.selection_only {
+            view.selected
+        } else {
+            &[]
+        };
         let key = crate::derived_geometry::input_fingerprint(
             &(
                 read.input_keys(),
@@ -2335,8 +2891,7 @@ impl CpuSceneCache {
                 &p.surfaces.readback(),
                 &p.design_options,
                 (
-                    view.selected,
-                    view.hovered,
+                    geometry_selected,
                     view.story,
                     clip,
                     view.outside_marquee,
@@ -2496,6 +3051,335 @@ fn material_bind(
         ],
     }))
 }
+struct PersistentVertexBuffer {
+    buffer: wgpu::Buffer,
+    capacity: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UploadOutcome {
+    Uploaded,
+    /// Required buffer capacity exceeded `device.limits().max_buffer_size`;
+    /// the upload was skipped to avoid a wgpu validation panic.
+    SkippedOversize,
+}
+
+impl PersistentVertexBuffer {
+    fn upload<T: bytemuck::Pod>(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        slot: &mut Option<Self>,
+        label: &str,
+        data: &[T],
+        counter: &mut u64,
+    ) -> UploadOutcome {
+        if data.is_empty() {
+            *slot = None;
+            return UploadOutcome::Uploaded;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        let needed = bytes.len() as u64;
+        if let Some(existing) = slot.as_ref()
+            && existing.capacity >= needed
+        {
+            queue.write_buffer(&existing.buffer, 0, bytes);
+            return UploadOutcome::Uploaded;
+        }
+        let capacity = vertex_buffer_capacity(needed);
+        if !vertex_buffer_fits(needed, device.limits().max_buffer_size) {
+            // Never call create_buffer past the device limit: degrade instead.
+            *slot = None;
+            return UploadOutcome::SkippedOversize;
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: capacity,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, bytes);
+        *slot = Some(Self { buffer, capacity });
+        *counter += 1;
+        UploadOutcome::Uploaded
+    }
+}
+
+const SELECTED_HIGHLIGHT_COLOR: [f32; 3] = [0.31, 0.70, 0.70];
+const HOVER_HIGHLIGHT_COLOR: [f32; 3] = [0.55, 0.8, 1.];
+const INTERACTION_REFINE_MS: u64 = 150;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RenderQuality {
+    samples: u32,
+    translucent: bool,
+    cad_xray: bool,
+}
+
+const FULL_QUALITY: RenderQuality = RenderQuality {
+    samples: 4,
+    translucent: true,
+    cad_xray: true,
+};
+const INTERACTIVE_QUALITY: RenderQuality = RenderQuality {
+    samples: 1,
+    translucent: false,
+    cad_xray: false,
+};
+
+fn render_quality(
+    interactive: bool,
+    since_last_interaction: Option<std::time::Duration>,
+) -> RenderQuality {
+    let refine = std::time::Duration::from_millis(INTERACTION_REFINE_MS);
+    if interactive || since_last_interaction.is_some_and(|elapsed| elapsed < refine) {
+        INTERACTIVE_QUALITY
+    } else {
+        FULL_QUALITY
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StaticKey {
+    revision: u64,
+    session: u64,
+    geometry_generation: u64,
+    preview: bool,
+    view_fingerprint: u64,
+    cutaway_fingerprint: u64,
+    material_epoch: u64,
+    origin_grid: [i64; 3],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HighlightKey {
+    static_key: Option<StaticKey>,
+    selected_hash: u64,
+    hovered: Option<u64>,
+}
+
+fn highlight_selected_hash(selected: &[u64]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut state = std::collections::hash_map::DefaultHasher::new();
+    selected.hash(&mut state);
+    state.finish()
+}
+
+fn highlight_color_for(id: u64, selected: &[u64], hovered: Option<u64>) -> Option<[f32; 3]> {
+    if hovered == Some(id) {
+        Some(HOVER_HIGHLIGHT_COLOR)
+    } else if selected.contains(&id) {
+        Some(SELECTED_HIGHLIGHT_COLOR)
+    } else {
+        None
+    }
+}
+
+fn recolor_highlight_vertex(vertex: &Vertex, base_color: [f32; 3], highlight: [f32; 3]) -> Vertex {
+    let mut out = *vertex;
+    if vertex.texture_layer == 0. {
+        for axis in 0..3 {
+            let ratio = if base_color[axis].abs() > 1e-6 {
+                vertex.color[axis] / base_color[axis]
+            } else {
+                1.
+            };
+            out.color[axis] = (highlight[axis] * ratio).clamp(0., 1.);
+        }
+    }
+    out
+}
+
+fn build_highlight_geometry(
+    scene: &CpuScene,
+    selected: &[u64],
+    hovered: Option<u64>,
+    origin: glam::DVec3,
+    wide_lines: bool,
+) -> (Vec<GpuVertex>, LineGpuBuffer, u32, u32) {
+    let mut highlight_ids: Vec<(u64, [f32; 3])> = Vec::new();
+    for &id in selected {
+        if let Some(color) = highlight_color_for(id, selected, hovered) {
+            highlight_ids.push((id, color));
+        }
+    }
+    if let Some(id) = hovered
+        && !selected.contains(&id)
+    {
+        highlight_ids.push((id, HOVER_HIGHLIGHT_COLOR));
+    }
+    if highlight_ids.is_empty() {
+        return (Vec::new(), LineGpuBuffer::Wide(Vec::new()), 0, 0);
+    }
+    let mut triangles = Vec::new();
+    let mut lines = Vec::new();
+    let mut seen_triangles = std::collections::BTreeSet::new();
+    let mut seen_lines = std::collections::BTreeSet::new();
+    for range in &scene.triangle_ranges {
+        let Some((_, color)) = highlight_ids.iter().find(|(id, _)| *id == range.id) else {
+            continue;
+        };
+        if !seen_triangles.insert((range.start, range.end)) {
+            continue;
+        }
+        for vertex in &scene.vertices[range.start..range.end] {
+            triangles.push(recolor_highlight_vertex(vertex, range.base_color, *color));
+        }
+    }
+    for range in &scene.line_ranges {
+        let Some((_, color)) = highlight_ids.iter().find(|(id, _)| *id == range.id) else {
+            continue;
+        };
+        if !seen_lines.insert((range.start, range.end)) {
+            continue;
+        }
+        for vertex in &scene.lines[range.start..range.end] {
+            lines.push(recolor_highlight_vertex(vertex, range.base_color, *color));
+        }
+    }
+    let gpu_triangles = gpu_vertices(&triangles, origin);
+    let gpu_lines = LineGpuBuffer::new(&lines, origin, wide_lines);
+    let tri_count = gpu_triangles.len() as u32;
+    let line_count = gpu_lines.from_vertices() as u32;
+    (gpu_triangles, gpu_lines, tri_count, line_count)
+}
+
+#[derive(Default)]
+struct StaticBufferTracker {
+    key: Option<StaticKey>,
+    pub rebuilds: u64,
+    pub reuses: u64,
+}
+
+impl StaticBufferTracker {
+    fn needs_full_rebuild(&mut self, key: Option<StaticKey>, buffers_ready: bool) -> bool {
+        let reuse = buffers_ready && key.is_some() && self.key == key;
+        if reuse {
+            self.reuses += 1;
+            false
+        } else {
+            self.key = key;
+            self.rebuilds += 1;
+            true
+        }
+    }
+}
+
+const RTC_ORIGIN_GRID_M: f64 = 64.;
+const RTC_REANCHOR_DISTANCE_M: f64 = 4096.;
+
+fn snap_rtc_origin(point: glam::DVec3) -> glam::DVec3 {
+    glam::DVec3::new(
+        (point.x / RTC_ORIGIN_GRID_M).round() * RTC_ORIGIN_GRID_M,
+        (point.y / RTC_ORIGIN_GRID_M).round() * RTC_ORIGIN_GRID_M,
+        (point.z / RTC_ORIGIN_GRID_M).round() * RTC_ORIGIN_GRID_M,
+    )
+}
+
+fn origin_grid_key(origin: glam::DVec3) -> [i64; 3] {
+    [
+        (origin.x / RTC_ORIGIN_GRID_M).round() as i64,
+        (origin.y / RTC_ORIGIN_GRID_M).round() as i64,
+        (origin.z / RTC_ORIGIN_GRID_M).round() as i64,
+    ]
+}
+
+fn hash_f64<H: std::hash::Hasher>(state: &mut H, value: f64) {
+    use std::hash::Hash;
+    (if value == 0. { 0. } else { value }.to_bits()).hash(state);
+}
+
+fn scene_view_fingerprint(
+    p: &Project,
+    selected: &[u64],
+    hovered: Option<u64>,
+    story: Option<u32>,
+    marquee: Option<&MarqueeArea>,
+    outside_marquee: bool,
+    selection_only: bool,
+    comparison_ids: Option<&[u64]>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut state = std::collections::hash_map::DefaultHasher::new();
+    if selection_only {
+        selected.hash(&mut state);
+    }
+    let _ = hovered;
+    story.hash(&mut state);
+    outside_marquee.hash(&mut state);
+    selection_only.hash(&mut state);
+    comparison_ids.hash(&mut state);
+    match marquee {
+        None => 0u8.hash(&mut state),
+        Some(area) => {
+            1u8.hash(&mut state);
+            area.vertices.len().hash(&mut state);
+            for point in &area.vertices {
+                hash_f64(&mut state, point.x);
+                hash_f64(&mut state, point.y);
+            }
+            matches!(area.scope, crate::editor::MarqueeScope::AllStories).hash(&mut state);
+            area.story.hash(&mut state);
+            area.z_range
+                .map(|(lo, hi)| (lo.to_bits(), hi.to_bits()))
+                .hash(&mut state);
+        }
+    }
+    // Scene presentation switches that can change CPU geometry even without a
+    // document edit; include conservatively.
+    (p.plan_options.model_3d_style as u8).hash(&mut state);
+    p.plan_options.line_width_px.hash(&mut state);
+    (p.plan_options.zone_3d_display as u8).hash(&mut state);
+    p.plan_options.active_worksheet.hash(&mut state);
+    state.finish()
+}
+
+fn cutaway_fingerprint(cutaway: &crate::cutaway::CutawayDocument) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut state = std::collections::hash_map::DefaultHasher::new();
+    cutaway.enabled.hash(&mut state);
+    cutaway.show_planes.hash(&mut state);
+    cutaway.planes.len().hash(&mut state);
+    for plane in &cutaway.planes {
+        plane.id.hash(&mut state);
+        for value in plane.normal {
+            hash_f64(&mut state, value);
+        }
+        hash_f64(&mut state, plane.offset_m);
+    }
+    cutaway.attributes.use_element_attributes.hash(&mut state);
+    cutaway.attributes.surface.0.hash(&mut state);
+    cutaway.attributes.pen.hash(&mut state);
+    state.finish()
+}
+
+/// Camera uniform layout in scene.wgsl: mat4 matrix followed by
+/// vec4 viewport = (width_px, height_px, line_width_px, 0).
+fn camera_uniform_bytes(matrix: &glam::Mat4, size: [u32; 2], line_width_px: f32) -> [f32; 20] {
+    let mut bytes = [0f32; 20];
+    bytes[..16].copy_from_slice(&matrix.to_cols_array());
+    bytes[16] = size[0] as f32;
+    bytes[17] = size[1] as f32;
+    bytes[18] = line_width_px;
+    bytes
+}
+
+fn write_scene_camera_uniform(
+    queue: &wgpu::Queue,
+    uniform: &wgpu::Buffer,
+    camera: &Camera,
+    origin: glam::DVec3,
+    size: [u32; 2],
+    line_width_px: u8,
+) {
+    let mut local_camera = camera.clone();
+    local_camera.target = camera.target - origin;
+    let matrix = local_camera
+        .matrix(size[0] as f64 / size[1] as f64)
+        .as_mat4();
+    let bytes = camera_uniform_bytes(&matrix, size, f32::from(line_width_px));
+    queue.write_buffer(uniform, 0, bytemuck::cast_slice(&bytes));
+}
+
 pub struct SceneRenderer {
     scene: CpuSceneCache,
     cad: CadGpuCache,
@@ -2503,7 +3387,14 @@ pub struct SceneRenderer {
     pipeline: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
+    lines_wide: wgpu::RenderPipeline,
     cad_xray: wgpu::RenderPipeline,
+    cad_xray_wide: wgpu::RenderPipeline,
+    pipeline_fast: wgpu::RenderPipeline,
+    hidden_line: wgpu::RenderPipeline,
+    hidden_line_fast: wgpu::RenderPipeline,
+    lines_fast: wgpu::RenderPipeline,
+    lines_wide_fast: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
     material_bind: wgpu::BindGroup,
@@ -2515,9 +3406,34 @@ pub struct SceneRenderer {
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     multisample: wgpu::TextureView,
+    depth_fast: wgpu::TextureView,
     pub texture: egui::TextureId,
     pub diagnostics: Vec<GeometryDiagnostic>,
     size: [u32; 2],
+    vb: Option<PersistentVertexBuffer>,
+    tvb: Option<PersistentVertexBuffer>,
+    lb: ChunkedLineBuffer,
+    vb_count: u32,
+    tvb_count: u32,
+    lb_count: u32,
+    highlight_vb: Option<PersistentVertexBuffer>,
+    highlight_lb: ChunkedLineBuffer,
+    highlight_vb_count: u32,
+    highlight_lb_count: u32,
+    highlight_key: Option<HighlightKey>,
+    highlight_buffer_builds: u64,
+    static_key: Option<StaticKey>,
+    static_tracker: StaticBufferTracker,
+    rtc_origin: Option<glam::DVec3>,
+    material_epoch: u64,
+    pub last_frame_ms: f64,
+    pub last_submit_ms: std::cell::Cell<f64>,
+    pub smoothed_frame_ms: f64,
+    pub fast_path_frames: u64,
+    pub full_path_frames: u64,
+    pub buffer_build_count: u64,
+    quality: RenderQuality,
+    last_interaction_at: Option<std::time::Instant>,
 }
 impl SceneRenderer {
     pub(crate) fn preview_renderer(&self) -> Self {
@@ -2529,9 +3445,10 @@ impl SceneRenderer {
             label: Some("OpenArchi scene"),
             source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
         });
+        let identity_uniform = camera_uniform_bytes(&glam::Mat4::IDENTITY, [2, 2], 1.);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Camera"),
-            contents: bytemuck::cast_slice(&glam::Mat4::IDENTITY.to_cols_array()),
+            contents: bytemuck::cast_slice(&identity_uniform),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2557,7 +3474,7 @@ impl SceneRenderer {
         });
         let cad_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("CAD camera"),
-            contents: bytemuck::cast_slice(&glam::Mat4::IDENTITY.to_cols_array()),
+            contents: bytemuck::cast_slice(&identity_uniform),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let cad_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2596,7 +3513,7 @@ impl SceneRenderer {
             bind_group_layouts: &[Some(&layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let make = |topology, write, bias, compare, fragment_entry, blend| {
+        let make = |topology, write, bias, compare, fragment_entry, blend, samples: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Architectural mesh"),
                 layout: Some(&pipeline_layout),
@@ -2627,7 +3544,7 @@ impl SceneRenderer {
                     },
                 }),
                 multisample: wgpu::MultisampleState {
-                    count: 4,
+                    count: samples,
                     ..Default::default()
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -2644,6 +3561,57 @@ impl SceneRenderer {
                 cache: None,
             })
         };
+        // Line pipelines expand each segment into an independent screen-space
+        // quad (TriangleList) so the vertex shader can apply the width uniform
+        // without ever connecting adjacent segments.
+        let make_lines = |write, bias, compare, samples: u32| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("Architectural lines"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_line"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 40,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3,3=>Float32],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wide_line_topology(),
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: bias,
+                        slope_scale: 0.,
+                        clamp: 0.,
+                    },
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_line"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let pipeline = make(
             wgpu::PrimitiveTopology::TriangleList,
             true,
@@ -2651,6 +3619,7 @@ impl SceneRenderer {
             wgpu::CompareFunction::LessEqual,
             "fs_main",
             None,
+            4,
         );
         let translucent = make(
             wgpu::PrimitiveTopology::TriangleList,
@@ -2659,6 +3628,7 @@ impl SceneRenderer {
             wgpu::CompareFunction::LessEqual,
             "fs_translucent",
             Some(wgpu::BlendState::ALPHA_BLENDING),
+            4,
         );
         let lines = make(
             wgpu::PrimitiveTopology::LineList,
@@ -2667,7 +3637,9 @@ impl SceneRenderer {
             wgpu::CompareFunction::LessEqual,
             "fs_main",
             None,
+            4,
         );
+        let lines_wide = make_lines(false, 0, wgpu::CompareFunction::LessEqual, 4);
         let cad_xray = make(
             wgpu::PrimitiveTopology::LineList,
             false,
@@ -2675,8 +3647,47 @@ impl SceneRenderer {
             wgpu::CompareFunction::Always,
             "fs_main",
             None,
+            4,
         );
-        let (color, depth, multisample) = Self::targets(device, [2, 2]);
+        let cad_xray_wide = make_lines(false, 0, wgpu::CompareFunction::Always, 4);
+        let pipeline_fast = make(
+            wgpu::PrimitiveTopology::TriangleList,
+            true,
+            1,
+            wgpu::CompareFunction::LessEqual,
+            "fs_main",
+            None,
+            1,
+        );
+        let hidden_line = make(
+            wgpu::PrimitiveTopology::TriangleList,
+            true,
+            2,
+            wgpu::CompareFunction::LessEqual,
+            "fs_white",
+            None,
+            4,
+        );
+        let hidden_line_fast = make(
+            wgpu::PrimitiveTopology::TriangleList,
+            true,
+            2,
+            wgpu::CompareFunction::LessEqual,
+            "fs_white",
+            None,
+            1,
+        );
+        let lines_fast = make(
+            wgpu::PrimitiveTopology::LineList,
+            false,
+            0,
+            wgpu::CompareFunction::LessEqual,
+            "fs_main",
+            None,
+            1,
+        );
+        let lines_wide_fast = make_lines(false, 0, wgpu::CompareFunction::LessEqual, 1);
+        let (color, depth, multisample, depth_fast) = Self::targets(device, [2, 2]);
         let texture = state.renderer.write().register_native_texture(
             device,
             &color,
@@ -2686,8 +3697,9 @@ impl SceneRenderer {
             scene: CpuSceneCache::default(),
             cad: CadGpuCache {
                 key: None,
-                lines: [None, None],
-                count: [0, 0],
+                lines: [LineChunkBuffers::default(), LineChunkBuffers::default()],
+                width_degraded: false,
+                skipped: false,
                 origin: glam::DVec3::ZERO,
                 uniform: cad_uniform,
                 bind: cad_bind,
@@ -2696,7 +3708,14 @@ impl SceneRenderer {
             pipeline,
             translucent,
             lines,
+            lines_wide,
             cad_xray,
+            cad_xray_wide,
+            pipeline_fast,
+            hidden_line,
+            hidden_line_fast,
+            lines_fast,
+            lines_wide_fast,
             uniform,
             bind,
             material_bind,
@@ -2705,15 +3724,45 @@ impl SceneRenderer {
             color,
             depth,
             multisample,
+            depth_fast,
             texture,
             diagnostics: Vec::new(),
             size: [2, 2],
+            vb: None,
+            tvb: None,
+            lb: ChunkedLineBuffer::default(),
+            vb_count: 0,
+            tvb_count: 0,
+            lb_count: 0,
+            highlight_vb: None,
+            highlight_lb: ChunkedLineBuffer::default(),
+            highlight_vb_count: 0,
+            highlight_lb_count: 0,
+            highlight_key: None,
+            highlight_buffer_builds: 0,
+            static_key: None,
+            static_tracker: StaticBufferTracker::default(),
+            rtc_origin: None,
+            material_epoch: 0,
+            last_frame_ms: 0.,
+            last_submit_ms: std::cell::Cell::new(0.),
+            smoothed_frame_ms: 0.,
+            fast_path_frames: 0,
+            full_path_frames: 0,
+            buffer_build_count: 0,
+            quality: FULL_QUALITY,
+            last_interaction_at: None,
         }
     }
     fn targets(
         d: &wgpu::Device,
         size: [u32; 2],
-    ) -> (wgpu::TextureView, wgpu::TextureView, wgpu::TextureView) {
+    ) -> (
+        wgpu::TextureView,
+        wgpu::TextureView,
+        wgpu::TextureView,
+        wgpu::TextureView,
+    ) {
         let make = |format, usage, sample_count| {
             d.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Scene target"),
@@ -2753,6 +3802,11 @@ impl SceneRenderer {
                 wgpu::TextureUsages::RENDER_ATTACHMENT,
                 4,
             ),
+            make(
+                wgpu::TextureFormat::Depth32Float,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                1,
+            ),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -2781,6 +3835,7 @@ impl SceneRenderer {
             None,
             None,
             None,
+            false,
         );
     }
     #[allow(clippy::too_many_arguments)]
@@ -2810,6 +3865,7 @@ impl SceneRenderer {
             Some(read),
             None,
             None,
+            false,
         );
     }
     #[allow(clippy::too_many_arguments)]
@@ -2839,6 +3895,7 @@ impl SceneRenderer {
             None,
             None,
             cutaway,
+            false,
         );
     }
     #[allow(clippy::too_many_arguments)]
@@ -2869,6 +3926,39 @@ impl SceneRenderer {
             Some(read),
             None,
             cutaway,
+            false,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_cached_with_cutaway_interactive(
+        &mut self,
+        p: &Project,
+        selected: &[u64],
+        hovered: Option<u64>,
+        camera: &Camera,
+        size: [u32; 2],
+        story: Option<u32>,
+        marquee: Option<&MarqueeArea>,
+        outside_marquee: bool,
+        selection_only: bool,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        cutaway: Option<&crate::cutaway::CutawayDocument>,
+        interactive: bool,
+    ) {
+        self.render_geometry(
+            p,
+            selected,
+            hovered,
+            camera,
+            size,
+            story,
+            marquee,
+            outside_marquee,
+            selection_only,
+            Some(read),
+            None,
+            cutaway,
+            interactive,
         );
     }
     /// An independent texture on the same device and the same rendering code.
@@ -2897,6 +3987,7 @@ impl SceneRenderer {
             Some(read),
             Some(ids),
             None,
+            false,
         );
     }
     /// Frozen review rendering: same pipelines and camera math as the live
@@ -2911,6 +4002,7 @@ impl SceneRenderer {
         selected: &[u64],
         surfaces: &crate::surfaces::SurfaceLibrary,
         style: crate::view_settings::Model3dStyle,
+        line_width_px: u8,
         camera: &Camera,
         size: [u32; 2],
     ) {
@@ -2927,6 +4019,7 @@ impl SceneRenderer {
                 Ok(bind) => {
                     self.material_bind = bind;
                     self.material_key = key;
+                    self.material_epoch = self.material_epoch.wrapping_add(1);
                 }
                 Err(message) => {
                     self.diagnostics = vec![GeometryDiagnostic::error(
@@ -2941,7 +4034,7 @@ impl SceneRenderer {
         }
         let d = &self.state.device;
         if size != self.size {
-            (self.color, self.depth, self.multisample) = Self::targets(d, size);
+            (self.color, self.depth, self.multisample, self.depth_fast) = Self::targets(d, size);
             self.state
                 .renderer
                 .write()
@@ -2956,16 +4049,17 @@ impl SceneRenderer {
         let origin = camera.target;
         let mut local_camera = camera.clone();
         local_camera.target = glam::DVec3::ZERO;
-        self.state.queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::cast_slice(
-                &local_camera
-                    .matrix(size[0] as f64 / size[1] as f64)
-                    .as_mat4()
-                    .to_cols_array(),
-            ),
+        let review_matrix = local_camera
+            .matrix(size[0] as f64 / size[1] as f64)
+            .as_mat4();
+        let review_bytes = camera_uniform_bytes(
+            &review_matrix,
+            size,
+            f32::from(effective_line_width_px(style, line_width_px)),
         );
+        self.state
+            .queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&review_bytes));
         let scene = self.scene.prepare_review_frozen(
             snapshot_key,
             elements,
@@ -2978,17 +4072,31 @@ impl SceneRenderer {
         let vertices = &scene.vertices;
         let lines = &scene.lines;
         let gpu_triangles = gpu_vertices(vertices, origin);
-        let gpu_lines = gpu_vertices(lines, origin);
-        let vb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Review frozen triangles"),
-            contents: bytemuck::cast_slice(&gpu_triangles),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let lb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Review frozen edges"),
-            contents: bytemuck::cast_slice(&gpu_lines),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let max_buffer = d.limits().max_buffer_size;
+        let mut wide_lines = uses_wide_lines(style, line_width_px);
+        if wide_lines && !line_buffer_fits_device(lines.len().saturating_mul(3), true, max_buffer) {
+            wide_lines = false;
+            push_render_notice(&mut self.diagnostics, line_width_degraded_diagnostic());
+        }
+        let gpu_lines = LineGpuBuffer::new(lines, origin, wide_lines);
+        let triangle_bytes = gpu_triangles.len() as u64 * std::mem::size_of::<GpuVertex>() as u64;
+        let triangle_capacity = triangle_bytes.next_power_of_two().max(4096);
+        let vb = if !gpu_triangles.is_empty() && triangle_capacity <= max_buffer {
+            Some(d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Review frozen triangles"),
+                contents: bytemuck::cast_slice(&gpu_triangles),
+                usage: wgpu::BufferUsages::VERTEX,
+            }))
+        } else {
+            if !gpu_triangles.is_empty() {
+                push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+            }
+            None
+        };
+        let lb = LineChunkBuffers::create(d, &self.state.queue, "Review frozen edges", &gpu_lines);
+        if lb.skipped {
+            push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+        }
         let mut encoder = d.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2998,12 +4106,23 @@ impl SceneRenderer {
                     depth_slice: None,
                     resolve_target: Some(&self.color),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.89,
-                            g: 0.90,
-                            b: 0.88,
-                            a: 1.,
-                        }),
+                        load: wgpu::LoadOp::Clear(
+                            if style == crate::view_settings::Model3dStyle::HiddenLine {
+                                wgpu::Color {
+                                    r: 1.,
+                                    g: 1.,
+                                    b: 1.,
+                                    a: 1.,
+                                }
+                            } else {
+                                wgpu::Color {
+                                    r: 0.89,
+                                    g: 0.90,
+                                    b: 0.88,
+                                    a: 1.,
+                                }
+                            },
+                        ),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -3019,15 +4138,23 @@ impl SceneRenderer {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.material_bind, &[]);
-            if !vertices.is_empty() {
-                pass.set_pipeline(&self.pipeline);
+            if let Some(vb) = &vb
+                && !vertices.is_empty()
+            {
+                pass.set_pipeline(if style == crate::view_settings::Model3dStyle::HiddenLine {
+                    &self.hidden_line
+                } else {
+                    &self.pipeline
+                });
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.draw(0..vertices.len() as u32, 0..1);
             }
-            if !lines.is_empty() {
-                pass.set_pipeline(&self.lines);
-                pass.set_vertex_buffer(0, lb.slice(..));
-                pass.draw(0..lines.len() as u32, 0..1);
+            if !lines.is_empty() && !lb.is_empty() {
+                pass.set_pipeline(self.line_pipeline(lb.wide, 4));
+                for (buffer, count) in lb.buffers.iter().zip(&lb.counts) {
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..*count, 0..1);
+                }
             }
         }
         self.state.queue.submit([encoder.finish()]);
@@ -3047,6 +4174,7 @@ impl SceneRenderer {
         cached: Option<&mut crate::derivation_cache::GeometryRead<'_>>,
         comparison_ids: Option<&[u64]>,
         cutaway_override: Option<&crate::cutaway::CutawayDocument>,
+        interactive: bool,
     ) {
         let size = [size[0].clamp(2, 4096), size[1].clamp(2, 4096)];
         let key = material_key(&p.surfaces);
@@ -3075,7 +4203,7 @@ impl SceneRenderer {
         }
         let d = &self.state.device;
         if size != self.size {
-            (self.color, self.depth, self.multisample) = Self::targets(d, size);
+            (self.color, self.depth, self.multisample, self.depth_fast) = Self::targets(d, size);
             self.state
                 .renderer
                 .write()
@@ -3087,19 +4215,154 @@ impl SceneRenderer {
                 );
             self.size = size;
         }
-        let origin = camera.target;
-        let mut local_camera = camera.clone();
-        local_camera.target = glam::DVec3::ZERO;
-        self.state.queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::cast_slice(
-                &local_camera
-                    .matrix(size[0] as f64 / size[1] as f64)
-                    .as_mat4()
-                    .to_cols_array(),
-            ),
+        let frame_started = std::time::Instant::now();
+        let now = std::time::Instant::now();
+        if interactive {
+            self.last_interaction_at = Some(now);
+        }
+        self.quality = render_quality(
+            interactive,
+            self.last_interaction_at
+                .map(|instant| now.saturating_duration_since(instant)),
         );
+        let quality = self.quality;
+        let read_identity = cached.as_deref().map(|read| {
+            (
+                read.input_revision(),
+                read.document_session_number(),
+                read.scene_generation(),
+                read.is_preview(),
+            )
+        });
+        let effective_cutaway = cutaway_override.unwrap_or(&p.plan_options.cutaway);
+        let view_fingerprint = scene_view_fingerprint(
+            p,
+            selected,
+            hovered,
+            story,
+            marquee,
+            outside_marquee,
+            selection_only,
+            comparison_ids,
+        );
+        let cutaway_fp = cutaway_fingerprint(effective_cutaway);
+        if let Some(origin) = self.rtc_origin
+            && (camera.target - origin).length() > RTC_REANCHOR_DISTANCE_M
+        {
+            self.rtc_origin = Some(snap_rtc_origin(camera.target));
+        }
+        let candidate_key = match (read_identity, self.rtc_origin) {
+            (Some((revision, session, geometry_generation, preview)), Some(origin)) => {
+                Some(StaticKey {
+                    revision,
+                    session,
+                    geometry_generation,
+                    preview,
+                    view_fingerprint,
+                    cutaway_fingerprint: cutaway_fp,
+                    material_epoch: self.material_epoch,
+                    origin_grid: origin_grid_key(origin),
+                })
+            }
+            _ => None,
+        };
+        let buffers_ready = (self.vb.is_some() || self.vb_count == 0)
+            && (self.tvb.is_some() || self.tvb_count == 0)
+            && self.lb.settled();
+        let fast_path = !self
+            .static_tracker
+            .needs_full_rebuild(candidate_key, buffers_ready);
+        let highlight_key = HighlightKey {
+            static_key: candidate_key,
+            selected_hash: highlight_selected_hash(selected),
+            hovered,
+        };
+        if fast_path {
+            let origin = self.rtc_origin.unwrap_or(glam::DVec3::ZERO);
+            write_scene_camera_uniform(
+                &self.state.queue,
+                &self.uniform,
+                camera,
+                origin,
+                size,
+                effective_line_width_px(
+                    p.plan_options.model_3d_style,
+                    p.plan_options.line_width_px,
+                ),
+            );
+            if self.highlight_key != Some(highlight_key) {
+                let (highlight_triangles, highlight_lines, tri_count, _line_count) =
+                    build_highlight_geometry(
+                        &self.scene.scene,
+                        selected,
+                        hovered,
+                        origin,
+                        uses_wide_lines(
+                            p.plan_options.model_3d_style,
+                            p.plan_options.line_width_px,
+                        ),
+                    );
+                let queue = &self.state.queue;
+                PersistentVertexBuffer::upload(
+                    d,
+                    queue,
+                    &mut self.highlight_vb,
+                    "Highlight triangles",
+                    &highlight_triangles,
+                    &mut self.highlight_buffer_builds,
+                );
+                let highlight_lines_outcome = self.highlight_lb.upload(
+                    d,
+                    queue,
+                    "Highlight edges",
+                    &highlight_lines,
+                    &mut self.highlight_buffer_builds,
+                );
+                if matches!(highlight_lines_outcome, UploadOutcome::SkippedOversize) {
+                    push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+                }
+                self.highlight_vb_count = tri_count;
+                self.highlight_lb_count =
+                    if matches!(highlight_lines_outcome, UploadOutcome::SkippedOversize) {
+                        0
+                    } else {
+                        self.highlight_lb.vertex_count
+                    };
+                self.highlight_key = Some(highlight_key);
+            }
+            let (cad_degraded, cad_skipped) = self.cad.prepare(
+                &self.state,
+                p,
+                camera,
+                size,
+                comparison_ids.is_none(),
+                effective_cutaway,
+                effective_line_width_px(
+                    p.plan_options.model_3d_style,
+                    p.plan_options.line_width_px,
+                ),
+                uses_wide_lines(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+            );
+            if cad_degraded {
+                push_render_notice(&mut self.diagnostics, line_width_degraded_diagnostic());
+            }
+            if cad_skipped {
+                push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+            }
+            self.submit_scene_pass(
+                d,
+                self.vb.as_ref().map(|slot| &slot.buffer),
+                self.tvb.as_ref().map(|slot| &slot.buffer),
+                self.vb_count,
+                self.tvb_count,
+                quality,
+                uses_hidden_line_pass(p.plan_options.model_3d_style),
+                Some(&self.lb),
+            );
+            self.fast_path_frames += 1;
+            self.finish_frame_timing(frame_started);
+            return;
+        }
         let view = SceneView {
             selected,
             hovered,
@@ -3108,71 +4371,296 @@ impl SceneRenderer {
             outside_marquee,
             selection_only,
         };
-        let uncached;
-        let scene = if let Some(read) = cached {
-            if let Some(ids) = comparison_ids {
-                self.scene
-                    .prepare_comparison_selected(p, ids, selected, read)
+        let max_buffer_size = self.state.device.limits().max_buffer_size;
+        let mut render_notice: Option<GeometryDiagnostic> = None;
+        let (
+            diagnostics,
+            gpu_triangles,
+            gpu_translucent,
+            gpu_lines,
+            vb_count,
+            tvb_count,
+            _lb_count,
+            origin,
+            highlight_triangles,
+            highlight_lines,
+            highlight_vb_count,
+            _highlight_lb_count,
+        ) = {
+            let scene = if let Some(read) = cached {
+                if let Some(ids) = comparison_ids {
+                    self.scene
+                        .prepare_comparison_selected(p, ids, selected, read)
+                } else {
+                    self.scene
+                        .prepare_with_cutaway(p, view, read, cutaway_override)
+                }
             } else {
-                self.scene
-                    .prepare_with_cutaway(p, view, read, cutaway_override)
+                self.scene.scene = prepare_scene_with_cutaway(p, view, None, cutaway_override);
+                self.scene.key = None;
+                &self.scene.scene
+            };
+            let vertices = &scene.vertices;
+            let translucent_vertices = &scene.translucent_vertices;
+            let lines = &scene.lines;
+            let origin = self.rtc_origin.unwrap_or_else(|| {
+                let mut lo = glam::DVec3::splat(f64::INFINITY);
+                let mut hi = glam::DVec3::splat(f64::NEG_INFINITY);
+                for point in vertices
+                    .iter()
+                    .chain(translucent_vertices.iter())
+                    .chain(lines.iter())
+                    .map(|vertex| vertex.position)
+                {
+                    let point = glam::DVec3::from_array(point);
+                    lo = lo.min(point);
+                    hi = hi.max(point);
+                }
+                if lo.is_finite() && hi.is_finite() {
+                    snap_rtc_origin((lo + hi) * 0.5)
+                } else {
+                    snap_rtc_origin(camera.target)
+                }
+            });
+            write_scene_camera_uniform(
+                &self.state.queue,
+                &self.uniform,
+                camera,
+                origin,
+                size,
+                effective_line_width_px(
+                    p.plan_options.model_3d_style,
+                    p.plan_options.line_width_px,
+                ),
+            );
+            let gpu_triangles = gpu_vertices(vertices, origin);
+            let gpu_translucent = gpu_vertices(translucent_vertices, origin);
+            let mut wide_lines =
+                uses_wide_lines(p.plan_options.model_3d_style, p.plan_options.line_width_px);
+            if wide_lines
+                && !line_buffer_fits_device(lines.len().saturating_mul(3), true, max_buffer_size)
+            {
+                // Device cannot hold this wide-line payload even chunked:
+                // stay alive by falling back to the 1 px narrow path.
+                wide_lines = false;
+                render_notice = Some(line_width_degraded_diagnostic());
             }
-        } else {
-            uncached = prepare_scene_with_cutaway(p, view, None, cutaway_override);
-            &uncached
+            let gpu_lines = LineGpuBuffer::new(lines, origin, wide_lines);
+            let lb_count = gpu_lines.from_vertices() as u32;
+            let (highlight_triangles, highlight_lines, highlight_vb_count, highlight_lb_count) =
+                build_highlight_geometry(scene, selected, hovered, origin, wide_lines);
+            (
+                scene.diagnostics.clone(),
+                gpu_triangles,
+                gpu_translucent,
+                gpu_lines,
+                vertices.len() as u32,
+                translucent_vertices.len() as u32,
+                lb_count,
+                origin,
+                highlight_triangles,
+                highlight_lines,
+                highlight_vb_count,
+                highlight_lb_count,
+            )
         };
-        self.diagnostics = scene.diagnostics.clone();
-        let vertices = &scene.vertices;
-        let translucent_vertices = &scene.translucent_vertices;
-        let lines = &scene.lines;
-        let gpu_triangles = gpu_vertices(vertices, origin);
-        let gpu_translucent = gpu_vertices(translucent_vertices, origin);
-        let gpu_lines = gpu_vertices(lines, origin);
-        let vb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Scene triangles"),
-            contents: bytemuck::cast_slice(&gpu_triangles),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let tvb = (!gpu_translucent.is_empty()).then(|| {
-            d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Scene translucent zones"),
-                contents: bytemuck::cast_slice(&gpu_translucent),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        });
-        let lb = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Scene edges"),
-            contents: bytemuck::cast_slice(&gpu_lines),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.cad.prepare(
+        self.diagnostics = diagnostics;
+        if let Some(notice) = render_notice {
+            push_render_notice(&mut self.diagnostics, notice);
+        }
+        self.rtc_origin = Some(origin);
+        let d = &self.state.device;
+        let queue = &self.state.queue;
+        let vb_outcome = PersistentVertexBuffer::upload(
+            d,
+            queue,
+            &mut self.vb,
+            "Scene triangles",
+            &gpu_triangles,
+            &mut self.buffer_build_count,
+        );
+        let tvb_outcome = PersistentVertexBuffer::upload(
+            d,
+            queue,
+            &mut self.tvb,
+            "Scene translucent zones",
+            &gpu_translucent,
+            &mut self.buffer_build_count,
+        );
+        let lb_outcome = self.lb.upload(
+            d,
+            queue,
+            "Scene edges",
+            &gpu_lines,
+            &mut self.buffer_build_count,
+        );
+        let highlight_vb_outcome = PersistentVertexBuffer::upload(
+            d,
+            queue,
+            &mut self.highlight_vb,
+            "Highlight triangles",
+            &highlight_triangles,
+            &mut self.highlight_buffer_builds,
+        );
+        let highlight_lb_outcome = self.highlight_lb.upload(
+            d,
+            queue,
+            "Highlight edges",
+            &highlight_lines,
+            &mut self.highlight_buffer_builds,
+        );
+        let any_skipped = [
+            vb_outcome,
+            tvb_outcome,
+            lb_outcome,
+            highlight_vb_outcome,
+            highlight_lb_outcome,
+        ]
+        .into_iter()
+        .any(|o| matches!(o, UploadOutcome::SkippedOversize));
+        if any_skipped {
+            push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+        }
+        self.vb_count = if matches!(vb_outcome, UploadOutcome::SkippedOversize) {
+            0
+        } else {
+            vb_count
+        };
+        self.tvb_count = if matches!(tvb_outcome, UploadOutcome::SkippedOversize) {
+            0
+        } else {
+            tvb_count
+        };
+        self.lb_count = if matches!(lb_outcome, UploadOutcome::SkippedOversize) {
+            0
+        } else {
+            self.lb.vertex_count
+        };
+        self.highlight_vb_count = if matches!(highlight_vb_outcome, UploadOutcome::SkippedOversize)
+        {
+            0
+        } else {
+            highlight_vb_count
+        };
+        self.highlight_lb_count = if matches!(highlight_lb_outcome, UploadOutcome::SkippedOversize)
+        {
+            0
+        } else {
+            self.highlight_lb.vertex_count
+        };
+        self.highlight_key = Some(highlight_key);
+        let (cad_degraded, cad_skipped) = self.cad.prepare(
             &self.state,
             p,
             camera,
             size,
             comparison_ids.is_none(),
-            cutaway_override.unwrap_or(&p.plan_options.cutaway),
+            effective_cutaway,
+            effective_line_width_px(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+            uses_wide_lines(p.plan_options.model_3d_style, p.plan_options.line_width_px),
         );
-        let mut encoder = d.create_command_encoder(&Default::default());
+        if cad_degraded {
+            push_render_notice(&mut self.diagnostics, line_width_degraded_diagnostic());
+        }
+        if cad_skipped {
+            push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+        }
+        self.submit_scene_pass(
+            d,
+            self.vb.as_ref().map(|slot| &slot.buffer),
+            self.tvb.as_ref().map(|slot| &slot.buffer),
+            self.vb_count,
+            self.tvb_count,
+            quality,
+            uses_hidden_line_pass(p.plan_options.model_3d_style),
+            Some(&self.lb),
+        );
+        let final_key =
+            read_identity.map(
+                |(revision, session, geometry_generation, preview)| StaticKey {
+                    revision,
+                    session,
+                    geometry_generation,
+                    preview,
+                    view_fingerprint,
+                    cutaway_fingerprint: cutaway_fp,
+                    material_epoch: self.material_epoch,
+                    origin_grid: origin_grid_key(origin),
+                },
+            );
+        self.static_key = final_key;
+        self.static_tracker.key = final_key;
+        self.full_path_frames += 1;
+        self.finish_frame_timing(frame_started);
+    }
+
+    fn line_pipeline(&self, wide: bool, samples: u32) -> &wgpu::RenderPipeline {
+        if wide {
+            if samples == 1 {
+                &self.lines_wide_fast
+            } else {
+                &self.lines_wide
+            }
+        } else if samples == 1 {
+            &self.lines_fast
+        } else {
+            &self.lines
+        }
+    }
+
+    fn submit_scene_pass(
+        &self,
+        device: &wgpu::Device,
+        vb: Option<&wgpu::Buffer>,
+        tvb: Option<&wgpu::Buffer>,
+        vb_count: u32,
+        tvb_count: u32,
+        quality: RenderQuality,
+        hidden_line: bool,
+        lb: Option<&ChunkedLineBuffer>,
+    ) {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let color_view = if quality.samples == 1 {
+            &self.color
+        } else {
+            &self.multisample
+        };
+        let resolve_target = (quality.samples != 1).then_some(&self.color);
+        let depth_view = if quality.samples == 1 {
+            &self.depth_fast
+        } else {
+            &self.depth
+        };
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Model viewport"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.multisample,
+                    view: color_view,
                     depth_slice: None,
-                    resolve_target: Some(&self.color),
+                    resolve_target,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.89,
-                            g: 0.90,
-                            b: 0.88,
-                            a: 1.,
+                        load: wgpu::LoadOp::Clear(if hidden_line {
+                            // Hidden Line: plain white paper background only for
+                            // this presentation; the shared theme is untouched.
+                            wgpu::Color {
+                                r: 1.,
+                                g: 1.,
+                                b: 1.,
+                                a: 1.,
+                            }
+                        } else {
+                            wgpu::Color {
+                                r: 0.89,
+                                g: 0.90,
+                                b: 0.88,
+                                a: 1.,
+                            }
                         }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.),
                         store: wgpu::StoreOp::Store,
@@ -3183,35 +4671,235 @@ impl SceneRenderer {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.material_bind, &[]);
-            if !vertices.is_empty() {
-                pass.set_pipeline(&self.pipeline);
+            if let Some(vb) = vb
+                && vb_count > 0
+            {
+                pass.set_pipeline(if hidden_line {
+                    if quality.samples == 1 {
+                        &self.hidden_line_fast
+                    } else {
+                        &self.hidden_line
+                    }
+                } else if quality.samples == 1 {
+                    &self.pipeline_fast
+                } else {
+                    &self.pipeline
+                });
                 pass.set_vertex_buffer(0, vb.slice(..));
-                pass.draw(0..vertices.len() as u32, 0..1);
+                pass.draw(0..vb_count, 0..1);
             }
-            if let Some(tvb) = &tvb {
+            if let Some(hvb) = &self.highlight_vb
+                && self.highlight_vb_count > 0
+            {
+                pass.set_pipeline(if quality.samples == 1 {
+                    &self.pipeline_fast
+                } else {
+                    &self.pipeline
+                });
+                pass.set_vertex_buffer(0, hvb.buffer.slice(..));
+                pass.draw(0..self.highlight_vb_count, 0..1);
+            }
+            if quality.translucent
+                && let Some(tvb) = tvb
+                && tvb_count > 0
+            {
                 pass.set_pipeline(&self.translucent);
                 pass.set_vertex_buffer(0, tvb.slice(..));
-                pass.draw(0..translucent_vertices.len() as u32, 0..1);
+                pass.draw(0..tvb_count, 0..1);
             }
-            if !lines.is_empty() {
-                pass.set_pipeline(&self.lines);
-                pass.set_vertex_buffer(0, lb.slice(..));
-                pass.draw(0..lines.len() as u32, 0..1);
+            if let Some(lb) = lb
+                && !lb.chunks.is_empty()
+            {
+                pass.set_pipeline(self.line_pipeline(lb.wide, quality.samples));
+                for (chunk, count) in lb.chunks.iter().zip(&lb.counts) {
+                    pass.set_vertex_buffer(0, chunk.buffer.slice(..));
+                    pass.draw(0..*count, 0..1);
+                }
+            }
+            if !self.highlight_lb.chunks.is_empty() {
+                pass.set_pipeline(self.line_pipeline(self.highlight_lb.wide, quality.samples));
+                for (chunk, count) in self
+                    .highlight_lb
+                    .chunks
+                    .iter()
+                    .zip(&self.highlight_lb.counts)
+                {
+                    pass.set_vertex_buffer(0, chunk.buffer.slice(..));
+                    pass.draw(0..*count, 0..1);
+                }
             }
             for group in 0..2 {
-                if let Some(buffer) = &self.cad.lines[group] {
-                    pass.set_bind_group(0, &self.cad.bind, &[]);
-                    pass.set_pipeline(if group == 0 {
-                        &self.lines
+                if group == 1 && !quality.cad_xray {
+                    continue;
+                }
+                if group == 1 && hidden_line {
+                    // Hidden Line hides CAD x-ray helper lines from the drawing.
+                    continue;
+                }
+                let cad = &self.cad.lines[group];
+                if cad.is_empty() {
+                    continue;
+                }
+                pass.set_bind_group(0, &self.cad.bind, &[]);
+                pass.set_pipeline(if cad.wide {
+                    if group == 1 {
+                        &self.cad_xray_wide
                     } else {
-                        &self.cad_xray
-                    });
+                        self.line_pipeline(true, quality.samples)
+                    }
+                } else if group == 0 {
+                    self.line_pipeline(false, quality.samples)
+                } else {
+                    &self.cad_xray
+                });
+                for (buffer, count) in cad.buffers.iter().zip(&cad.counts) {
                     pass.set_vertex_buffer(0, buffer.slice(..));
-                    pass.draw(0..self.cad.count[group], 0..1);
+                    pass.draw(0..*count, 0..1);
                 }
             }
         }
+        let submit_started = std::time::Instant::now();
         self.state.queue.submit([encoder.finish()]);
+        self.last_submit_ms
+            .set(submit_started.elapsed().as_secs_f64() * 1000.);
+    }
+
+    /// Remaining delay before a degraded interaction frame refines to full
+    /// quality; lets the app schedule a repaint after input stops.
+    pub(crate) fn interaction_refine_delay(&self) -> Option<std::time::Duration> {
+        if self.quality.samples != 1 {
+            return None;
+        }
+        let delay = std::time::Duration::from_millis(INTERACTION_REFINE_MS);
+        let elapsed = self
+            .last_interaction_at
+            .map(|instant| instant.elapsed())
+            .unwrap_or(delay);
+        Some(delay.saturating_sub(elapsed))
+    }
+    #[cfg(test)]
+    pub(crate) fn quality_for_test(&self) -> (u32, bool, bool) {
+        (
+            self.quality.samples,
+            self.quality.translucent,
+            self.quality.cad_xray,
+        )
+    }
+    fn finish_frame_timing(&mut self, started: std::time::Instant) {
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.;
+        self.last_frame_ms = elapsed_ms;
+        self.smoothed_frame_ms = if self.smoothed_frame_ms == 0. {
+            elapsed_ms
+        } else {
+            self.smoothed_frame_ms * 0.9 + elapsed_ms * 0.1
+        };
+        if std::env::var_os("OPENARCHI_RENDER_STATS").is_some()
+            && (self.fast_path_frames + self.full_path_frames) % 30 == 0
+        {
+            eprintln!(
+                "OPENARCHI_RENDER frame_ms={:.3} smoothed_ms={:.3} fast_frames={} full_frames={} buffer_builds={}",
+                self.last_frame_ms,
+                self.smoothed_frame_ms,
+                self.fast_path_frames,
+                self.full_path_frames,
+                self.buffer_build_count
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+impl SceneRenderer {
+    fn benchmark_legacy_frame(
+        &mut self,
+        p: &Project,
+        read: &mut crate::derivation_cache::GeometryRead<'_>,
+        camera: &Camera,
+        size: [u32; 2],
+    ) {
+        let origin = camera.target;
+        write_scene_camera_uniform(
+            &self.state.queue,
+            &self.uniform,
+            camera,
+            origin,
+            size,
+            effective_line_width_px(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+        );
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let (gpu_triangles, gpu_translucent, gpu_lines, vb_count, tvb_count) = {
+            let scene = self.scene.prepare_with_cutaway(p, view, read, None);
+            let gpu_lines = LineGpuBuffer::new(
+                &scene.lines,
+                origin,
+                uses_wide_lines(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+            );
+            (
+                gpu_vertices(&scene.vertices, origin),
+                gpu_vertices(&scene.translucent_vertices, origin),
+                gpu_lines,
+                scene.vertices.len() as u32,
+                scene.translucent_vertices.len() as u32,
+            )
+        };
+        let vb = self
+            .state
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Legacy scene triangles"),
+                contents: bytemuck::cast_slice(&gpu_triangles),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let tvb = (!gpu_translucent.is_empty()).then(|| {
+            self.state
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Legacy scene translucent zones"),
+                    contents: bytemuck::cast_slice(&gpu_translucent),
+                    usage: wgpu::BufferUsages::VERTEX,
+                })
+        });
+        let mut legacy_lb = ChunkedLineBuffer::default();
+        let _legacy_lb_outcome = legacy_lb.upload(
+            &self.state.device,
+            &self.state.queue,
+            "Legacy scene edges",
+            &gpu_lines,
+            &mut self.buffer_build_count,
+        );
+        let (cad_degraded, cad_skipped) = self.cad.prepare(
+            &self.state,
+            p,
+            camera,
+            size,
+            true,
+            &p.plan_options.cutaway,
+            effective_line_width_px(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+            uses_wide_lines(p.plan_options.model_3d_style, p.plan_options.line_width_px),
+        );
+        if cad_degraded {
+            push_render_notice(&mut self.diagnostics, line_width_degraded_diagnostic());
+        }
+        if cad_skipped {
+            push_render_notice(&mut self.diagnostics, scene_buffer_limit_diagnostic());
+        }
+        self.submit_scene_pass(
+            &self.state.device,
+            (!gpu_triangles.is_empty()).then_some(&vb),
+            tvb.as_ref(),
+            vb_count,
+            tvb_count,
+            FULL_QUALITY,
+            uses_hidden_line_pass(p.plan_options.model_3d_style),
+            Some(&legacy_lb),
+        );
     }
 }
 
@@ -3645,6 +5333,9 @@ mod clipping_tests {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         crate::slab_geometry::insert_node(&mut project.elements[0], 2, Point::new(2., 2.)).unwrap();
@@ -4360,6 +6051,9 @@ mod checked_scene_tests {
                 min: q(0., 0.),
                 max: q(6., 4.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
             Shape::Beam {
                 start: q(0., 0.),
@@ -4723,6 +6417,8 @@ mod candidate_scene_tests {
                     holes: vec![hole.clone()],
                     height: 6.,
                     bottom_offset: 2.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );
@@ -4739,6 +6435,8 @@ mod candidate_scene_tests {
                     holes: vec![],
                     height: 3.,
                     bottom_offset: -1.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );
@@ -4881,8 +6579,9 @@ mod candidate_scene_tests {
 /// Static reference buffers use their own stable local origin. Camera motion only updates 64 bytes.
 struct CadGpuCache {
     key: Option<[u8; 32]>,
-    lines: [Option<wgpu::Buffer>; 2],
-    count: [u32; 2],
+    lines: [LineChunkBuffers; 2],
+    width_degraded: bool,
+    skipped: bool,
     origin: glam::DVec3,
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -4896,7 +6595,9 @@ impl CadGpuCache {
         size: [u32; 2],
         enabled: bool,
         cutaway: &crate::cutaway::CutawayDocument,
-    ) {
+        line_width_px: u8,
+        wide_lines: bool,
+    ) -> (bool, bool) {
         let sources: Vec<_> = p
             .drawings
             .cad_sources
@@ -4905,11 +6606,13 @@ impl CadGpuCache {
             .collect();
         let references = crate::cad_reference::model_display::references(p);
         let key = crate::derived_geometry::input_fingerprint(
-            &(sources, &references, enabled, cutaway),
+            &(sources, &references, enabled, cutaway, wide_lines),
             0.,
         )
         .ok();
         if self.key != key || self.key.is_none() {
+            self.width_degraded = false;
+            self.skipped = false;
             let mut vertices: [Vec<Vertex>; 2] = [vec![], vec![]];
             if enabled {
                 for reference in &references {
@@ -4943,39 +6646,41 @@ impl CadGpuCache {
                 .flat_map(|v| v.iter())
                 .next()
                 .map_or(glam::DVec3::ZERO, |v| glam::DVec3::from_array(v.position));
+            let max_buffer = state.device.limits().max_buffer_size;
             for group in 0..2 {
-                self.count[group] = vertices[group].len() as u32;
-                self.lines[group] = if vertices[group].is_empty() {
-                    None
-                } else {
-                    Some(
-                        state
-                            .device
-                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                                label: Some("Cached CAD reference paths"),
-                                contents: bytemuck::cast_slice(&gpu_vertices(
-                                    &vertices[group],
-                                    self.origin,
-                                )),
-                                usage: wgpu::BufferUsages::VERTEX,
-                            }),
+                let mut group_wide = wide_lines;
+                if group_wide
+                    && !line_buffer_fits_device(
+                        vertices[group].len().saturating_mul(3),
+                        true,
+                        max_buffer,
                     )
-                };
+                {
+                    group_wide = false;
+                    self.width_degraded = true;
+                }
+                let lines = LineGpuBuffer::new(&vertices[group], self.origin, group_wide);
+                let chunks = LineChunkBuffers::create(
+                    &state.device,
+                    &state.queue,
+                    "Cached CAD reference paths",
+                    &lines,
+                );
+                if chunks.skipped {
+                    self.skipped = true;
+                }
+                self.lines[group] = chunks;
             }
             self.key = key;
         }
         let mut camera = camera.clone();
         camera.target -= self.origin;
-        state.queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::cast_slice(
-                &camera
-                    .matrix(size[0] as f64 / size[1] as f64)
-                    .as_mat4()
-                    .to_cols_array(),
-            ),
-        );
+        let cad_matrix = camera.matrix(size[0] as f64 / size[1] as f64).as_mat4();
+        let cad_bytes = camera_uniform_bytes(&cad_matrix, size, f32::from(line_width_px));
+        state
+            .queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&cad_bytes));
+        (self.width_degraded, self.skipped)
     }
 }
 
@@ -5276,6 +6981,71 @@ BLOCK 1,1,0.1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Sy
         );
     }
     #[test]
+    fn hidden_line_keeps_occluder_faces_visible_edges_and_hides_grid_unchanged_legacy() {
+        use crate::view_settings::Model3dStyle;
+        let mut p = Project::default();
+        p.grid_settings.show_construction_grid = true;
+        p.add(
+            0,
+            Material::Concrete,
+            Shape::Wall {
+                start: Point::new(0., 0.),
+                end: Point::new(6., 0.),
+                thickness: 0.2,
+                height: 3.,
+            },
+        );
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let legacy_styles = [
+            Model3dStyle::Wireframe,
+            Model3dStyle::Shaded,
+            Model3dStyle::ShadedWithEdges,
+        ];
+        let mut before = Vec::new();
+        for style in legacy_styles {
+            p.plan_options.model_3d_style = style;
+            let scene = prepare_scene(&p, view, None);
+            before.push(scene.content_fingerprint());
+        }
+
+        p.plan_options.model_3d_style = Model3dStyle::HiddenLine;
+        let hidden = prepare_scene(&p, view, None);
+        assert!(hidden.diagnostics.is_empty());
+        assert!(
+            hidden.triangle_count() > 0,
+            "Hidden Line needs solid occluder faces behind its white pass"
+        );
+        assert!(
+            hidden.line_count() > 0 && !hidden.line_ranges.is_empty(),
+            "Hidden Line keeps model edges"
+        );
+        assert_eq!(hidden.grid_vertices, 0, "construction grid is hidden");
+        assert_eq!(hidden.translucent_triangle_count(), 0);
+        assert!(uses_hidden_line_pass(Model3dStyle::HiddenLine));
+        assert!(!uses_hidden_line_pass(Model3dStyle::Wireframe));
+        assert!(!uses_hidden_line_pass(Model3dStyle::Shaded));
+        assert!(!uses_hidden_line_pass(Model3dStyle::ShadedWithEdges));
+        assert!(include_str!("scene.wgsl").contains("fs_white"));
+
+        for (style, expected) in legacy_styles.into_iter().zip(before) {
+            p.plan_options.model_3d_style = style;
+            let scene = prepare_scene(&p, view, None);
+            assert_eq!(
+                scene.content_fingerprint(),
+                expected,
+                "{style:?} output must be unchanged by the Hidden Line addition"
+            );
+        }
+    }
+
+    #[test]
     fn zone_3d_display_modes_hide_wireframe_and_translucent_without_opaque_blocks() {
         use crate::view_settings::{Model3dStyle, Zone3dDisplayMode};
         let mut p = Project::default();
@@ -5372,5 +7142,1235 @@ BLOCK 1,1,0.1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Sy
             }),
             "3D Zone edges should use darkened category colour"
         );
+    }
+
+    #[test]
+    fn imported_ifc_mesh_proxies_skip_triangle_edges_in_shaded_with_edges() {
+        use crate::view_settings::Model3dStyle;
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let mut native = Project::default();
+        native.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: crate::morph::MorphSpec::default(),
+            },
+        );
+        native.plan_options.model_3d_style = Model3dStyle::ShadedWithEdges;
+        let native_scene = prepare_scene(&native, view, None);
+        let native_lines = native_scene.line_count();
+        assert!(native_lines > 0, "native Morph keeps its edges");
+
+        let mut mixed = native.clone();
+        mixed.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: crate::morph::MorphSpec {
+                    vertices: vec![[5., 0., 0.], [7., 0., 0.], [5., 2., 0.], [5., 0., 2.]],
+                    faces: vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+                },
+            },
+        );
+        mixed.elements[1].scope = Some("ifc_import:IfcWall".into());
+        let mixed_scene = prepare_scene(&mixed, view, None);
+        assert!(mixed_scene.triangle_count() > native_scene.triangle_count());
+        assert_eq!(
+            mixed_scene.line_count(),
+            native_lines,
+            "imported proxy triangles must not draw edges in ShadedWithEdges"
+        );
+
+        mixed.plan_options.model_3d_style = Model3dStyle::Wireframe;
+        let wire = prepare_scene(&mixed, view, None);
+        assert!(
+            wire.line_count() > native_lines,
+            "Wireframe still retains imported mesh lines"
+        );
+    }
+}
+
+#[cfg(test)]
+mod brep_feature_edge_render_tests {
+    use super::*;
+    use crate::ifc_brep_display::bounding_box_morph_spec;
+    use crate::ifc_semantic::{
+        IfcBrepBound, IfcBrepFace, IfcBrepGeometry, IfcSemanticElement, IfcSemanticLayer,
+        IfcSemanticRelation, IfcSpatialNode,
+    };
+
+    fn box_project() -> Project {
+        let vertices = vec![
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [1., 1., 0.],
+            [0., 1., 0.],
+            [0., 0., 1.],
+            [1., 0., 1.],
+            [1., 1., 1.],
+            [0., 1., 1.],
+        ];
+        let face = |vertices: [u32; 4]| IfcBrepFace {
+            bounds: vec![IfcBrepBound {
+                orientation: true,
+                outer: true,
+                vertices: vertices.to_vec(),
+            }],
+        };
+        let mut project = Project::default();
+        project.ifc_semantics = IfcSemanticLayer {
+            schema_version: 1,
+            spatial: vec![IfcSpatialNode {
+                ifc_id: Some(2),
+                global_id: Some("G-STOREY".into()),
+                entity_type: "IfcBuildingStorey".into(),
+                name: Some("Ground floor".into()),
+                children: Vec::new(),
+            }],
+            elements: vec![IfcSemanticElement {
+                ifc_id: Some(5),
+                global_id: Some("G-BOX".into()),
+                entity_type: "IfcWall".into(),
+                name: Some("Box".into()),
+                property_sets: Vec::new(),
+                breps: vec![IfcBrepGeometry {
+                    entity_type: "IfcFacetedBrep".into(),
+                    vertices,
+                    faces: vec![
+                        face([0, 3, 2, 1]),
+                        face([4, 5, 6, 7]),
+                        face([0, 1, 5, 4]),
+                        face([1, 2, 6, 5]),
+                        face([2, 3, 7, 6]),
+                        face([3, 0, 4, 7]),
+                    ],
+                }],
+            }],
+            relationships: vec![IfcSemanticRelation {
+                kind: "IfcRelContainedInSpatialStructure".into(),
+                global_id: None,
+                relating_id: Some(2),
+                related_ids: vec![5],
+            }],
+        };
+        project.rebuild_ifc_brep_display_cache();
+        let item = project.ifc_brep_display.item_by_global("G-BOX").unwrap();
+        let spec = bounding_box_morph_spec(item, 0.0).unwrap();
+        let id = project.add(0, Material::Concrete, Shape::Morph { spec });
+        let element = project.elements.iter_mut().find(|e| e.id == id).unwrap();
+        element.semantic_key = Some("G-BOX".into());
+        element.scope = Some("ifc_import:IfcWall".into());
+        project.plan_options.model_3d_style = crate::view_settings::Model3dStyle::ShadedWithEdges;
+        project
+    }
+
+    #[test]
+    fn brep_feature_edges_render_in_shaded_with_edges_and_simplified_stays_empty() {
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let mut project = box_project();
+        assert_eq!(project.ifc_brep_display.items[0].edges.len(), 12);
+        let scene = prepare_scene(&project, view, None);
+        assert!(scene.diagnostics.is_empty(), "{:?}", scene.diagnostics);
+        assert_eq!(
+            scene.line_count(),
+            12,
+            "12 Brep feature edges must survive ShadedWithEdges"
+        );
+        project.ifc_brep_display.items[0].simplified = true;
+        project.ifc_brep_display.items[0].placeholder = true;
+        project.ifc_brep_display.items[0].edges.clear();
+        let simplified = prepare_scene(&project, view, None);
+        assert_eq!(
+            simplified.line_count(),
+            0,
+            "simplified bounding-box display item has no edges"
+        );
+        assert!(simplified.triangle_count() > 0);
+    }
+}
+
+#[cfg(test)]
+mod cutaway_bbox_prescreen_tests {
+    use super::*;
+
+    fn snapshot(vertices: &[Vertex]) -> Vec<([u64; 3], [u32; 3], [u32; 2], u32)> {
+        vertices
+            .iter()
+            .map(|v| {
+                (
+                    v.position.map(f64::to_bits),
+                    v.color.map(f32::to_bits),
+                    v.uv.map(f32::to_bits),
+                    v.texture_layer.to_bits(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bbox_prescreen_keeps_far_geometry_identical_and_still_clips_intersecting() {
+        let project = Project::default();
+        let cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [0., 0., 1.], 1.).unwrap()],
+            next_id: 2,
+            ..Default::default()
+        };
+        let color = [0.4, 0.5, 0.6];
+        // Wholly retained (z 0..0.5 < plane z=1): byte-identical vertices/lines.
+        let mut far_vertices = vec![
+            vertex(glam::DVec3::new(0., 0., 0.), color),
+            vertex(glam::DVec3::new(1., 0., 0.), color),
+            vertex(glam::DVec3::new(0., 1., 0.5), color),
+        ];
+        let mut far_lines = vec![
+            vertex(glam::DVec3::new(0., 0., 0.), color),
+            vertex(glam::DVec3::new(1., 0., 0.), color),
+        ];
+        let far_vertices_before = snapshot(&far_vertices);
+        let far_lines_before = snapshot(&far_lines);
+        apply_cutaway_vertices(
+            &project,
+            &cutaway,
+            1,
+            color,
+            (0, 0),
+            false,
+            &mut far_vertices,
+            &mut far_lines,
+        )
+        .unwrap();
+        assert_eq!(snapshot(&far_vertices), far_vertices_before);
+        assert_eq!(snapshot(&far_lines), far_lines_before);
+
+        // Intersecting triangle (z 0..3 crossing plane z=1) is clipped normally.
+        let mut cross_vertices = vec![
+            vertex(glam::DVec3::new(0., 0., 0.), color),
+            vertex(glam::DVec3::new(1., 0., 0.), color),
+            vertex(glam::DVec3::new(0., 1., 3.), color),
+        ];
+        let mut cross_lines = Vec::new();
+        let before = snapshot(&cross_vertices);
+        apply_cutaway_vertices(
+            &project,
+            &cutaway,
+            2,
+            color,
+            (0, 0),
+            false,
+            &mut cross_vertices,
+            &mut cross_lines,
+        )
+        .unwrap();
+        assert_ne!(snapshot(&cross_vertices), before);
+        assert!(!cross_vertices.is_empty());
+        assert!(cross_vertices.iter().all(|v| v.position[2] <= 1. + 1e-6));
+    }
+
+    #[test]
+    fn bbox_prescreen_removes_element_wholly_on_removed_side() {
+        let project = Project::default();
+        let cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [0., 0., 1.], 1.).unwrap()],
+            next_id: 2,
+            ..Default::default()
+        };
+        let color = [0.4, 0.5, 0.6];
+        let mut vertices = vec![
+            vertex(glam::DVec3::new(0., 0., 2.), color),
+            vertex(glam::DVec3::new(1., 0., 2.), color),
+            vertex(glam::DVec3::new(0., 1., 3.), color),
+        ];
+        let mut lines = vec![
+            vertex(glam::DVec3::new(0., 0., 2.), color),
+            vertex(glam::DVec3::new(1., 0., 2.), color),
+        ];
+        apply_cutaway_vertices(
+            &project,
+            &cutaway,
+            3,
+            color,
+            (0, 0),
+            false,
+            &mut vertices,
+            &mut lines,
+        )
+        .unwrap();
+        assert!(vertices.is_empty());
+        assert!(lines.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cutaway_real_ifc_benchmark {
+    use super::*;
+
+    fn peak_rss_mb() -> f64 {
+        #[cfg(unix)]
+        {
+            let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+            let result = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+            if result == 0 {
+                let usage = unsafe { usage.assume_init() };
+                let bytes = if cfg!(target_os = "macos") {
+                    usage.ru_maxrss as f64
+                } else {
+                    usage.ru_maxrss as f64 * 1024.
+                };
+                return bytes / (1024. * 1024.);
+            }
+        }
+        0.
+    }
+
+    #[test]
+    #[ignore = "requires the real school IFC and external openbim-ifc; run with --ignored"]
+    fn real_school_ifc_cutaway_first_build_performance() {
+        let Some(path) = std::env::var_os("OPENARCHI_REAL_IFC").map(std::path::PathBuf::from)
+        else {
+            eprintln!("SKIP real cutaway benchmark: set OPENARCHI_REAL_IFC");
+            return;
+        };
+        if !path.is_file() {
+            eprintln!("SKIP real cutaway benchmark: missing {}", path.display());
+            return;
+        }
+        let import_started = std::time::Instant::now();
+        let run = openarchi_core::ifc_import::import_ifc_file(
+            &path,
+            None,
+            std::time::Duration::from_secs(180),
+            None,
+            true,
+        )
+        .expect("real IFC import");
+        let import_ms = import_started.elapsed().as_millis();
+        let project = run.project.expect("imported project");
+        let cutaway = crate::cutaway::CutawayDocument {
+            enabled: true,
+            show_planes: true,
+            planes: vec![crate::cutaway::CuttingPlane::new(1, [1., 0., 0.], 110.).unwrap()],
+            next_id: 2,
+            ..Default::default()
+        };
+        let view = SceneView {
+            selected: &[],
+            hovered: None,
+            story: None,
+            marquee: None,
+            outside_marquee: false,
+            selection_only: false,
+        };
+        let scene_started = std::time::Instant::now();
+        let scene = prepare_scene_with_cutaway(&project, view, None, Some(&cutaway));
+        let scene_ms = scene_started.elapsed().as_millis();
+        let peak_rss_mb = peak_rss_mb();
+        println!(
+            "CUTAWAY_BENCH import_ms={} scene_ms={} peak_rss_mb={:.1} triangles={} lines={} diagnostics={}",
+            import_ms,
+            scene_ms,
+            peak_rss_mb,
+            scene.triangle_count(),
+            scene.line_count(),
+            scene.diagnostics.len()
+        );
+        // Complex Brep assemblies can legitimately report per-shell cap-closure
+        // diagnostics while still rendering the clipped scene; record them for
+        // observability instead of treating them as a benchmark failure.
+        assert!(scene.triangle_count() > 0);
+        assert!(scene.line_count() > 0);
+    }
+}
+
+#[cfg(test)]
+mod static_scene_buffer_tests {
+    use super::*;
+
+    #[test]
+    fn interactive_quality_degrades_msaa_and_layers_then_refines_after_delay() {
+        use std::time::Duration;
+        let full = render_quality(false, None);
+        assert_eq!(full.samples, 4);
+        assert!(full.translucent);
+        assert!(full.cad_xray);
+        let moving = render_quality(true, Some(Duration::from_millis(0)));
+        assert_eq!(moving.samples, 1);
+        assert!(!moving.translucent);
+        assert!(!moving.cad_xray);
+        let just_stopped = render_quality(false, Some(Duration::from_millis(100)));
+        assert_eq!(just_stopped, INTERACTIVE_QUALITY);
+        let refined = render_quality(false, Some(Duration::from_millis(150)));
+        assert_eq!(refined, FULL_QUALITY);
+        assert_eq!(
+            render_quality(false, Some(Duration::from_millis(200))),
+            FULL_QUALITY
+        );
+
+        let project = Project::default();
+        let origin = snap_rtc_origin(glam::DVec3::new(3., 4., 5.));
+        let key = StaticKey {
+            revision: 1,
+            session: 1,
+            geometry_generation: 1,
+            preview: false,
+            view_fingerprint: scene_view_fingerprint(
+                &project,
+                &[],
+                None,
+                None,
+                None,
+                false,
+                false,
+                None,
+            ),
+            cutaway_fingerprint: cutaway_fingerprint(&project.plan_options.cutaway),
+            material_epoch: 0,
+            origin_grid: origin_grid_key(origin),
+        };
+        let mut tracker = StaticBufferTracker::default();
+        let mut builds = 0u64;
+        let mut ready = false;
+        if tracker.needs_full_rebuild(Some(key), ready) {
+            builds += 2;
+            ready = true;
+        }
+        for quality in [INTERACTIVE_QUALITY, FULL_QUALITY, INTERACTIVE_QUALITY] {
+            assert!(quality.samples == 1 || quality.samples == 4);
+            assert!(!tracker.needs_full_rebuild(Some(key), ready));
+            assert_eq!(builds, 2, "quality changes must never rebuild geometry");
+        }
+        assert_eq!(tracker.rebuilds, 1);
+        assert_eq!(tracker.reuses, 3);
+    }
+
+    #[test]
+    fn static_scene_key_ignores_highlight_only_selection_and_hover_but_dirty_selection_only() {
+        let project = Project::default();
+        let origin = snap_rtc_origin(glam::DVec3::new(70., 130., 5.));
+        assert_eq!(origin, glam::DVec3::new(64., 128., 0.));
+        let cutaway = cutaway_fingerprint(&project.plan_options.cutaway);
+        let view_a = scene_view_fingerprint(&project, &[1], None, None, None, false, false, None);
+        let key_a = StaticKey {
+            revision: 7,
+            session: 3,
+            geometry_generation: 7,
+            preview: false,
+            view_fingerprint: view_a,
+            cutaway_fingerprint: cutaway,
+            material_epoch: 0,
+            origin_grid: origin_grid_key(origin),
+        };
+        let mut tracker = StaticBufferTracker::default();
+        assert!(tracker.needs_full_rebuild(Some(key_a), true));
+        assert_eq!(tracker.rebuilds, 1);
+        assert!(!tracker.needs_full_rebuild(Some(key_a), true));
+        assert_eq!(tracker.reuses, 1);
+        assert_eq!(tracker.rebuilds, 1);
+
+        let view_b = scene_view_fingerprint(&project, &[2], None, None, None, false, false, None);
+        let view_hover =
+            scene_view_fingerprint(&project, &[1, 2], Some(2), None, None, false, false, None);
+        assert_eq!(
+            view_a, view_b,
+            "highlight-only selection must not dirty geometry"
+        );
+        assert_eq!(
+            view_a, view_hover,
+            "highlight-only hover must not dirty geometry"
+        );
+        assert!(!tracker.needs_full_rebuild(Some(key_a), true));
+        assert_eq!(tracker.rebuilds, 1);
+
+        let selection_only_a =
+            scene_view_fingerprint(&project, &[1], None, None, None, false, true, None);
+        let selection_only_b =
+            scene_view_fingerprint(&project, &[2], None, None, None, false, true, None);
+        assert_ne!(
+            selection_only_a, selection_only_b,
+            "selection_only filters geometry and must remain dirty on selection change"
+        );
+        let key_selection_only = StaticKey {
+            view_fingerprint: selection_only_a,
+            ..key_a
+        };
+        assert!(tracker.needs_full_rebuild(Some(key_selection_only), true));
+        assert_eq!(tracker.rebuilds, 2);
+
+        let story_a =
+            scene_view_fingerprint(&project, &[], None, Some(0), None, false, false, None);
+        let story_b =
+            scene_view_fingerprint(&project, &[], None, Some(1), None, false, false, None);
+        assert_ne!(story_a, story_b, "story change must dirty geometry");
+        let mut cutaway = project.plan_options.cutaway.clone();
+        cutaway.enabled = !cutaway.enabled;
+        assert_ne!(cutaway, project.plan_options.cutaway.clone());
+        assert_ne!(
+            cutaway_fingerprint(&project.plan_options.cutaway),
+            cutaway_fingerprint(&cutaway),
+            "cutaway change must dirty geometry"
+        );
+    }
+
+    #[test]
+    fn static_scene_key_rebuilds_formal_preview_and_cancel_at_same_revision() {
+        let mut project = Project::default();
+        project.add(
+            0,
+            Material::Concrete,
+            Shape::Wall {
+                start: crate::model::Point::new(0., 0.),
+                end: crate::model::Point::new(4., 0.),
+                thickness: 0.3,
+                height: 3.,
+            },
+        );
+        let editor = crate::editor::Editor::new(project);
+        let project = editor.project.clone();
+        let origin = snap_rtc_origin(glam::DVec3::ZERO);
+        let view_fp = scene_view_fingerprint(&project, &[], None, None, None, false, false, None);
+        let cut_fp = cutaway_fingerprint(&project.plan_options.cutaway);
+        let scene_key = |read: &crate::derivation_cache::GeometryRead<'_>| StaticKey {
+            revision: read.input_revision(),
+            session: read.document_session_number(),
+            geometry_generation: read.scene_generation(),
+            preview: read.is_preview(),
+            view_fingerprint: view_fp,
+            cutaway_fingerprint: cut_fp,
+            material_epoch: 0,
+            origin_grid: origin_grid_key(origin),
+        };
+        let mut tracker = StaticBufferTracker::default();
+        let formal = editor
+            .with_unchanged_geometry_read(|read| {
+                assert!(!read.is_preview());
+                scene_key(read)
+            })
+            .unwrap();
+        assert!(tracker.needs_full_rebuild(Some(formal), true));
+        assert!(!tracker.needs_full_rebuild(Some(formal), true));
+        let mut preview_project = project.clone();
+        if let Shape::Wall { end, .. } = &mut preview_project.elements[0].shape {
+            end.x = 8.;
+        }
+        let preview = editor
+            .with_preview_geometry_read(&preview_project, |read| {
+                assert!(read.is_preview());
+                scene_key(read)
+            })
+            .unwrap();
+        assert_ne!(formal, preview, "preview must not reuse formal buffers");
+        assert!(tracker.needs_full_rebuild(Some(preview), true));
+        let formal_after_cancel = editor
+            .with_unchanged_geometry_read(|read| {
+                assert!(!read.is_preview());
+                scene_key(read)
+            })
+            .unwrap();
+        assert!(
+            tracker.needs_full_rebuild(Some(formal_after_cancel), true),
+            "cancelling a preview must rebuild the formal model buffers"
+        );
+        let formal_reuse = editor
+            .with_unchanged_geometry_read(|read| scene_key(read))
+            .unwrap();
+        assert!(!tracker.needs_full_rebuild(Some(formal_reuse), true));
+        assert_eq!(editor.revision, 0);
+    }
+
+    #[test]
+    fn chunk_plan_stays_under_device_and_safety_limits_for_large_scenes() {
+        const MAX_BUFFER: u64 = 256 * 1024 * 1024;
+        const LIMIT: u64 = 128 * 1024 * 1024;
+        let wide_stride = std::mem::size_of::<LineVertex>() as u64;
+        let wide_align = wide_stride * 6;
+        let narrow_stride = std::mem::size_of::<GpuVertex>() as u64;
+        let narrow_align = narrow_stride * 2;
+        for mib in [372u64, 512, 1536] {
+            let raw = mib * 1024 * 1024;
+            let needed = (raw / wide_align).max(1) * wide_align;
+            let chunks = plan_line_buffer_chunks(needed, wide_align, MAX_BUFFER, LIMIT);
+            assert!(chunks.len() >= 2, "{mib} MiB must split into chunks");
+            assert_eq!(chunks.iter().sum::<u64>(), needed);
+            for chunk in chunks {
+                assert_eq!(
+                    chunk % wide_align,
+                    0,
+                    "chunk must align to segment vertices"
+                );
+                let capacity = vertex_buffer_capacity(chunk);
+                assert!(
+                    capacity <= MAX_BUFFER,
+                    "{mib} MiB chunk capacity {capacity} exceeds device limit"
+                );
+                assert!(
+                    capacity <= LIMIT,
+                    "{mib} MiB chunk capacity {capacity} exceeds safety limit"
+                );
+                assert!(capacity >= chunk);
+            }
+            // Narrow payload of the same dimension also chunks safely.
+            let narrow_needed = (raw / narrow_align).max(1) * narrow_align;
+            let narrow_chunks =
+                plan_line_buffer_chunks(narrow_needed, narrow_align, MAX_BUFFER, LIMIT);
+            assert_eq!(narrow_chunks.iter().sum::<u64>(), narrow_needed);
+            for chunk in narrow_chunks {
+                assert_eq!(chunk % narrow_align, 0);
+                assert!(vertex_buffer_capacity(chunk) <= MAX_BUFFER);
+                assert!(vertex_buffer_capacity(chunk) <= LIMIT);
+            }
+        }
+    }
+
+    #[test]
+    fn line_vertex_layout_shrinks_to_40_bytes_and_uses_color_only_fragment() {
+        assert_eq!(std::mem::size_of::<LineVertex>(), 40);
+        let source = include_str!("render.rs");
+        assert!(source.contains("array_stride: 40"));
+        assert!(source.contains("entry_point: Some(\"fs_line\")"));
+        let shader = include_str!("scene.wgsl");
+        assert!(shader.contains("struct LineOut"));
+        assert!(shader.contains("fn fs_line"));
+    }
+
+    #[test]
+    fn chunk_plan_for_1250000_segments_keeps_whole_segments_per_chunk() {
+        const MAX_BUFFER: u64 = 256 * 1024 * 1024;
+        const LIMIT: u64 = 128 * 1024 * 1024;
+        let segments = 1_250_000u64;
+        let stride = std::mem::size_of::<LineVertex>() as u64;
+        let align = stride * 6;
+        let needed = segments * align;
+        let chunks = plan_line_buffer_chunks(needed, align, MAX_BUFFER, LIMIT);
+        assert_eq!(chunks.len(), 3, "large-project wide lines need 3 chunks");
+        assert_eq!(chunks.iter().sum::<u64>(), needed);
+        let mut total_segments = 0u64;
+        for chunk in chunks {
+            assert_eq!(chunk % align, 0, "chunk must align to whole segments");
+            let vertices = chunk / stride;
+            assert_eq!(vertices % 6, 0, "每块顶点数必须是 6 的倍数");
+            assert!(vertex_buffer_capacity(chunk) <= MAX_BUFFER);
+            assert!(vertex_buffer_capacity(chunk) <= LIMIT);
+            total_segments += vertices / 6;
+        }
+        assert_eq!(total_segments, segments);
+    }
+
+    #[test]
+    fn oversize_wide_payload_is_rejected_and_degrades_instead_of_panicking() {
+        const MAX_BUFFER: u64 = 256 * 1024 * 1024;
+        // ~1.25M segments: wide needs 372 MiB -> next_power_of_two = 512 MiB.
+        let segments = 1_250_000u64;
+        let wide_needed = segments * 6 * std::mem::size_of::<LineVertex>() as u64;
+        let narrow_needed = segments * 2 * std::mem::size_of::<GpuVertex>() as u64;
+        assert_eq!(vertex_buffer_capacity(wide_needed), 512 * 1024 * 1024);
+        assert!(!vertex_buffer_fits(wide_needed, MAX_BUFFER));
+        assert!(vertex_buffer_fits(narrow_needed, MAX_BUFFER));
+        // A device too small for even one aligned wide segment must not produce
+        // chunk buffers; callers fall back to the 1 px narrow path instead.
+        let tiny = 100u64;
+        assert!(
+            plan_line_buffer_chunks(wide_needed, 312, tiny, 128 * 1024 * 1024).is_empty(),
+            "no chunk may be planned past the device limit"
+        );
+        assert!(!line_buffer_fits_device(6, true, tiny));
+        assert!(line_buffer_fits_device(2, false, 4096));
+        // Chunking makes project-size wide payloads safe under 256 MiB.
+        assert!(line_buffer_fits_device(7_500_000, true, MAX_BUFFER));
+    }
+
+    #[test]
+    fn camera_uniform_carries_viewport_and_each_line_width_step_1_through_5() {
+        let matrix = glam::Mat4::IDENTITY;
+        let mcol = matrix.to_cols_array();
+        for width in crate::view_settings::LINE_WIDTH_PX_OPTIONS {
+            let bytes = camera_uniform_bytes(&matrix, [1280, 720], f32::from(width));
+            assert_eq!(&bytes[..16], &mcol);
+            assert_eq!(bytes[16], 1280.);
+            assert_eq!(bytes[17], 720.);
+            assert_eq!(bytes[18], f32::from(width));
+            assert_eq!(bytes[19], 0.);
+        }
+        use crate::view_settings::Model3dStyle;
+        for width in crate::view_settings::LINE_WIDTH_PX_OPTIONS {
+            assert_eq!(
+                effective_line_width_px(Model3dStyle::HiddenLine, width),
+                width
+            );
+            assert_eq!(
+                effective_line_width_px(Model3dStyle::ShadedWithEdges, width),
+                width
+            );
+            assert_eq!(
+                effective_line_width_px(Model3dStyle::Wireframe, width),
+                1,
+                "Wireframe stays at the fixed 1 px line frame"
+            );
+            assert_eq!(
+                effective_line_width_px(Model3dStyle::Shaded, width),
+                1,
+                "Shaded has no edge width to adjust"
+            );
+            for style in Model3dStyle::ALL {
+                let wide = uses_wide_lines(style, width);
+                match style {
+                    Model3dStyle::HiddenLine | Model3dStyle::ShadedWithEdges => {
+                        assert_eq!(wide, width > 1, "{style:?} width {width}")
+                    }
+                    Model3dStyle::Wireframe | Model3dStyle::Shaded => {
+                        assert!(!wide, "{style:?} must never use wide lines (width {width})")
+                    }
+                }
+            }
+        }
+        assert!(Model3dStyle::HiddenLine.supports_line_width());
+        assert!(Model3dStyle::ShadedWithEdges.supports_line_width());
+        assert!(!Model3dStyle::Wireframe.supports_line_width());
+        assert!(!Model3dStyle::Shaded.supports_line_width());
+    }
+
+    #[test]
+    fn line_quads_emit_independent_triangles_without_cross_segment_connections() {
+        let endpoint = |position: [f64; 3], color: [f32; 3]| Vertex {
+            position,
+            color,
+            uv: [0.; 2],
+            texture_layer: 0.,
+        };
+        // Two far-apart segments on different axes: any strip bridge between
+        // them would create a bogus triangle spanning both.
+        let vertices = vec![
+            endpoint([0., 0., 0.], [1., 0., 0.]),
+            endpoint([1., 0., 0.], [1., 0., 0.]),
+            endpoint([10., 20., 0.], [0., 1., 0.]),
+            endpoint([10., 21., 0.], [0., 1., 0.]),
+        ];
+        let quads = line_quads(&vertices, glam::DVec3::ZERO);
+        assert_eq!(
+            quads.len(),
+            12,
+            "2 segments x 6 vertices (2 triangles each)"
+        );
+        assert_eq!(quads.len(), vertices.len() / 2 * 6);
+        let segments = [
+            ([0f32, 0., 0.], [1f32, 0., 0.], [1f32, 0., 0.]),
+            ([10f32, 20., 0.], [10f32, 21., 0.], [0f32, 1., 0.]),
+        ];
+        for (segment_index, quad) in quads.chunks_exact(6).enumerate() {
+            let (pa, pb, color) = segments[segment_index];
+            for vertex in quad {
+                assert!(
+                    vertex.position == pa || vertex.position == pb,
+                    "segment {segment_index} leaked a foreign vertex position {:?}",
+                    vertex.position
+                );
+                assert!(
+                    vertex.other == pa || vertex.other == pb,
+                    "segment {segment_index} leaked a foreign opposite endpoint"
+                );
+                assert_eq!(vertex.color, color);
+            }
+            // Triangle 1: a(-), a(+), b(-); triangle 2: a(+), b(+), b(-).
+            for triangle in [&quad[..3], &quad[3..6]] {
+                assert!(
+                    triangle
+                        .iter()
+                        .all(|v| v.position == pa || v.position == pb),
+                    "each triangle must stay inside its own segment"
+                );
+            }
+            assert_eq!(quad[0].position, pa);
+            assert_eq!(quad[1].position, pa);
+            assert_eq!(quad[2].position, pb);
+            assert_eq!(quad[3].position, pa);
+            assert_eq!(quad[4].position, pb);
+            assert_eq!(quad[5].position, pb);
+            assert_eq!(quad[0].other, pb);
+            assert_eq!(quad[2].other, pa);
+            assert_eq!(
+                [
+                    quad[0].side,
+                    quad[1].side,
+                    quad[2].side,
+                    quad[3].side,
+                    quad[4].side,
+                    quad[5].side
+                ],
+                [-1., 1., 1., 1., -1., 1.]
+            );
+        }
+        // The second segment never reuses a vertex/position from the first.
+        let first = &quads[..6];
+        let second = &quads[6..];
+        assert!(
+            first
+                .iter()
+                .all(|a| second.iter().all(|b| a.position != b.position))
+        );
+        assert!(line_quads(&vertices[..1], glam::DVec3::ZERO).is_empty());
+        let shader = include_str!("scene.wgsl");
+        assert!(shader.contains("vs_line"));
+        assert!(shader.contains("camera.viewport.z"));
+        // The wide-line pipeline must be TriangleList, never TriangleStrip.
+        assert_eq!(wide_line_topology(), wgpu::PrimitiveTopology::TriangleList);
+    }
+
+    #[test]
+    fn static_scene_fingerprint_tracks_hidden_line_style_and_line_width() {
+        use crate::view_settings::Model3dStyle;
+        let project = Project::default();
+        let fingerprint =
+            |p: &Project| scene_view_fingerprint(p, &[], None, None, None, false, false, None);
+        let base = fingerprint(&project);
+        let mut widened = project.clone();
+        widened.plan_options.line_width_px = 4;
+        assert_ne!(
+            base,
+            fingerprint(&widened),
+            "line width change must invalidate the static scene key"
+        );
+        let mut hidden = project.clone();
+        hidden.plan_options.model_3d_style = Model3dStyle::HiddenLine;
+        assert_ne!(
+            base,
+            fingerprint(&hidden),
+            "Hidden Line style must invalidate the static scene key"
+        );
+    }
+
+    #[test]
+    fn highlight_channel_matches_old_colors_for_empty_multi_selection_and_hover() {
+        let base_color = [0.5, 0.5, 0.5];
+        let shade = 0.5;
+        let make_triangle = |x: f64| {
+            let color = base_color.map(|c| c * shade);
+            vec![
+                Vertex {
+                    position: [x, 0., 0.],
+                    color,
+                    uv: [0.; 2],
+                    texture_layer: 0.,
+                },
+                Vertex {
+                    position: [x + 1., 0., 0.],
+                    color,
+                    uv: [0.; 2],
+                    texture_layer: 0.,
+                },
+                Vertex {
+                    position: [x, 1., 0.],
+                    color,
+                    uv: [0.; 2],
+                    texture_layer: 0.,
+                },
+            ]
+        };
+        let mut vertices = Vec::new();
+        vertices.extend(make_triangle(0.));
+        vertices.extend(make_triangle(2.));
+        vertices.extend(make_triangle(4.));
+        let line_range = ElementVertexRange {
+            id: 3,
+            start: 0,
+            end: 2,
+            base_color,
+        };
+        let scene = CpuScene {
+            vertices,
+            lines: vec![
+                Vertex {
+                    position: [0., 0., 0.],
+                    color: base_color.map(|c| c * 0.48),
+                    uv: [0.; 2],
+                    texture_layer: 0.,
+                },
+                Vertex {
+                    position: [1., 0., 0.],
+                    color: base_color.map(|c| c * 0.48),
+                    uv: [0.; 2],
+                    texture_layer: 0.,
+                },
+            ],
+            triangle_ranges: vec![
+                ElementVertexRange {
+                    id: 1,
+                    start: 0,
+                    end: 3,
+                    base_color,
+                },
+                ElementVertexRange {
+                    id: 2,
+                    start: 3,
+                    end: 6,
+                    base_color,
+                },
+                ElementVertexRange {
+                    id: 3,
+                    start: 6,
+                    end: 9,
+                    base_color,
+                },
+            ],
+            line_ranges: vec![line_range],
+            ..Default::default()
+        };
+        let (triangles, lines, tri_count, line_count) =
+            build_highlight_geometry(&scene, &[], None, glam::DVec3::ZERO, false);
+        assert!(triangles.is_empty() && lines.is_empty());
+        assert_eq!((tri_count, line_count), (0, 0));
+
+        let selected_expected = SELECTED_HIGHLIGHT_COLOR.map(|c| c * shade);
+        let hover_expected = HOVER_HIGHLIGHT_COLOR.map(|c| c * shade);
+        let (triangles, lines, tri_count, line_count) =
+            build_highlight_geometry(&scene, &[1], None, glam::DVec3::ZERO, false);
+        assert_eq!((tri_count, line_count), (3, 0));
+        assert!(triangles.iter().all(|v| v.color == selected_expected));
+        assert!(lines.is_empty());
+
+        let (triangles, lines, tri_count, line_count) =
+            build_highlight_geometry(&scene, &[1, 2], Some(2), glam::DVec3::ZERO, false);
+        assert_eq!(tri_count, 6);
+        assert!(triangles[..3].iter().all(|v| v.color == selected_expected));
+        assert!(triangles[3..6].iter().all(|v| v.color == hover_expected));
+        assert_eq!(line_count, 0);
+        assert!(lines.is_empty());
+
+        let (triangles, lines, tri_count, line_count) =
+            build_highlight_geometry(&scene, &[1], Some(3), glam::DVec3::ZERO, false);
+        assert_eq!((tri_count, line_count), (6, 2));
+        let (_, wide_lines, _, wide_line_count) =
+            build_highlight_geometry(&scene, &[1], Some(3), glam::DVec3::ZERO, true);
+        assert_eq!(
+            wide_line_count, 6,
+            "wide highlight segment expands to two independent triangles"
+        );
+        assert_eq!(wide_lines.from_vertices(), 6);
+        assert!(triangles[..3].iter().all(|v| v.color == selected_expected));
+        assert!(triangles[3..6].iter().all(|v| v.color == hover_expected));
+        let line_expected = HOVER_HIGHLIGHT_COLOR.map(|c| c * 0.48);
+        let LineGpuBuffer::Narrow(narrow_lines) = lines else {
+            panic!("1 px highlight lines stay narrow LineList vertices");
+        };
+        assert!(narrow_lines.iter().all(|v| v.color == line_expected));
+    }
+}
+
+#[cfg(test)]
+mod render_drag_benchmark {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires Metal GPU access, real school IFC and external openbim-ifc; run explicitly with --ignored"]
+    fn real_ifc_camera_only_drag_benchmark() {
+        use std::{
+            future::Future,
+            sync::Arc,
+            task::{Context, Poll, Wake, Waker},
+            time::{Duration, Instant},
+        };
+        struct ThreadWake(std::thread::Thread);
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let config = eframe::egui_wgpu::WgpuConfiguration::default();
+        let mut future = std::pin::pin!(RenderState::create(
+            &config,
+            &instance,
+            None,
+            Default::default()
+        ));
+        let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+        let mut context = Context::from_waker(&waker);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let state = loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(result) => break result.expect("Metal benchmark needs a working GPU"),
+                Poll::Pending => {
+                    assert!(Instant::now() < deadline, "Metal device creation timed out");
+                    std::thread::park_timeout(Duration::from_millis(10));
+                }
+            }
+        };
+        let project = if let Some(path) = std::env::var_os("OPENARCHI_BENCH_PROJECT") {
+            crate::storage::load(std::path::Path::new(&path)).expect("load benchmark project")
+        } else {
+            let Some(path) = std::env::var_os("OPENARCHI_REAL_IFC").map(std::path::PathBuf::from)
+            else {
+                eprintln!("SKIP drag benchmark: set OPENARCHI_REAL_IFC");
+                return;
+            };
+            if !path.is_file() {
+                eprintln!("SKIP drag benchmark: missing {}", path.display());
+                return;
+            }
+            openarchi_core::ifc_import::import_ifc_file(
+                &path,
+                None,
+                Duration::from_secs(180),
+                None,
+                true,
+            )
+            .expect("import benchmark IFC")
+            .project
+            .expect("benchmark project")
+        };
+        let editor = crate::editor::Editor::new(project);
+        let mut camera = Camera::default();
+        let points = prepare_scene(
+            &editor.project,
+            SceneView {
+                selected: &[],
+                hovered: None,
+                story: None,
+                marquee: None,
+                outside_marquee: false,
+                selection_only: false,
+            },
+            None,
+        )
+        .framing_points()
+        .collect::<Vec<_>>();
+        assert!(camera.fit_points(&points, 1.));
+        let size = [512, 512];
+        let frames = 30usize;
+        let mut renderer = SceneRenderer::new(state);
+        // Warm CPU scene cache (legacy and optimized share the same derivation cache).
+        editor
+            .with_geometry_read(|read| {
+                renderer.benchmark_legacy_frame(&editor.project, read, &camera, size)
+            })
+            .unwrap();
+        renderer
+            .state
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .expect("legacy warmup submission");
+        let mut legacy_camera = camera.clone();
+        let legacy_started = Instant::now();
+        for _ in 0..frames {
+            legacy_camera.target.x += 0.05;
+            legacy_camera.yaw += 0.001;
+            editor
+                .with_geometry_read(|read| {
+                    renderer.benchmark_legacy_frame(&editor.project, read, &legacy_camera, size)
+                })
+                .unwrap();
+        }
+        renderer
+            .state
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .expect("legacy submission");
+        let legacy_avg_ms = legacy_started.elapsed().as_secs_f64() * 1000. / frames as f64;
+
+        let mut camera_after = camera.clone();
+        // Warm static buffers once, then measure camera-only frames.
+        editor
+            .with_unchanged_geometry_read(|read| {
+                renderer.render_cached_with_cutaway(
+                    &editor.project,
+                    &[],
+                    None,
+                    &camera_after,
+                    size,
+                    None,
+                    None,
+                    false,
+                    false,
+                    read,
+                    None,
+                )
+            })
+            .unwrap();
+        renderer
+            .state
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .expect("static warmup submission");
+        let builds_before = renderer.buffer_build_count;
+        let fast_before = renderer.fast_path_frames;
+        let after_started = Instant::now();
+        let mut cpu_encode_total_ms = 0.;
+        let mut submit_total_ms = 0.;
+        let mut geometry_read_total_ms = 0.;
+        let mut read_index_total_us = 0u64;
+        let mut read_wall_ctx_total_us = 0u64;
+        let mut read_keys_total_us = 0u64;
+        for _ in 0..frames {
+            camera_after.target.x += 0.05;
+            camera_after.yaw += 0.001;
+            let geometry_read_started = Instant::now();
+            let (read_index_us, read_wall_ctx_us, read_keys_us) = editor
+                .with_unchanged_geometry_read(|read| {
+                    renderer.render_cached_with_cutaway(
+                        &editor.project,
+                        &[],
+                        None,
+                        &camera_after,
+                        size,
+                        None,
+                        None,
+                        false,
+                        false,
+                        read,
+                        None,
+                    );
+                    let stats = read.stats();
+                    (
+                        stats.read_index_us,
+                        stats.read_wall_ctx_us,
+                        stats.read_keys_us,
+                    )
+                })
+                .unwrap();
+            geometry_read_total_ms += geometry_read_started.elapsed().as_secs_f64() * 1000.;
+            read_index_total_us += read_index_us;
+            read_wall_ctx_total_us += read_wall_ctx_us;
+            read_keys_total_us += read_keys_us;
+            cpu_encode_total_ms += renderer.last_frame_ms;
+            submit_total_ms += renderer.last_submit_ms.get();
+        }
+        let gpu_wait_started = Instant::now();
+        renderer
+            .state
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .expect("fast submission");
+        let gpu_wait_avg_ms = gpu_wait_started.elapsed().as_secs_f64() * 1000. / frames as f64;
+        let after_avg_ms = after_started.elapsed().as_secs_f64() * 1000. / frames as f64;
+        let cpu_encode_avg_ms = cpu_encode_total_ms / frames as f64;
+        let submit_avg_ms = submit_total_ms / frames as f64;
+        let geometry_read_avg_ms = geometry_read_total_ms / frames as f64;
+        let read_index_avg_ms = read_index_total_us as f64 / frames as f64 / 1000.;
+        let read_wall_ctx_avg_ms = read_wall_ctx_total_us as f64 / frames as f64 / 1000.;
+        let read_keys_avg_ms = read_keys_total_us as f64 / frames as f64 / 1000.;
+        let vb_count = renderer.vb_count;
+        let tvb_count = renderer.tvb_count;
+        let lb_count = renderer.lb_count;
+        let fast_frames_after_optimized = renderer.fast_path_frames;
+        let full_frames_after_optimized = renderer.full_path_frames;
+        let buffer_builds_after_optimized = renderer.buffer_build_count;
+        let mut interactive_camera = camera.clone();
+        let interactive_started = Instant::now();
+        for _ in 0..frames {
+            interactive_camera.target.x += 0.05;
+            interactive_camera.yaw += 0.001;
+            editor
+                .with_unchanged_geometry_read(|read| {
+                    renderer.render_cached_with_cutaway_interactive(
+                        &editor.project,
+                        &[],
+                        None,
+                        &interactive_camera,
+                        size,
+                        None,
+                        None,
+                        false,
+                        false,
+                        read,
+                        None,
+                        true,
+                    )
+                })
+                .unwrap();
+        }
+        renderer
+            .state
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(10)),
+            })
+            .expect("interactive submission");
+        let interactive_avg_ms =
+            interactive_started.elapsed().as_secs_f64() * 1000. / frames as f64;
+        let idle_before = renderer.buffer_build_count;
+        let idle_camera = camera.clone();
+        for _ in 0..frames {
+            editor
+                .with_unchanged_geometry_read(|read| {
+                    renderer.render_cached_with_cutaway(
+                        &editor.project,
+                        &[],
+                        None,
+                        &idle_camera,
+                        size,
+                        None,
+                        None,
+                        false,
+                        false,
+                        read,
+                        None,
+                    )
+                })
+                .unwrap();
+        }
+        let idle_builds = renderer.buffer_build_count - idle_before;
+        println!(
+            "DRAG_BENCH frames={} legacy_avg_ms={:.3} optimized_avg_ms={:.3} speedup={:.1}x fast_frames={} full_frames={} buffer_builds={} (before_fast={} builds_before={}) vb_count={} tvb_count={} lb_count={} triangle_count={} translucent_triangle_count={} line_count={} interactive_avg_ms={:.3} cpu_encode_avg_ms={:.3} submit_avg_ms={:.3} gpu_wait_avg_ms={:.3} idle_builds={} read_index_avg_ms={:.3} read_wall_ctx_avg_ms={:.3} read_keys_avg_ms={:.3} geometry_read_avg_ms={:.3}",
+            frames,
+            legacy_avg_ms,
+            after_avg_ms,
+            legacy_avg_ms / after_avg_ms.max(1e-9),
+            fast_frames_after_optimized,
+            full_frames_after_optimized,
+            buffer_builds_after_optimized,
+            fast_before,
+            builds_before,
+            vb_count,
+            tvb_count,
+            lb_count,
+            vb_count / 3,
+            tvb_count / 3,
+            lb_count / 2,
+            interactive_avg_ms,
+            cpu_encode_avg_ms,
+            submit_avg_ms,
+            gpu_wait_avg_ms,
+            idle_builds,
+            read_index_avg_ms,
+            read_wall_ctx_avg_ms,
+            read_keys_avg_ms,
+            geometry_read_avg_ms,
+        );
+        assert_eq!(
+            renderer.buffer_build_count, builds_before,
+            "camera-only frames must reuse persistent buffers"
+        );
+        assert!(renderer.fast_path_frames >= fast_before + frames as u64);
+        assert!(after_avg_ms < legacy_avg_ms);
     }
 }

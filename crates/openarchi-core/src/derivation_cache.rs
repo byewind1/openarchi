@@ -89,6 +89,11 @@ pub struct CacheStats {
     pub cutaway_derivations: usize,
     pub retained_entries: usize,
     pub invalidated_ids: Vec<u64>,
+    pub read_index_us: u64,
+    pub read_wall_ctx_us: u64,
+    pub read_keys_us: u64,
+    pub read_total_us: u64,
+    pub read_snapshot_hits: u64,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DependencyIndex {
@@ -114,10 +119,25 @@ struct CutawayEntry {
     result: Result<Arc<crate::cutaway_geometry::CutawayMesh>, GeometryDiagnostic>,
 }
 #[derive(Clone)]
+struct ReadSnapshot {
+    revision: u64,
+    session: u64,
+    policy: u32,
+    element_len: usize,
+    story_len: usize,
+    layer_len: usize,
+    elements: Arc<HashMap<u64, usize>>,
+    openings: Arc<HashMap<u64, Vec<usize>>>,
+}
+
+#[derive(Clone)]
 pub struct DerivationCache {
     enabled: bool,
+    preview: bool,
+    verified_generation: u64,
     session: Option<u64>,
     policy: u32,
+    snapshot: Option<ReadSnapshot>,
     contexts: BTreeMap<u32, Arc<WallContext>>,
     keys: HashMap<u64, [u8; 32]>,
     entries: HashMap<u64, Entry>,
@@ -132,8 +152,11 @@ impl Default for DerivationCache {
     fn default() -> Self {
         Self {
             enabled: true,
+            preview: false,
+            verified_generation: 0,
             session: None,
             policy: crate::precision::GEOMETRY_POLICY_VERSION,
+            snapshot: None,
             contexts: BTreeMap::new(),
             keys: HashMap::new(),
             entries: HashMap::new(),
@@ -149,11 +172,13 @@ impl DerivationCache {
     pub fn fork_for_session(&self, session: u64) -> Self {
         let mut fork = self.clone();
         fork.session = Some(session);
+        fork.snapshot = None;
         fork.stats = Default::default();
         fork
     }
     pub fn fork_for_preview(&self, session: u64) -> Self {
         let mut fork = self.fork_for_session(session);
+        fork.preview = true;
         fork.local_gsm = Some(HashMap::new());
         fork
     }
@@ -164,6 +189,7 @@ impl DerivationCache {
         }
     }
     pub fn clear(&mut self) {
+        self.snapshot = None;
         self.contexts.clear();
         self.keys.clear();
         self.entries.clear();
@@ -180,13 +206,35 @@ impl DerivationCache {
     pub fn dependencies(&self) -> &DependencyIndex {
         &self.dependencies
     }
-    /// Source preparation is shared once per read scope. Rechecking fingerprints
-    /// also protects callers which changed old public fields without a revision.
+    /// Authoritative default: every read rechecks all real inputs and
+    /// recomputes fingerprints, even when the revision/session are unchanged.
+    /// Direct legacy edits, previews and in-place drafts are therefore visible.
     pub fn read<'a>(
         &'a mut self,
         project: &'a Project,
         revision: u64,
         session: u64,
+    ) -> Result<GeometryRead<'a>, GeometryDiagnostic> {
+        self.read_impl(project, revision, session, false)
+    }
+    /// Explicit snapshot reuse for high-frequency reads where the caller has
+    /// proven the authoritative model is unchanged: no preview project and no
+    /// in-place drag/draft editing `editor.project`. Never call this for a
+    /// preview, commit validation, export or audit read.
+    pub fn read_reusing_unchanged_snapshot<'a>(
+        &'a mut self,
+        project: &'a Project,
+        revision: u64,
+        session: u64,
+    ) -> Result<GeometryRead<'a>, GeometryDiagnostic> {
+        self.read_impl(project, revision, session, true)
+    }
+    fn read_impl<'a>(
+        &'a mut self,
+        project: &'a Project,
+        revision: u64,
+        session: u64,
+        allow_snapshot_reuse: bool,
     ) -> Result<GeometryRead<'a>, GeometryDiagnostic> {
         if !self.enabled
             || self.session != Some(session)
@@ -197,8 +245,44 @@ impl DerivationCache {
         }
         self.session = Some(session);
         self.stats = Default::default();
+        let read_started = std::time::Instant::now();
+        let snapshot_matches = allow_snapshot_reuse
+            && self.snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot.revision == revision
+                    && snapshot.session == session
+                    && snapshot.policy == crate::precision::GEOMETRY_POLICY_VERSION
+                    && snapshot.element_len == project.elements.len()
+                    && snapshot.story_len == project.stories.len()
+                    && snapshot.layer_len == project.layers.layers.len()
+            });
+        if snapshot_matches {
+            let (elements, openings, retained_entries, preview) = {
+                let snapshot = self.snapshot.as_ref().expect("snapshot matched");
+                (
+                    snapshot.elements.clone(),
+                    snapshot.openings.clone(),
+                    self.entries.len(),
+                    self.preview,
+                )
+            };
+            self.stats.retained_entries = retained_entries;
+            self.stats.read_snapshot_hits = 1;
+            self.stats.read_total_us = read_started.elapsed().as_micros() as u64;
+            return Ok(GeometryRead {
+                project,
+                revision,
+                session,
+                cache: self,
+                elements,
+                openings,
+                preview,
+                snapshot_reused: true,
+            });
+        }
+        self.snapshot = None;
+        let index_started = std::time::Instant::now();
         let mut elements = HashMap::with_capacity(project.elements.len());
-        let mut openings = HashMap::<u64, Vec<&Element>>::new();
+        let mut openings = HashMap::<u64, Vec<usize>>::new();
         let mut walls = BTreeMap::<u32, Vec<&Element>>::new();
         let mut dependencies = DependencyIndex::default();
         if project.elements.len() > 100_000 {
@@ -208,8 +292,8 @@ impl DerivationCache {
                 "Project exceeds 100000 elements",
             ));
         }
-        for e in &project.elements {
-            if elements.insert(e.id, e).is_some() {
+        for (index, e) in project.elements.iter().enumerate() {
+            if elements.insert(e.id, index).is_some() {
                 return Err(failure(
                     e.id,
                     "DUPLICATE_ELEMENT_ID",
@@ -228,7 +312,7 @@ impl DerivationCache {
                 walls.entry(e.story).or_default().push(e);
             }
             if let Shape::Opening { host_wall, .. } = e.shape {
-                openings.entry(host_wall).or_default().push(e);
+                openings.entry(host_wall).or_default().push(index);
                 dependencies
                     .host_openings
                     .entry(host_wall)
@@ -236,6 +320,8 @@ impl DerivationCache {
                     .push(e.id);
             }
         }
+        self.stats.read_index_us = index_started.elapsed().as_micros() as u64;
+        let wall_ctx_started = std::time::Instant::now();
         let stories: HashSet<_> = walls.keys().copied().collect();
         self.contexts.retain(|story, _| stories.contains(story));
         for (story, list) in walls {
@@ -258,6 +344,8 @@ impl DerivationCache {
                 self.stats.context_rebuilds += 1;
             }
         }
+        self.stats.read_wall_ctx_us = wall_ctx_started.elapsed().as_micros() as u64;
+        let keys_started = std::time::Instant::now();
         let mut keys = HashMap::with_capacity(elements.len());
         for context in self.contexts.values() {
             dependencies
@@ -320,6 +408,7 @@ impl DerivationCache {
                         .get(&e.id)
                         .into_iter()
                         .flatten()
+                        .filter_map(|index| project.elements.get(*index))
                         .map(|o| (o.id, &o.shape))
                         .collect();
                     let outline = self
@@ -498,6 +587,22 @@ impl DerivationCache {
         }
         self.dependencies = dependencies;
         self.stats.retained_entries = self.entries.len();
+        self.stats.read_keys_us = keys_started.elapsed().as_micros() as u64;
+        self.stats.read_total_us = read_started.elapsed().as_micros() as u64;
+        self.verified_generation = self.verified_generation.wrapping_add(1);
+        let elements = Arc::new(elements);
+        let openings = Arc::new(openings);
+        self.snapshot = Some(ReadSnapshot {
+            revision,
+            session,
+            policy: crate::precision::GEOMETRY_POLICY_VERSION,
+            element_len: project.elements.len(),
+            story_len: project.stories.len(),
+            layer_len: project.layers.layers.len(),
+            elements: elements.clone(),
+            openings: openings.clone(),
+        });
+        let preview = self.preview;
         Ok(GeometryRead {
             project,
             revision,
@@ -505,6 +610,8 @@ impl DerivationCache {
             cache: self,
             elements,
             openings,
+            preview,
+            snapshot_reused: false,
         })
     }
 }
@@ -517,10 +624,30 @@ pub struct GeometryRead<'a> {
     revision: u64,
     session: u64,
     cache: &'a mut DerivationCache,
-    elements: HashMap<u64, &'a Element>,
-    openings: HashMap<u64, Vec<&'a Element>>,
+    elements: Arc<HashMap<u64, usize>>,
+    openings: Arc<HashMap<u64, Vec<usize>>>,
+    preview: bool,
+    snapshot_reused: bool,
 }
 impl<'a> GeometryRead<'a> {
+    /// Current document revision/session for static GPU scene identity reuse.
+    pub fn input_revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn document_session_number(&self) -> u64 {
+        self.session
+    }
+    /// Increments whenever real inputs were re-verified instead of reused.
+    pub fn scene_generation(&self) -> u64 {
+        self.cache.verified_generation
+    }
+    /// True when this read comes from a preview fork, never the authoritative model.
+    pub fn is_preview(&self) -> bool {
+        self.preview
+    }
+    pub fn snapshot_reused(&self) -> bool {
+        self.snapshot_reused
+    }
     /// Two derived view clips per source, invalidated with that source. Repeated
     /// hover rays and vertex-visibility rays never rebuild the same cap network.
     /// The cache owns no Project and survives neither project nor source change.
@@ -561,6 +688,18 @@ impl<'a> GeometryRead<'a> {
     pub fn project(&self) -> &'a Project {
         self.project
     }
+    fn element(&self, id: u64) -> Option<&'a Element> {
+        let index = *self.elements.get(&id)?;
+        self.project.elements.get(index)
+    }
+    fn opening_elements(&self, host: u64) -> Vec<&'a Element> {
+        self.openings
+            .get(&host)
+            .into_iter()
+            .flatten()
+            .filter_map(|index| self.project.elements.get(*index))
+            .collect()
+    }
     pub fn input_keys(&self) -> Vec<(u64, [u8; 32])> {
         self.project
             .elements
@@ -590,9 +729,8 @@ impl<'a> GeometryRead<'a> {
         id: u64,
         filter: crate::geometry::ModelViewFilter<'_>,
     ) -> Result<bool, GeometryDiagnostic> {
-        let e = *self
-            .elements
-            .get(&id)
+        let e = self
+            .element(id)
             .ok_or_else(|| failure(id, "ELEMENT_NOT_FOUND", "Element does not exist"))?;
         if filter.story.is_some_and(|story| story != e.story)
             || !crate::view_settings::DesignOptionScope::active(
@@ -606,8 +744,7 @@ impl<'a> GeometryRead<'a> {
         }
         if let Shape::Opening { host_wall, .. } = e.shape {
             if self
-                .elements
-                .get(&host_wall)
+                .element(host_wall)
                 .is_none_or(|host| !self.project.layers.is_visible(host.layer.0))
             {
                 return Ok(false);
@@ -669,9 +806,8 @@ impl<'a> GeometryRead<'a> {
         id: u64,
         story: u32,
     ) -> Result<crate::column_geometry::DerivedColumnPlan, GeometryDiagnostic> {
-        let e = *self
-            .elements
-            .get(&id)
+        let e = self
+            .element(id)
             .ok_or_else(|| failure(id, "ELEMENT_NOT_FOUND", "Column does not exist"))?;
         if !matches!(e.shape, Shape::Column { .. }) {
             return Err(failure(id, "NOT_COLUMN", "Element is not a column"));
@@ -722,9 +858,8 @@ impl<'a> GeometryRead<'a> {
         Ok(result)
     }
     pub fn source(&mut self, id: u64) -> Result<GeometryHandle, GeometryDiagnostic> {
-        let e = *self
-            .elements
-            .get(&id)
+        let e = self
+            .element(id)
             .ok_or_else(|| failure(id, "ELEMENT_NOT_FOUND", "Element does not exist"))?;
         let key = self.cache.keys[&id];
         let result = if let Some(entry) = self.cache.entries.get(&id) {
@@ -798,14 +933,17 @@ impl<'a> GeometryRead<'a> {
             Shape::Drafting { .. } => {
                 GeometrySource::Drafting(crate::drafting::derive(self.project, e)?)
             }
-            Shape::Wall { .. } => GeometrySource::Wall(wall_solid::derive_from_inputs(
-                self.project,
-                e,
-                &self.cache.contexts[&e.story],
-                self.openings.get(&e.id).map_or(&[], Vec::as_slice),
-            )?),
+            Shape::Wall { .. } => {
+                let openings = self.opening_elements(e.id);
+                GeometrySource::Wall(wall_solid::derive_from_inputs(
+                    self.project,
+                    e,
+                    &self.cache.contexts[&e.story],
+                    &openings,
+                )?)
+            }
             Shape::Opening { host_wall, .. } => {
-                let host = *self.elements.get(host_wall).ok_or_else(|| {
+                let host = self.element(*host_wall).ok_or_else(|| {
                     failure(e.id, "OPENING_HOST_MISSING", "Opening host does not exist")
                 })?;
                 if !matches!(host.shape, Shape::Wall { .. }) {
@@ -979,5 +1117,229 @@ impl GeometryBatch {
             .ok_or_else(|| failure(id, "ELEMENT_NOT_REQUESTED", "Column plan was not requested"))?
             .as_ref()
             .map_err(Clone::clone)
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use crate::{
+        editor::Editor,
+        model::{ArcSegment, Material, Point, Shape},
+    };
+
+    fn wall_project(end_x: f64) -> Project {
+        let mut project = Project::default();
+        project.add(
+            0,
+            Material::Concrete,
+            Shape::Wall {
+                start: Point::new(0., 0.),
+                end: Point::new(end_x, 0.),
+                thickness: 0.3,
+                height: 3.,
+            },
+        );
+        project
+    }
+
+    fn wall_span(handle: &GeometryHandle) -> f64 {
+        let bounds = handle.source.display_bounds().expect("wall bounds");
+        bounds[1][0] - bounds[0][0]
+    }
+
+    #[test]
+    fn same_revision_read_reuses_snapshot_without_reindex_or_fingerprinting() {
+        let editor = Editor::new(wall_project(4.));
+        let id = editor.project.elements[0].id;
+        editor
+            .with_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+                assert!(read.source(id).is_ok());
+            })
+            .unwrap();
+        // The default entry never trusts a snapshot, even with the same revision.
+        editor
+            .with_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+                assert!(!read.snapshot_reused());
+            })
+            .unwrap();
+        let first = editor.geometry_source(id).unwrap();
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 1);
+                assert!(read.snapshot_reused());
+                assert_eq!(read.stats().read_index_us, 0);
+                assert_eq!(read.stats().read_wall_ctx_us, 0);
+                assert_eq!(read.stats().read_keys_us, 0);
+                let next = read.source(id).unwrap();
+                assert!(Arc::ptr_eq(&first.source, &next.source));
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn normal_revision_change_rebuilds_snapshot_and_derives_new_geometry() {
+        let mut editor = Editor::new(wall_project(4.));
+        let id = editor.project.elements[0].id;
+        editor
+            .with_geometry_read(|read| {
+                assert!(read.source(id).is_ok());
+            })
+            .unwrap();
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 1);
+            })
+            .unwrap();
+        let before = editor.project.clone();
+        if let Shape::Wall { end, .. } = &mut editor.project.elements[0].shape {
+            end.x = 8.;
+        }
+        editor.commit(before);
+        let revision = editor.revision;
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+                assert_eq!(read.input_revision(), revision);
+                let handle = read.source(id).unwrap();
+                assert!(wall_span(&handle) > 7.);
+            })
+            .unwrap();
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 1);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn highlight_selection_and_hover_changes_do_not_invalidate_snapshot() {
+        let mut editor = Editor::new(wall_project(4.));
+        let id = editor.project.elements[0].id;
+        editor.set_selection(vec![id]);
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+            })
+            .unwrap();
+        editor.set_selection(Vec::new());
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 1);
+            })
+            .unwrap();
+        assert_eq!(editor.revision, 0);
+    }
+
+    #[test]
+    fn element_count_change_invalidates_even_without_revision_change() {
+        let mut editor = Editor::new(wall_project(4.));
+        editor
+            .with_unchanged_geometry_read(|read| assert_eq!(read.stats().read_snapshot_hits, 0))
+            .unwrap();
+        editor
+            .with_unchanged_geometry_read(|read| assert_eq!(read.stats().read_snapshot_hits, 1))
+            .unwrap();
+        editor.project.add(
+            0,
+            Material::Timber,
+            Shape::Wall {
+                start: Point::new(0., 5.),
+                end: Point::new(4., 5.),
+                thickness: 0.3,
+                height: 3.,
+            },
+        );
+        editor
+            .with_unchanged_geometry_read(|read| {
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+                assert_eq!(read.input_keys().len(), 2);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn preview_reads_distinct_projects_with_the_same_revision() {
+        let editor = Editor::new(wall_project(4.));
+        let id = editor.project.elements[0].id;
+        let mut six = editor.project.clone();
+        if let Shape::Wall { end, .. } = &mut six.elements[0].shape {
+            end.x = 6.;
+        }
+        let mut eight = editor.project.clone();
+        if let Shape::Wall { end, .. } = &mut eight.elements[0].shape {
+            end.x = 8.;
+        }
+        let span_six = editor
+            .with_preview_geometry_read(&six, |read| wall_span(&read.source(id).unwrap()))
+            .unwrap();
+        let span_eight = editor
+            .with_preview_geometry_read(&eight, |read| wall_span(&read.source(id).unwrap()))
+            .unwrap();
+        assert!(span_six > 5.5 && span_six < 6.5, "{span_six}");
+        assert!(span_eight > 7.5 && span_eight < 8.5, "{span_eight}");
+        assert_eq!(editor.revision, 0);
+    }
+
+    #[test]
+    fn in_place_edit_without_revision_is_read_from_the_current_project() {
+        let mut editor = Editor::new(wall_project(4.));
+        let id = editor.project.elements[0].id;
+        editor
+            .with_geometry_read(|read| {
+                assert!(wall_span(&read.source(id).unwrap()) > 3.5);
+            })
+            .unwrap();
+        if let Shape::Wall { end, .. } = &mut editor.project.elements[0].shape {
+            end.x = 8.;
+        }
+        let revision = editor.revision;
+        editor
+            .with_geometry_read(|read| {
+                assert_eq!(read.input_revision(), revision);
+                assert_eq!(read.stats().read_snapshot_hits, 0);
+                assert!(wall_span(&read.source(id).unwrap()) > 7.5);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn commit_checked_rejects_invalid_derivation_after_a_warmed_cache() {
+        let mut project = Project::default();
+        project.add(
+            0,
+            Material::Concrete,
+            Shape::Morph {
+                spec: Default::default(),
+            },
+        );
+        let id = project.elements[0].id;
+        let mut cached = Editor::new(project.clone());
+        let mut uncached = Editor::new(project);
+        uncached.set_source_cache_enabled(false);
+        for editor in [&mut cached, &mut uncached] {
+            editor
+                .with_geometry_read(|read| {
+                    assert!(read.source(id).is_ok());
+                })
+                .unwrap();
+        }
+        let before = cached.project.clone();
+        for editor in [&mut cached, &mut uncached] {
+            if let Shape::Morph { spec } = &mut editor.project.elements[0].shape {
+                // Duplicate vertex: passes cheap input admission, fails shell derivation.
+                spec.vertices[1] = spec.vertices[0];
+            }
+            assert!(
+                editor.project.validate_input_diagnostic().is_ok(),
+                "basic input gate must still accept this candidate: {:?}",
+                editor.project.validate_input_diagnostic().err()
+            );
+            assert!(!editor.commit_checked(before.clone()));
+            assert_eq!(editor.project, before);
+        }
+        assert_eq!(cached.status, uncached.status);
     }
 }

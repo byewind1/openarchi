@@ -272,6 +272,8 @@ fn related_discussions_share_explicit_source_result_filter_and_keep_unfiltered_p
                     holes: vec![],
                     height: 6.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

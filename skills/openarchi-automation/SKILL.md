@@ -124,6 +124,9 @@ python3 scripts/openarchi-cli.py --socket $SOCK commit --receipt commit.json --p
 - `perspective_3d`（P2）：`{"kind":"perspective_3d","eye_m":[x,y,z],"target_m":[x,y,z],"fov_deg":52}`，可选 `up_m`（默认 `[0,0,1]`）；垂直视场角 1..179 度，eye 与 target 必须不同。`line` 是投影线框（不声称透视 HLR 消隐）；`shaded` 是与 axon/elevation 相同的 z-buffer 填色。
 - `shaded` 硬化阴影（P2）：`perspective_3d`、`axon_3d`、`elevation` 的 shaded 填色都叠加确定性定向太阳硬阴影图（Shadow Map，1024²，`sun_direction` 默认 `[0.36,-0.48,0.80]` 指向太阳）。可选 `sun_direction:[x,y,z]`（有限非零）与 `shadows:false`（只关闭阴影图、保留漫反射）；受遮挡面明显变暗。
 - `sheet`（P2）：`{"kind":"sheet","cells":[{"view":{…},"render_style":"shaded","label":"A · …"}, …4 个…]}`，严格 4 格（2×2，先左→右再上→下）。每格可选 `render_style`（`plan`/`section` 缺省 `line`，其余继承请求 `render_style`）与 `label`（缺省自动 `A · <kind>`），合成 2×2 带标签拼板与细分隔线。`view_kind:"sheet"`、`scale:null`。
+- `cutaway_axon`（P5-A）：`{"kind":"cutaway_axon","story":N,"cut_offset_m":1.2,"floor_offset_m":-0.25,"view_direction":null}`，把某层 `[floor_offset_m, cut_offset_m]` 实心封顶水平带裁切后按正交轴测出图（`shaded` 带太阳+阴影，或 `line` 正交线网）；`cut_offset_m` 合法 `0.1..=5.0`（默认 1.2）、`floor_offset_m` 默认 -0.25。
+- `arch_review`（P5-A）：`{"kind":"arch_review","story":N,"cut_offset_m":1.2}`，一次性合成带标签 2×2 审图板：西南 shaded 透视 + 该层 shaded 剖切轴测 + 该层 line 平面（**保留 Zone 标签与淡彩**）+ 南立面 shaded。看整体即可判断「形体 / 剖切 / 平面 / 立面」四要素，无需逐张切换。
+- `show_zones`（P5-A，可选，默认 `false`）：控制 `axon_3d`/`cutaway_axon`/`elevation`/`section`/`perspective_3d` 是否绘制 Zone 实心体；默认 `false` 避免房间实体遮挡室内或投影出「假屋顶」阴影。`plan` 始终保留 Zone 标签与淡彩（不受该开关影响）。
 - `crop`（P2）：请求级可选 `[x0,y0,x1,y1]`，归一化 0..1（原点左上，`x0<x1`、`y0<y1`）的像素空间局部放大参数；渲染完成后裁剪并放大回原输出尺寸。它与 `plan/axon` 的模型空间 `crop_m` 不同，不改 HLR/投影。
 - GSM `DEFINE MATERIAL` 的实际颜色（Evaluation.custom_materials，合成 SurfaceId `0x40000000+`）现已在 shaded 快速视图与 3D 渲染里按面解析：OpenBrep 旋转楼梯的暖木踏步与蓝灰金属柱/扶手在 shaded 中双色可辨。
 - 结构轴网：`GridElement` 在 `plan` 里画细点划轴线与两端圆圈轴号；`elevation`/`section` 里把沿视线方向的轴投影成竖点划线，上下圆圈轴号放在 crop 内，并与楼层标高线/右侧标高文字自动避让；显式 crop 不会被自动扩边。
@@ -137,9 +140,10 @@ python3 scripts/openarchi-cli.py --socket $SOCK commit --receipt commit.json --p
 请求（`deny_unknown_fields`）：
 
 ```json
-{"target":{...},"expected_revision":N,"story":null,"max_findings":100,"highlight_findings":false}
+{"target":{...},"expected_revision":N,"story":null,"max_findings":100,"highlight_findings":false,"profile":"standard"}
 ```
 
+- `profile`（可选，`"standard"`｜`"core"`，缺省即 `standard`）：`standard` 跑全部 **12** 条规则；`core` 只保留原有 6 条（`OVERLAPPING_ELEMENTS`/`CIRCULATION_WALL_CLASH`/`COLUMN_BLOCKS_OPENING`/`BELOW_STORY_BASE`/`FLOATING_ELEMENT`/`FRAGMENT_WALL`），用于早期方案的高容错检查。
 - `story`（可选）：只返回归属该楼层或跨及该楼层的发现（`story` 不属于当前项目 → `INVALID_AUDIT_REQUEST`）。
 - `max_findings`（可选，`1..=200`，默认 `100`）：截断上限；`truncated=true` 时 `summary` 仍统计全部过滤后的发现数。
 - `highlight_findings`（P2，可选，默认 `false`）：true 时 host 在返回结果后把返回 findings 的 `element_ids` 去重并通过既有只读 `Editor::set_selection` 高亮（下一 host poll 生效），**仍无写授权/无 `--receipt`/无 revision、dirty、undo 变化**；`get_context.selection` / `context_revision` 会反映新选中。也可直接调用只读 `highlight_elements {target,expected_revision,element_ids:[…1..=256 唯一已存在…]}`（CLI READ_ONLY、MCP 独立工具、`describe_command` 可取完整 schema；未知 id 返回 `INVALID_HIGHLIGHT_REQUEST` 且不改选区）。
@@ -149,9 +153,10 @@ python3 scripts/openarchi-cli.py --socket $SOCK commit --receipt commit.json --p
 ```json
 {"status":"ok"|"issues_found","revision":N,"audited_elements":M,
  "summary":{"error_count":0,"warning_count":0,"by_code":{"FRAGMENT_WALL":1}},
- "findings":[{"code":"FRAGMENT_WALL","severity":"warning","element_ids":[10],
+  "findings":[{"code":"FRAGMENT_WALL","severity":"warning","element_ids":[10],
    "element_names":["Wall 010"],"story":0,"location_m":[30.04,1.0,1.4],
-   "measured_value":0.08,"threshold_or_expected":0.15,"message":"…"}],
+   "measured_value":0.08,"threshold_or_expected":0.15,
+   "message":"…","fix_hint":"Extend Wall 10 by at least 0.070 m …"}],
  "truncated":false}
 ```
 
@@ -165,6 +170,14 @@ python3 scripts/openarchi-cli.py --socket $SOCK commit --receipt commit.json --p
 | `BELOW_STORY_BASE` | error | `Ramp`/`Stair`/`Wall`/`Column`/`CurtainWall` 的派生 `z_min` 低于其理论允许底面超过 `0.02 m`。`Wall`/`Column`/`CurtainWall` 的允许面 = `story_elevation + authored_bottom_offset`（显式负 `bottom_offset` 视为有意）；**坡道负 `bottom_offset`（负起坡刺穿地坪）不是允许量，会被报错**；`Stair` 无 `bottom_offset` 字段，其理论斜板底 = `story_elevation - slab_thickness * hypot(run,total_rise) / run`，正常斜板下垂不误报，**低于该理论斜板底 >0.02 m 的异常刺穿仍报错**。正常 `Slab`/`Beam` 从 `top_offset` 向下挤出，绝不误报 | 低于理论允许面的深度 (m) |
 | `FLOATING_ELEMENT` | warning | 非最底层（`story_elevation > min_story_elevation + 0.05`）的 `Wall`/`Column`/`Ramp`/`Stair`/`CurtainWall`，其 `z_min` 下方 `0.05 m` 垂直容差内没有 XY 投影交叠的承托实体（`Slab`/`Beam`/`Wall`/`Column`/`Roof`/`Ramp`/`ConceptMass` 的顶面）；底层构件与有柱/墙承托的悬挑楼板不误报 | 悬空高度差 (m) |
 | `FRAGMENT_WALL` | warning | 直墙长度或弧墙参考弧长 `< 0.15 m` 的疑似意外碎片墙 | 墙长 (m) |
+| `BEAM_PROTRUDES_WALL` | error | 横梁穿越墙/幕墙，端头探出外皮 `0.020..=0.500 m`（>0.5 m 视为有意悬挑，停在墙芯内忽略）；或梁顶高出上覆楼板/屋面顶 `>0.02 m` 且 XY 重叠 `>0.02 m²`（梁穿刺楼面） | 探出/穿刺深度 (m) |
+| `COLUMN_EMBEDDED_IN_WALL` | warning | 柱/墙 Z 重叠 `>0.10 m` 且柱轮廓与墙精确交集面积 / 柱面积在 `0.05..=0.90`（贴面 `<0.05`、完全包在墙内 `>0.90`、柱占洞口净空均除外） | 嵌入比 |
+| `RAMP_LANDING_STEP` | error | 同层坡道端点相距 `<0.25 m` 而行走顶面高差 `>0.03 m`；或坡道端点距楼板轮廓 `<0.25 m` 而楼板顶面高差在 `0.05..=0.45 m`（跨层远离楼板的坡道除外） | 高差 (m) |
+| `WALL_ENDPOINT_GAP` | warning | 同层墙实体的端头与相邻墙之间有真实 `0.005..=0.12 m` 空气缝、Z 重叠 `>0.10 m` 且无洞口或第三墙/柱桥接（L/T 零缝搭接除外）——用 `wall.chain` 共享端点可根除 | 缝隙 (m) |
+| `CURTAIN_BEAM_Z_CLASH` | error | 横向幕墙/梁对 XY 实体重叠 `>0.02 m²` 且 Z 重叠 `>0.02 m`（梁沿幕墙平面、顶/窗台接触 `<=0.02 m` 除外） | Z 重叠 (m) |
+| `ROOF_EDGE_UNPROTECTED` | warning | 顶面 `>= 最低层标高+2.0 m` 的楼板（无更大同层上覆板/屋面覆盖该边）的外轮廓或面积 `>=4.0 m²` 的洞口边，被连续暴露 `>3.0 m` 而 `0.40 m` 内无「脚 `<=` 板顶+0.10 m、顶 `>=` 板顶+0.60 m」的墙/栏杆/幕墙——`slab.parapet` 会按环外皮精确生成女儿墙并可留 `<=1.6 m` 楼梯/坡道口 | 连续暴露长度 (m) |
+
+每条 finding 都带确定性非空 `fix_hint`（含量化修复建议）。`profile=standard` 的完整 12 条规则在对话、CLI 与 MCP 三端完全一致。
 
 CLI（无需写授权与 `--receipt`；`audit` 别名与 `call audit_model_geometry` 等价）：
 
@@ -188,7 +201,7 @@ MCP stdio：`tools/call` `{"name":"audit_model_geometry","arguments":{"target":{
 
 重复性批量操作优先 `script` 子命令（`scripts/openarchi-script.py`，单进程串联多次调用，减少往返）；同 socket 的 `call METHOD` 可调用目录内全部能力（以 `get_native_schema.commands` 列表枚举为准）。
 
-脚本 v2（`Source.version=2`，单次最多 256 个构件；普通出站入站帧仍限 64 KiB，只有 `prepare_script` 命令放宽至 256 KiB，CLI、`openarchi-script.py` 与 Python runner 已同步）在 v1 `proposal.mass` 之外提供 Python SDK 0.2.5：
+脚本 v2（`Source.version=2`，单次最多 256 个构件；普通出站入站帧仍限 64 KiB，只有 `prepare_script` 命令放宽至 256 KiB，CLI、`openarchi-script.py` 与 Python runner 已同步）在 v1 `proposal.mass` 之外提供 Python SDK **0.5.0**（高层建筑语意装配器与治理支持见文末 P5-D1 与 P7-D 章节；`script capabilities` 的 `sdk_version` 为 `'0.5.0'`）：
 - 材质开放全部 13 种内置表面：`concrete`、`plaster`、`timber`、`greenery`、`paving`、`glass`、`road`、`soil`、`metal`、`fabric`、`black_iron`、`aluminium`、`white_plaster`；此外 `proposal.surface.define(name=..., color=(r,g,b), transparency=0)` 先在 `edits` 最前写入 `upsert_surface`，同批及后续受控重算的所有构件 `material=` 可直接引用该自定义名（如 `savoye_dark_green`）。
 - 构件能力：`proposal.stair.u_turn` / `proposal.stair.l_turn`（P2 原生 L/U 折返梯，见下）、`proposal.gsm.place`（P2 原生 HSF 直读，见下）、`proposal.wall.segment`（支持 `bottom_offset` 墙底抬高与可选 `arc`）、`proposal.wall.arc`、`proposal.wall.rectangle`、`proposal.slab.rectangle/polygon`（支持可选 `arcs` 弧边）、`proposal.opening.door`（支持 `door_style='single'|'double'`）、`proposal.opening.window`、`proposal.opening.void`（独立无框 `VoidOpening`）、`proposal.opening.wall_void`（宿主墙内无框净洞口 `OpeningKind::Void`）、`proposal.opening.corner_window`、`proposal.column.rectangular/circular`、`proposal.beam.segment/arc`、`proposal.roof.rectangle/polygon`、`proposal.curtain_wall.segment`（可选 `frame_material` / `panel_material`）、`proposal.curtain_wall.arc`（真圆弧框玻双材质）、`proposal.stair.straight`、`proposal.ramp.straight`、`proposal.railing.segment`、`proposal.zone.polygon`、`proposal.grid.line`。
 - M2 原生坡道：`proposal.ramp.straight(key=..., start=(x,y), end=(x,y), width=…, total_rise=…, bottom_offset=0.0, slab_thickness=0.18, side_wall_height=0.0, side_wall_thickness=0.10, story=…, layer=0, material='white_plaster')`。`start/end` 是板顶中心线两端；起点底面恰在 story elevation + bottom_offset，终点顶面到达 + total_rise（0 表示水平平台，正 rise 必须不小于 slab_thickness），可选两侧实心矮墙。几何是一个闭合连续 U 形截面，不会把起坡刺入楼面。清单 `kind='Ramp'`（不是 Roof），含 Ramp 的文档才升 v61，旧 v60 字节保持不变。
@@ -310,3 +323,99 @@ python3 scripts/openarchi-cli.py --socket $SOCK --timeout 120 call export_ifc --
 ```
 - 两个字段均可省略；省略（或 `auto_grid_dimensions:false`、`title_block:null`）时走原历史路径，PDF 与发布结果逐字节兼容。`auto_grid_dimensions:true` 在正交轴网外生成两道尺寸：内侧相邻轴间距、外侧总尺寸，数字带白色遮罩。`title_block` 在 A3 右下角生成标准中文图签（项目名称、图名、比例、楼层/来源、图号、日期/版本），多页套图自动追加页号，图纸内容被白色不透明底遮住、页脚仍在其下方。
 - 平面捕获现读取原生 `StairSnapshot::plan_outline` 与真实 `tread_lines`；U/L 折返梯显示真实凹口轮廓（不再是 4 点包围矩形），straight 梯保持原输出。Manual 布局仍发布保存快照并报告 stale。结果不明仍只按原 `request_id` 调 `get_publication_result`，不重放。
+
+## P5-D1（2026-12-20）：Python SDK 0.3.0 高层建筑语意装配器 + v64 折返坡道 + Wall `reference_line` + 12 条体检 + 审图视图
+
+SDK 0.3.0 把 v64 原生折返坡道、Wall `reference_line`、12 条几何体检与 `arch_review`/`cutaway_axon` 审图封装成"AI 一看就会用"的高层语意装配器。所有语意调用都在客户端展开为受控 v2 原语（`creates`），与 `set_base_run` 受控重算 100% 兼容——重算只更新几何、保留稳定 key 与元素 ID。`script capabilities` 的 `sdk_version == '0.3.0'`。批量展开的 key 均确定性、符合 `KEY` 正则（`[A-Za-z][A-Za-z0-9_-]{0,63}`），且不突破单脚本 256 构件上限。
+
+### 墙体参考线对齐（`align`）
+- `proposal.wall.segment(..., align='center')`、`proposal.wall.arc(..., align='center')`、`proposal.wall.rectangle(..., align='center')` 支持 `'center' | 'inside' | 'outside'`，并接受别名 `'inner' -> inside`、`'outer' -> outside`。
+- 归一化为 `inside/outside` 时在 wall geometry 写入 `reference_line`（`Inside` 为 `-thickness/2`、`Outside` 为 `+thickness/2`，沿 `+X` 墙的左侧法向 `(-uy, ux)=+Y`）；`'center'` 不写该键，旧脚本序列化逐字节不变。
+- `wall.rectangle(align='outside')` 让四面外皮精准贴齐矩形外框；CCW 环用 `inside` 会把墙体内缩。
+
+### 连续自动闭合墙链 `proposal.wall.chain`
+```python
+keys = proposal.wall.chain(key_prefix='ext',
+    points=[(0,0),(10,0),(10,8),(0,8)], thickness=0.25, height=3.2,
+    closed=True, align='outer', bottom_offset=0.0, snap_tol=0.05,
+    story=0, material='white_plaster')   # -> ('ext_1','ext_2','ext_3','ext_4')
+```
+- 相邻墙共享同一端点（永无 5 mm–5 cm 的 `WALL_ENDPOINT_GAP` 微缝）；`closed=True` 时若首尾距离 `0 < d <= snap_tol` 自动把末点吸附到首点。每段 key 为 `{key_prefix}_{i+1}`，返回 `tuple(keys)`。
+
+### 单墙带形窗装配器 `proposal.facade.ribbon_window`
+```python
+facade = proposal.facade.ribbon_window(
+    key_prefix='g_south', start=(0,0), end=(10,0),
+    wall_thickness=0.25, wall_height=3.02, sill=0.9, window_height=1.6,
+    bays=[{'offset':1.8,'width':3.0,'glazed':True},
+          {'offset':5.0,'width':3.0,'glazed':True},
+          {'offset':8.2,'width':3.0,'glazed':False}],
+    align='outer', bottom_offset=0.18, frame_material='black_iron',
+    panel_material='glass', story=0)
+# facade.wall / facade.voids / facade.glazing
+```
+- 只建 **1 道整高宿主墙**（不再拆成下窗台墙 + 过梁 + 0.05 m 假支托梁），再在墙上开 `opening.wall_void`（`sill .. sill+window_height`）。
+- 每个 `glazed=True` 跨沿宿主墙**真实中心线**（已加 `align` 法向偏移）放双材质 `curtain_wall.segment`，底顶贴齐 `sill .. sill+window_height`；`glazed=False` 跨只留净洞口（如萨伏伊东侧开敞带窗框），不生成玻璃。
+- `bays` 传 `int` 在 `[end_margin, L-end_margin]` 均分并留 0.05 m 窗间垛（自动校验 `>=0.30 m`、`end_margin>=0.25`）；传序列则逐跨覆写 `glazed`/`column_count`/`row_count`。`column_count` 默认 `max(1, round(span_w/bay_width))`。
+
+### 屋面女儿墙 `proposal.slab.parapet`
+```python
+proposal.slab.parapet(key_prefix='parapet', outline=roof_outline, height=0.9,
+    thickness=0.25, align='outer', bottom_offset=2.8,
+    gaps=[(0, 4.4, 1.2)], story=1)   # 第 0 条边起 4.4 m 处留 1.2 m 口
+```
+- 自动把多边形统一为 CCW，`align='outer'` 时主体向内缩进、外皮贴齐 `outline`，满足 `ROOF_EDGE_UNPROTECTED`（`<=1.6 m` 楼梯/坡道口安全）。
+- `skip_edges=(1,)` 跳过整条边；`gaps=[(edge, offset, length), …]` 按边留口并拆段；任何剩余段 `<0.25 m` 直接报错以免触发 `FRAGMENT_WALL`。
+
+### 轴网批量布柱 `proposal.column.grid`
+```python
+grid = proposal.grid.orthogonal(xs=[1,4,7,9], ys=[1,4,7], key_prefix='p5grid', story=0)
+proposal.column.grid(key_prefix='col0', grid=grid, diameter=0.40,
+    top_to_slab=3.20, slab_thickness=0.15, bottom_offset=0.18, story=0,
+    skip={('A','1'), ('B','1')})
+```
+- `xs/ys` 缺省取全部轴号；`skip` 传 `{(x,y), …}`。传 `diameter` 生成圆柱，传 `width+depth` 生成矩形柱，返回按行列确定性顺序的 `tuple(keys)`（key 形如 `col0_A_2`）。
+- 传 `top_to_slab` 时净高 = `top_to_slab - slab_thickness - (story_elevation + bottom_offset)`，必须 `>0`；同时传不同 `height` 与 `top_to_slab` 报歧义错误。
+
+### 原生折返坡道 `proposal.ramp.u_turn` / `proposal.ramp.l_turn`（v64）
+```python
+proposal.ramp.u_turn(key='ramp_u', start=(1,1), end=(4,6), width=1.2,
+    total_rise=3.2, slab_thickness=0.18, landing_depth=None, story=0)
+```
+- `start/end` 是**轴对齐包络矩形对角点**（不是直线两端）；两跑经半层平台无缝衔接，平台沿飞行轴深度为 `landing_depth`（缺省 = `width`，合法 `0.30..20.00 m`）。
+- `UTurn` 允许零净缝紧贴双跑（`u >= 2*width`）；`LTurn` 两轴均需 `> width` 且 `landing_depth >= width`。当前折返坡道是单一实体，**不支持一体化护栏墙**（`side_wall_height` 必须为 0，如需护栏另配 `railing.segment`）。
+- 折返坡道序列化写 `kind` 并要求原生文档版本 **v64**（直坡道仍 v61）；`describe_command("ramp")` 可取完整 schema，`ramp` 现已加入 `COMMANDS`（34→35），`get_native_schema.commands` 目录可正常发现。
+
+### 房间净高 `proposal.zone.room`
+```python
+proposal.zone.room(key='living', outline=[(5,0.5),(9,0.5),(9,7.5),(5,7.5)],
+    space_name='Living Room', purpose='living', height=2.8, story=1)
+```
+- 配合 P5-A「3D/剖面默认隐藏 Zone」策略，**直接写真实净高**（如 `2.8 m`），无需再写 0.04 m 偏方高度。注意 Zone 元素的 `name` 会写成 `space_name`（事务 key 仍用于 provenance）。
+
+### 端到端装配示例（两层现代别墅，`audit profile=standard` 0 error / 0 warning）
+`tests/tooling/p5_sdk_v03_scenario.py` + `tests/p5_sdk_v03_semantic_assemblies.rs` 实际跑通：`grid.orthogonal` 4×3 → `column.grid(top_to_slab=3.20, skip=…)` → `wall.chain(closed=True, align='outer')` → `facade.ribbon_window`（两跨玻璃 + 一跨开敞）→ `slab.parapet(gaps=[(0,4.4,1.2)])` → `ramp.u_turn` → `zone.room(height=2.8)`；改 `sill` 走 `set_base_run` 受控重算后墙/柱/坡道核心 ID 完全不变；保存为 v64 后重开逐项一致并支持 Undo/Redo；`render_view_snapshot(view={'kind':'arch_review','story':1})` 一次出四宫格（西南透视 / 1 层剖切 / 1 层带 Zone 标签平面 / 南立面玻璃与开敞带形窗）。
+
+审图工作流建议：`commit` 后先 `audit_model_geometry(profile='standard')` 清零全部 error/warning，再 `render_view_snapshot(arch_review)` 看四宫格整体，必要时补 `cutaway_axon`（看层内剖切）或 `plan`（看 Zone 标签）。以上命令均只读、无需写授权与 `--receipt`。
+
+## P7-D（v0.5.0）：AI-Native 运行时治理、多分支、`<4KB` Brief 与 Control Pack
+
+### 1. `<4KB` 冷启动摘要 `get_design_brief`（只读）
+```json
+{"method":"get_design_brief","params":{"target":{...},"expected_revision":N,"audit_profile":"standard","max_bytes":4096}}
+```
+- 典型拒绝：过期 `expected_revision` 返回 `REVISION_CONFLICT`；超预算报 `BRIEF_OVER_BUDGET`。
+- CLI 直呼：`openarchi-cli brief --file model.openarchi.json --profile standard`。
+
+### 2. 语意句柄 / Scope 护栏 / 人类锁定（`v65`）
+- SDK `0.5.0` 所有构建方法均支持可选 `semantic_key`、`scope`、`manual_lock`，并支持 `proposal.set_allowed_scopes([...])`、`proposal.tag_governance(...)` 与 `proposal.ref_semantic_key(...)`。
+- `Reference` 支持 `{"kind":"semantic_key","value":"facade.south_wall"}`；`query_model` 支持 `semantic_keys:[...]` 与 `fields` 中的 `"semantic_key"`、`"scope"`、`"manual_lock"`。
+- `set_element_governance`：按 `element_id` 或 `by_semantic_key` 读写 `semantic_key`/`scope`。Automation 强制走 `MutationPolicy::agent_default()`：试图修改 `manual_lock=true` 构件或开关 `manual_lock` 均被拒绝（`ELEMENT_MANUAL_LOCKED` / `LOCK_PERMISSION_DENIED`），越出 `allowed_scopes` 报 `SCOPE_VIOLATION`，全部携带可执行 `fix_hint`。只有桌面检查器（`human_default()`）可直接切换 `Manual lock`。
+
+### 3. 并行设计分支 `manage_branches` 与保存保护
+- 支持 `action = fork | switch | list | diff | commit | discard`：在命名分支探索修改、`diff` 预览变化与基线冲突，`commit` 原子合并回主干（若与主干新提交或 `manual_lock` 冲突，返回 `BRANCH_COMMIT_CONFLICT` 与 `fix_hint`）。
+- 当处于非 base 分支时，调用 `save_project` 会被明确拒绝 `BRANCH_NOT_BASE`（含 `fix_hint`），避免覆盖主模型文件。
+
+### 4. Control Pack 四通道对齐导出
+- `render_view_snapshot` 新增可选 `control_pack: {"output_dir": "/abs/dir", "prefix": "...", "channels": [...]}`（可省略 `output_path`），单次输出像素严格对齐的 `shaded`/`line`/`depth`/`id_mask` PNG 与完整 `legend`（含 `element_id`/`semantic_key`）。
+- CLI 直呼：`openarchi-cli control-pack --file model.openarchi.json --view perspective_3d --output-dir /abs/dir`。

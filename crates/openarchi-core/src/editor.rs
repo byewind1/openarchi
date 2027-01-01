@@ -174,11 +174,47 @@ pub struct Editor {
     /// automation policy; interactive callers may install a human policy.
     pub mutation_policy: crate::governance::MutationPolicy,
 }
+fn validate_new_story(
+    project: &crate::model::Project,
+    name: &str,
+    elevation: f64,
+) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 256 || trimmed.chars().any(char::is_control)
+    {
+        return Err("Invalid story name".into());
+    }
+    if !elevation.is_finite() || elevation.abs() > 10000. {
+        return Err("Invalid story".into());
+    }
+    if project.stories.len() >= 100 {
+        return Err("Invalid project size".into());
+    }
+    if project
+        .stories
+        .iter()
+        .any(|story| story.name.trim().eq_ignore_ascii_case(trimmed))
+    {
+        return Err("Story name already exists".into());
+    }
+    Ok(())
+}
+
 impl Editor {
     fn restore_worksheet_scope(&mut self, scope: Option<u64>) {
         let scope = scope.filter(|id| self.project.drawings.worksheet_exists(*id));
         self.project.plan_options.active_worksheet = scope;
         self.saved.plan_options.active_worksheet = scope;
+    }
+
+    /// Runtime-only overlay toggle synchronized onto both `project` and `saved`
+    /// so view toggles never mark the document dirty or trigger disk writes.
+    pub fn set_design_intent_overlays(
+        &mut self,
+        overlays: crate::view_settings::DesignIntentOverlays,
+    ) {
+        self.project.plan_options.design_intent_overlays = overlays;
+        self.saved.plan_options.design_intent_overlays = overlays;
     }
 
     pub fn switch_worksheet(&mut self, scope: Option<u64>) {
@@ -320,6 +356,26 @@ impl Editor {
         self.selection_scope = None;
         self.invalidate_derived_caches();
     }
+    /// Load a promoted branch onto base while keeping a single atomic Undo
+    /// record back to `before_base`.
+    pub fn apply_promoted_branch(&mut self, before_base: Project, after_base: Project) {
+        let was_clean = !self.dirty();
+        let delta = ProjectDelta::between(&before_base, &after_base);
+        self.project = after_base;
+        if was_clean {
+            self.saved = before_base;
+        }
+        self.undo.clear();
+        self.redo.clear();
+        if !delta.is_empty() {
+            self.undo.push(CommandRecord::from_delta(delta));
+        }
+        self.revision = self.revision.wrapping_add(1);
+        self.selected = None;
+        self.selected_ids.clear();
+        self.selection_scope = None;
+        self.invalidate_derived_caches();
+    }
     pub fn dirty(&self) -> bool {
         self.recovered_unsaved || self.saved != self.project
     }
@@ -374,6 +430,7 @@ impl Editor {
         };
         if let Err(error) = scope_check {
             self.project = before;
+            self.invalidate_derived_caches();
             self.status = error;
             return false;
         }
@@ -385,6 +442,7 @@ impl Editor {
                 && self.project.elements.iter().find(|e| e.id == old.id) != Some(old)
         }) {
             self.project = before;
+            self.invalidate_derived_caches();
             self.status = "Selection contains locked elements".into();
             return false;
         }
@@ -410,6 +468,7 @@ impl Editor {
                 && let Err(error) = Self::validate_placement(&before, element)
             {
                 self.project = before;
+                self.invalidate_derived_caches();
                 self.status = error;
                 return false;
             }
@@ -426,6 +485,7 @@ impl Editor {
                 self.status = crate::geometry_validation::compatibility_message(&d);
                 self.last_validation_diagnostic = Some(d);
                 self.project = before;
+                self.invalidate_derived_caches();
                 return false;
             }
             self.drawing_method_memory = Default::default();
@@ -605,6 +665,9 @@ impl Editor {
                     }
                 }
             }
+            ModelCommand::AddStory { name, elevation } => {
+                validate_new_story(&self.project, name, *elevation)?;
+            }
             ModelCommand::AddElement { element } => {
                 Self::validate_placement(&self.project, element)?;
             }
@@ -668,6 +731,27 @@ impl Editor {
                     elevation: current.elevation,
                 };
                 current.elevation = elevation;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::AddStory { name, elevation } => {
+                let before = ProjectHeader::capture(&self.project);
+                let id = self
+                    .project
+                    .stories
+                    .iter()
+                    .map(|story| story.id)
+                    .max()
+                    .map_or(0, |id| id.saturating_add(1));
+                inverse = ModelCommand::ChangeSet;
+                self.project.stories.push(crate::model::Story {
+                    id,
+                    name: name.trim().to_owned(),
+                    elevation,
+                });
                 let after = ProjectHeader::capture(&self.project);
                 if before != after {
                     delta.before_header = Some(Box::new(before));
@@ -939,6 +1023,7 @@ impl Editor {
                 };
                 if let Some(mut plan) = plan {
                     plan.active_worksheet = self.project.plan_options.active_worksheet;
+                    plan.design_intent_overlays = self.project.plan_options.design_intent_overlays;
                     self.project.plan_options = plan;
                 }
                 if let Some(design) = design {
@@ -1048,6 +1133,47 @@ impl Editor {
                     delta.after_header = Some(Box::new(after));
                 }
                 inverse = ModelCommand::ChangeSet;
+            }
+            ModelCommand::SetProgramGraph { graph } => {
+                graph.validate()?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetProgramGraph {
+                    graph: self.project.program_graph.clone(),
+                };
+                self.project.program_graph = graph;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetDesignLocks { locks } => {
+                locks.validate()?;
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetDesignLocks {
+                    locks: self.project.design_locks.clone(),
+                };
+                self.project.design_locks = locks;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
+            }
+            ModelCommand::SetSiteConstraints { constraints } => {
+                if let Some(sc) = &constraints {
+                    sc.validate()?;
+                }
+                let before = ProjectHeader::capture(&self.project);
+                inverse = ModelCommand::SetSiteConstraints {
+                    constraints: self.project.site_constraints.clone(),
+                };
+                self.project.site_constraints = constraints;
+                let after = ProjectHeader::capture(&self.project);
+                if before != after {
+                    delta.before_header = Some(Box::new(before));
+                    delta.after_header = Some(Box::new(after));
+                }
             }
             ModelCommand::ApplySiteBoundary { proposal } => {
                 let before = self.project.clone();
@@ -1399,6 +1525,8 @@ impl Editor {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape,
         };
         element.name = format!("{} {:03}", element.kind(), element.id);
@@ -2281,6 +2409,8 @@ impl Editor {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: Shape::Opening {
                 host_wall: host.id,
                 kind,
@@ -2826,6 +2956,7 @@ impl Editor {
         }
         if let Err(error) = self.project.validate() {
             self.project = before;
+            self.invalidate_derived_caches();
             return Err(error);
         }
         if !self.commit_checked(before) {
@@ -3028,6 +3159,81 @@ impl Editor {
         }
     }
 
+    /// Commit a fully validated candidate `Project` as one single undoable
+    /// transaction (used by OADP atomic `$ref` batch execution).
+    pub fn apply_atomic_project(&mut self, next: Project) -> Result<(), String> {
+        let before = self.project.clone();
+        self.project = next;
+        if self.commit_checked(before) {
+            Ok(())
+        } else {
+            Err(self.status.clone())
+        }
+    }
+
+    /// Governed update of `project.program_graph` as one undoable transaction.
+    pub fn set_program_graph(
+        &mut self,
+        policy: &crate::governance::MutationPolicy,
+        graph: crate::program::ProgramGraph,
+    ) -> Result<(), crate::governance::GovernanceError> {
+        let cmd = ModelCommand::SetProgramGraph { graph };
+        crate::governance::check_command_governance(&self.project, &cmd, policy)?;
+        let prev = std::mem::replace(&mut self.mutation_policy, policy.clone());
+        let res = self.apply(cmd);
+        self.mutation_policy = prev;
+        res.map(|_| ()).map_err(|msg| {
+            crate::governance::GovernanceError::new(
+                "PROGRAM_GRAPH_INVALID",
+                msg,
+                None,
+                "Fix the reported ProgramGraph validation error and retry",
+            )
+        })
+    }
+
+    /// Governed update of `project.design_locks` as one undoable transaction.
+    pub fn set_design_locks(
+        &mut self,
+        policy: &crate::governance::MutationPolicy,
+        locks: crate::governance::DesignLockSet,
+    ) -> Result<(), crate::governance::GovernanceError> {
+        let cmd = ModelCommand::SetDesignLocks { locks };
+        crate::governance::check_command_governance(&self.project, &cmd, policy)?;
+        let prev = std::mem::replace(&mut self.mutation_policy, policy.clone());
+        let res = self.apply(cmd);
+        self.mutation_policy = prev;
+        res.map(|_| ()).map_err(|msg| {
+            crate::governance::GovernanceError::new(
+                "DESIGN_LOCK_INVALID",
+                msg,
+                None,
+                "Fix the reported DesignLockSet validation error and retry",
+            )
+        })
+    }
+
+    /// Governed update of `project.site_constraints` as one undoable transaction.
+    pub fn set_site_constraints(
+        &mut self,
+        policy: &crate::governance::MutationPolicy,
+        constraints: Option<crate::site::SiteConstraints>,
+    ) -> Result<(), crate::governance::GovernanceError> {
+        let cmd = ModelCommand::SetSiteConstraints { constraints };
+        crate::governance::check_command_governance(&self.project, &cmd, policy)?;
+        let prev = std::mem::replace(&mut self.mutation_policy, policy.clone());
+        let res = self.apply(cmd);
+        self.mutation_policy = prev;
+        res.map(|_| ()).map_err(|msg| {
+            crate::governance::GovernanceError::new(
+                "SITE_CONSTRAINTS_INVALID",
+                msg,
+                None,
+                "Fix the reported SiteConstraints validation error and retry",
+            )
+        })
+    }
+
     pub fn undo(&mut self) {
         let policy = self.mutation_policy.clone();
         if let Err(e) = self.undo_with_policy(&policy) {
@@ -3070,6 +3276,7 @@ impl Editor {
             self.anchor = None;
         }
         let scope = self.project.plan_options.active_worksheet;
+        let overlays = self.project.plan_options.design_intent_overlays;
         let candidate = self.history_candidate_context();
         if let Some(record) = self.undo.pop() {
             let selected = self.ordered_selection_ids();
@@ -3096,6 +3303,7 @@ impl Editor {
             self.status = "Undo".into();
         }
         self.restore_worksheet_scope(scope);
+        self.set_design_intent_overlays(overlays);
         Ok(())
     }
     pub fn redo(&mut self) {
@@ -3138,6 +3346,7 @@ impl Editor {
             self.anchor = None;
         }
         let scope = self.project.plan_options.active_worksheet;
+        let overlays = self.project.plan_options.design_intent_overlays;
         let candidate = self.history_candidate_context();
         if let Some(record) = self.redo.pop() {
             let selected = self.ordered_selection_ids();
@@ -3161,6 +3370,7 @@ impl Editor {
             self.status = "Redo".into();
         }
         self.restore_worksheet_scope(scope);
+        self.set_design_intent_overlays(overlays);
         Ok(())
     }
     fn history_candidate_context(&self) -> (Option<String>, Option<u32>) {
@@ -3817,6 +4027,7 @@ impl Editor {
         }
         if let Err(error) = self.project.validate() {
             self.project = before;
+            self.invalidate_derived_caches();
             return Err(error);
         }
         if !self.commit_checked(before) {
@@ -4010,6 +4221,7 @@ impl Editor {
         if self.project != before {
             if let Err(error) = self.project.validate() {
                 self.project = before;
+                self.invalidate_derived_caches();
                 self.status = error;
                 return;
             }
@@ -4030,6 +4242,7 @@ impl Editor {
         }
         if let Err(err) = self.project.validate() {
             self.project = before;
+            self.invalidate_derived_caches();
             return Err(err);
         }
         self.commit(before);
@@ -4152,6 +4365,8 @@ mod command_tests {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: Shape::Wall {
                 start: Point::new(x, 0.),
                 end: Point::new(x + 2., 0.),

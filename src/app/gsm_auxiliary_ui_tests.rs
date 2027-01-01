@@ -51,6 +51,8 @@ mod auxiliary_library_display {
                 entry("FailedBed", Some(true), Some("GDL_PARAMETER_ERROR")),
                 entry("UnknownMacro", None, Some("INVALID_GSM_XML")),
             ],
+
+            resident: Default::default(),
         });
         app.gsm_ui.catalogue = Some(catalogue.clone());
         *app.host.gsm_catalogue.lock().unwrap() = Some(catalogue);

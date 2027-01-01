@@ -41,6 +41,7 @@ fn main() {
         parsed: blob,
         linked_path: path.into(),
         report: report.clone(),
+        layer_mapping: Default::default(),
         data: Some(Arc::new(reload)),
         load_error: None,
     });

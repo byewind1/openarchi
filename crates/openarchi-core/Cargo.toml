@@ -34,6 +34,7 @@ scraper = { version = "=0.29.0", default-features = false }
 svg2pdf = { version = "=0.13.0", default-features = false, features = ["text"] }
 pdf-writer = "=0.12.1"
 resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
+zstd = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"

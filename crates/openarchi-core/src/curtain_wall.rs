@@ -29,6 +29,18 @@ pub struct FrameSection {
     /// Depth perpendicular to the reference elevation plane, centred on it.
     pub depth_m: f64,
 }
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerMullion {
+    /// Standard boundary frames at both ends (legacy behavior).
+    #[default]
+    None,
+    /// No corner posts; end glass panels run to the mitered seam.
+    MiterGlass,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CurtainWallSpec {
@@ -60,6 +72,13 @@ pub struct CurtainWallSpec {
     /// Optional exact circular arc for the baseline; None is a straight wall.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arc: Option<crate::model::ArcSegment>,
+    /// Corner post treatment: `none` keeps standard end frames; `miter_glass`
+    /// omits end posts so glazing panels meet at the corner seam.
+    #[serde(default, skip_serializing_if = "corner_mullion_is_default")]
+    pub corner_mullion: CornerMullion,
+}
+fn corner_mullion_is_default(value: &CornerMullion) -> bool {
+    *value == CornerMullion::None
 }
 impl Default for CurtainWallSpec {
     fn default() -> Self {
@@ -86,6 +105,7 @@ impl Default for CurtainWallSpec {
             frame_surface: None,
             panel_surface: None,
             arc: None,
+            corner_mullion: CornerMullion::None,
         }
     }
 }
@@ -330,16 +350,26 @@ impl CurtainWallSpec {
         }
         let columns = self.column_count as usize;
         let rows = self.row_count as usize;
-        if 4 + columns - 1 + rows - 1 + columns * rows > MAX_COMPONENTS {
+        let boundary_components = if self.corner_mullion == CornerMullion::MiterGlass {
+            2
+        } else {
+            4
+        };
+        if boundary_components + columns - 1 + rows - 1 + columns * rows > MAX_COMPONENTS {
             return Err("Curtain wall component budget exceeded".into());
         }
         let (length, _) = self.span()?;
+        let horizontal_boundary = if self.corner_mullion == CornerMullion::MiterGlass {
+            0.0
+        } else {
+            self.boundary_frame.width_m
+        };
         for i in 0..self.column_count {
             let [a, b] = clear_interval(
                 i,
                 self.column_count,
                 length,
-                self.boundary_frame.width_m,
+                horizontal_boundary,
                 self.mullion.width_m,
             );
             if b - a <= MIN_CLEAR_SIZE_M {
@@ -487,15 +517,24 @@ impl CurtainWallSpec {
             });
             Ok(())
         };
-        for (side, rect) in [
-            (BoundarySide::Start, [0., 0., b, self.height]),
-            (BoundarySide::End, [length - b, 0., length, self.height]),
+        let mut boundary_parts = vec![
             (BoundarySide::Bottom, [0., 0., length, b]),
             (
                 BoundarySide::Top,
                 [0., self.height - b, length, self.height],
             ),
-        ] {
+        ];
+        if self.corner_mullion == CornerMullion::None {
+            boundary_parts.push((BoundarySide::Start, [0., 0., b, self.height]));
+            boundary_parts.push((BoundarySide::End, [length - b, 0., length, self.height]));
+        }
+        boundary_parts.sort_by_key(|(side, _)| match side {
+            BoundarySide::Start => 0,
+            BoundarySide::End => 1,
+            BoundarySide::Bottom => 2,
+            BoundarySide::Top => 3,
+        });
+        for (side, rect) in boundary_parts {
             add(
                 ComponentKind::Boundary { side },
                 rect,
@@ -522,8 +561,18 @@ impl CurtainWallSpec {
         }
         for column in 0..self.column_count {
             for row in 0..self.row_count {
-                let [x0, x1] =
-                    clear_interval(column, self.column_count, length, b, self.mullion.width_m);
+                let horizontal_boundary = if self.corner_mullion == CornerMullion::MiterGlass {
+                    0.0
+                } else {
+                    b
+                };
+                let [x0, x1] = clear_interval(
+                    column,
+                    self.column_count,
+                    length,
+                    horizontal_boundary,
+                    self.mullion.width_m,
+                );
                 let [z0, z1] =
                     clear_interval(row, self.row_count, self.height, b, self.transom.width_m);
                 add(
@@ -711,6 +760,52 @@ mod tests {
         );
         // Invalid zero direction errors rather than silently returning None.
         assert!(snap.ray_hit(V::ZERO, V::ZERO).is_err());
+    }
+
+    #[test]
+    fn miter_glass_corner_mullion_removes_end_posts_and_extends_edge_glazing() {
+        let legacy = CurtainWallSpec::default();
+        let legacy_snap = legacy.snapshot(0.).unwrap();
+        assert_eq!(legacy_snap.frame_count(), 7);
+        assert!(legacy_snap.components.iter().any(|c| matches!(
+            c.kind,
+            ComponentKind::Boundary {
+                side: BoundarySide::Start | BoundarySide::End
+            }
+        )));
+        let mut miter = CurtainWallSpec::default();
+        miter.corner_mullion = CornerMullion::MiterGlass;
+        let snap = miter.snapshot(0.).unwrap();
+        assert_eq!(snap.frame_count(), 5);
+        assert_eq!(snap.panel_count(), 6);
+        assert!(snap.components.iter().all(|c| !matches!(
+            c.kind,
+            ComponentKind::Boundary {
+                side: BoundarySide::Start | BoundarySide::End
+            }
+        )));
+        // End panels run to the mitered seam instead of stopping at end posts.
+        assert!(snap.panel_area_m2 > legacy_snap.panel_area_m2);
+        let end_panel = snap
+            .components
+            .iter()
+            .find(|c| matches!(c.kind, ComponentKind::Panel { column: 0, row: 0 }))
+            .unwrap();
+        assert_eq!(end_panel.local_rect_m[0], 0.0);
+        let last_panel = snap
+            .components
+            .iter()
+            .find(|c| matches!(c.kind, ComponentKind::Panel { row: 0, .. } if c.local_rect_m[2] > 5.99))
+            .unwrap();
+        assert!((last_panel.local_rect_m[2] - 6.0).abs() < 1e-9);
+        let value = serde_json::to_value(&miter).unwrap();
+        assert_eq!(value["corner_mullion"], "miter_glass");
+        let round: CurtainWallSpec = serde_json::from_value(value).unwrap();
+        assert_eq!(round, miter);
+        let legacy_value = serde_json::to_value(&legacy).unwrap();
+        assert!(legacy_value.get("corner_mullion").is_none());
+        let round_legacy: CurtainWallSpec = serde_json::from_value(legacy_value).unwrap();
+        assert_eq!(round_legacy.corner_mullion, CornerMullion::None);
     }
 
     #[test]

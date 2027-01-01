@@ -152,6 +152,9 @@ fn synthetic_project() -> Project {
             min: Point::new(0.0, 0.0),
             max: Point::new(10.0, 6.0),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     project
@@ -182,6 +185,9 @@ fn synthetic_project() -> Project {
             min: Point::new(0.0, 0.0),
             max: Point::new(6.0, 4.0),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     rename(&mut project, upper_slab, "二层楼板");
@@ -255,6 +261,7 @@ fn synthetic_project() -> Project {
                 slab_thickness: 0.10,
                 handrail_height: 1.0,
                 kind: openarchi_core::stairs::StairKind::Straight,
+                bottom_offset: 0.0,
             },
         },
     );
@@ -351,6 +358,8 @@ fn synthetic_project() -> Project {
                 bottom_offset: 0.0,
                 deformation: vec![],
                 polyhedron: None,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -1272,4 +1281,47 @@ fn split_top_level_commas(input: &str) -> Vec<String> {
     }
     out.push(current.trim().to_string());
     out
+}
+
+#[test]
+fn ifc4_handoff_property_sets_receipt_and_determinism() {
+    let mut project = Project::default();
+    let wall_ext = project.add(
+        0,
+        Material::Concrete,
+        Shape::Wall {
+            start: Point::new(0.0, 0.0),
+            end: Point::new(6.0, 0.0),
+            thickness: 0.24,
+            height: 3.0,
+        },
+    );
+    let el = project
+        .elements
+        .iter_mut()
+        .find(|e| e.id == wall_ext)
+        .unwrap();
+    el.semantic_key = Some("cmp.ext.south".into());
+    el.scope = Some("compiled".into());
+    el.compiled_from = Some(openarchi_core::model::CompiledFrom {
+        zone_keys: vec!["zone.lobby".into()],
+        edge_id: "ext:zone.lobby:S:0:0..6000".into(),
+    });
+    let out1 = export_project_to_ifc4(&project, &IfcExportOptions::default()).unwrap();
+    let out2 = export_project_to_ifc4(&project, &IfcExportOptions::default()).unwrap();
+    assert_eq!(
+        out1.text, out2.text,
+        "repeated export must be byte-identical"
+    );
+    assert!(out1.receipt.validation_passed);
+    assert!(out1.receipt.handoff_notice.contains("not a statutory"));
+    assert!(out1.receipt.audit_score <= 100);
+    assert!(out1.text.contains("Pset_WallCommon"));
+    assert!(out1.text.contains("OpenArchi_DesignIntent"));
+    assert!(out1.text.contains("IFCRELDEFINESBYPROPERTIES"));
+    assert!(out1.text.contains("'IsExternal'"));
+    assert!(out1.text.contains("'LoadBearing'"));
+    assert!(out1.text.contains("'semantic_key'"));
+    assert!(out1.text.contains("'compiled_from'"));
+    validate_ifc4_text(&out1.text).expect("valid IFC4 with property sets");
 }

@@ -10,6 +10,9 @@ fn context_open_cancel_preserves_document_and_right_click_selects_target() {
                 min: Point::new(0., 0.),
                 max: Point::new(2., 2.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         app.host.document.editor.set_selection(vec![]);

@@ -49,6 +49,8 @@ fn host() -> ApplicationHost {
                 ]],
                 height: 6.,
                 bottom_offset: 0.5,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -314,7 +316,7 @@ fn native_project_job_history_roundtrip_relocation_missing_provider_and_undo() {
     let file = folder.join("project.json");
     storage::save_document(&snapshot, &file, &identity.project_id).unwrap();
     let raw = std::fs::read(&file).unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    let json: serde_json::Value = openarchi_core::storage::load_json_value(&file).unwrap();
     assert_eq!(json["schema_version"], 15);
     let moved = r.join("relocated");
     std::fs::rename(folder, &moved).unwrap();
@@ -392,7 +394,7 @@ fn saved_job_archive_identity_version_bad_data_and_failed_save_preserve_original
     let original = std::fs::read(&file).unwrap();
     let base = storage::FileVersion::read(&file).unwrap();
     for field in ["schema_version", "_openarchi_document_id", "result"] {
-        let mut raw: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let mut raw: serde_json::Value = openarchi_core::storage::load_json_value(&file).unwrap();
         match field {
             "schema_version" => raw[field] = 14.into(),
             "_openarchi_document_id" => raw[field] = storage::new_document_identity().into(),
@@ -409,12 +411,14 @@ fn saved_job_archive_identity_version_bad_data_and_failed_save_preserve_original
     }
     assert!(storage::save_document(&p, &file, &storage::new_document_identity()).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), original);
-    let mut oversized = p.clone();
-    oversized.name = "x".repeat(storage::MAX_PROJECT_BYTES as usize);
-    assert!(
-        storage::save_document_if_unchanged(&oversized, &file, &base, pid)
-            .unwrap_err()
-            .contains("32 MB")
+    // Sparse oversized input asserts the shared storage size-error path without
+    // allocating a 256 MB project string in memory.
+    let oversized_path = r.join("oversized-sparse.json");
+    let sparse = std::fs::File::create(&oversized_path).unwrap();
+    sparse.set_len(storage::MAX_PROJECT_BYTES + 1).unwrap();
+    assert_eq!(
+        storage::load(&oversized_path).unwrap_err(),
+        "Project exceeds 1 GB limit"
     );
     assert_eq!(std::fs::read(&file).unwrap(), original);
     assert_eq!(p.job_archive.records()[0].bundle, b);

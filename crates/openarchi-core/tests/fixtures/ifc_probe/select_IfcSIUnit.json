@@ -1,0 +1,52 @@
+{
+  "query": "IfcSIUnit",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 4,
+  "entities": [
+    {
+      "id": 1,
+      "type": "IfcSIUnit",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "UnitType": "LENGTHUNIT",
+        "Prefix": null,
+        "Name": "METRE"
+      }
+    },
+    {
+      "id": 2,
+      "type": "IfcSIUnit",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "UnitType": "AREAUNIT",
+        "Prefix": null,
+        "Name": "SQUARE_METRE"
+      }
+    },
+    {
+      "id": 3,
+      "type": "IfcSIUnit",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "UnitType": "VOLUMEUNIT",
+        "Prefix": null,
+        "Name": "CUBIC_METRE"
+      }
+    },
+    {
+      "id": 4,
+      "type": "IfcSIUnit",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "UnitType": "PLANEANGLEUNIT",
+        "Prefix": null,
+        "Name": "RADIAN"
+      }
+    }
+  ]
+}

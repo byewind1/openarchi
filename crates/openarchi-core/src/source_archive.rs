@@ -4,8 +4,8 @@ use std::{
     io::{Cursor, Read},
 };
 pub fn open(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, String> {
-    if bytes.len() > 32 * 1024 * 1024 {
-        return Err("Source archive exceeds 32 MiB".into());
+    if bytes.len() as u64 > crate::storage::MAX_PROJECT_BYTES {
+        return Err("Source archive exceeds 1 GiB".into());
     }
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     if archive.len() > 5000 {

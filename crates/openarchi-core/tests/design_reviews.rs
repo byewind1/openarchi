@@ -45,6 +45,8 @@ fn seed(name: &str, x: f64, height: f64) -> intent::MassSeed {
             holes: vec![],
             height,
             bottom_offset: 0.,
+            exclude_from_gfa: false,
+            imported_open_surface: false,
         },
         material: Material::Plaster,
     }

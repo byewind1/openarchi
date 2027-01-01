@@ -1,0 +1,501 @@
+{
+  "query": "IfcPropertySet",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 29,
+  "entities": [
+    {
+      "id": 37,
+      "type": "IfcPropertySet",
+      "global_id": "2Ti99IshVn6LQTHtc6R3BC",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 35
+          },
+          {
+            "id": 36
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 47,
+      "type": "IfcPropertySet",
+      "global_id": "2v54jJPPxRIK$kDwNCX$Df",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 45
+          },
+          {
+            "id": 46
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 57,
+      "type": "IfcPropertySet",
+      "global_id": "1Ymng8TAc_FteiGk61eEeb",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 55
+          },
+          {
+            "id": 56
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 67,
+      "type": "IfcPropertySet",
+      "global_id": "2JROWVqP8ZC5l8_RTLMxUi",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 65
+          },
+          {
+            "id": 66
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 77,
+      "type": "IfcPropertySet",
+      "global_id": "309x1IvK80o5y1s_MSNVpn",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 75
+          },
+          {
+            "id": 76
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 87,
+      "type": "IfcPropertySet",
+      "global_id": "0b2eproG2ue$hRchCn9Qk4",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 85
+          },
+          {
+            "id": 86
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 97,
+      "type": "IfcPropertySet",
+      "global_id": "0$gd9ByVslQm4GUANBmBxp",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 95
+          },
+          {
+            "id": 96
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 107,
+      "type": "IfcPropertySet",
+      "global_id": "050IwdVsa7EGrRGrbwHQLj",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 105
+          },
+          {
+            "id": 106
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 117,
+      "type": "IfcPropertySet",
+      "global_id": "37qG5M9Z1nQuD$HhH3Q84q",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 115
+          },
+          {
+            "id": 116
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 127,
+      "type": "IfcPropertySet",
+      "global_id": "13ItZp4wLUnIcia1QT9k3j",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 125
+          },
+          {
+            "id": 126
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 137,
+      "type": "IfcPropertySet",
+      "global_id": "0a3ltaGb9sWT5F50Yg5sDh",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 135
+          },
+          {
+            "id": 136
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 147,
+      "type": "IfcPropertySet",
+      "global_id": "3M7wgKjLJDoDAxUXmcGU0t",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 145
+          },
+          {
+            "id": 146
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 166,
+      "type": "IfcPropertySet",
+      "global_id": "2us00g82wWYJXg_aD5hJPx",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 164
+          },
+          {
+            "id": 165
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 176,
+      "type": "IfcPropertySet",
+      "global_id": "3d9dDx4LX22Nb6Gi6vQigj",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 174
+          },
+          {
+            "id": 175
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 186,
+      "type": "IfcPropertySet",
+      "global_id": "2ynoWtdJOW0YyF2pbppIvx",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 184
+          },
+          {
+            "id": 185
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 196,
+      "type": "IfcPropertySet",
+      "global_id": "1cw29L4e_uZRnY2dJasJaJ",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 194
+          },
+          {
+            "id": 195
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 206,
+      "type": "IfcPropertySet",
+      "global_id": "05LmOpFebR00k_ZxZ8Dwzs",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 204
+          },
+          {
+            "id": 205
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 216,
+      "type": "IfcPropertySet",
+      "global_id": "1ZLdUM2X1neSaXl64YlH1o",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 214
+          },
+          {
+            "id": 215
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 226,
+      "type": "IfcPropertySet",
+      "global_id": "3DxGO0hlAWqvZ4GQXU2qBS",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 224
+          },
+          {
+            "id": 225
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 236,
+      "type": "IfcPropertySet",
+      "global_id": "1j5rHPdKjBy6RQUHu25gK2",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 234
+          },
+          {
+            "id": 235
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 246,
+      "type": "IfcPropertySet",
+      "global_id": "1StW13UVne8UISgjeVON74",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 244
+          },
+          {
+            "id": 245
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 256,
+      "type": "IfcPropertySet",
+      "global_id": "0e77Up0JQ3JP1nznA$b4zE",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 254
+          },
+          {
+            "id": 255
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 278,
+      "type": "IfcPropertySet",
+      "global_id": "0P68XNq1P0kqVlcV5yByHu",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 276
+          },
+          {
+            "id": 277
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 288,
+      "type": "IfcPropertySet",
+      "global_id": "1fC3Jq2Z8o4f$T4GFQctGx",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 286
+          },
+          {
+            "id": 287
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 298,
+      "type": "IfcPropertySet",
+      "global_id": "1$iY5pY6n8Z6RpeJAF6ouA",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 296
+          },
+          {
+            "id": 297
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 314,
+      "type": "IfcPropertySet",
+      "global_id": "1CrEywBijyNe62j3OhKag0",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 312
+          },
+          {
+            "id": 313
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 324,
+      "type": "IfcPropertySet",
+      "global_id": "3HkCOUwfPCwCDCIJGzLZDK",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 322
+          },
+          {
+            "id": 323
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 334,
+      "type": "IfcPropertySet",
+      "global_id": "0UjYpSashaKh33KUrvg_oU",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 332
+          },
+          {
+            "id": 333
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    },
+    {
+      "id": 344,
+      "type": "IfcPropertySet",
+      "global_id": "0rpQCg7E4CYbNaVsHmrm2X",
+      "name": "Pset_WallCommon",
+      "values": {
+        "HasProperties": [
+          {
+            "id": 342
+          },
+          {
+            "id": 343
+          }
+        ],
+        "Name": "Pset_WallCommon"
+      }
+    }
+  ]
+}

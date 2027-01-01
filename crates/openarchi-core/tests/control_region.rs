@@ -115,6 +115,8 @@ fn mass(p: &mut Project, x: f64, y: f64) -> u64 {
                 holes: vec![],
                 height: 3.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     )

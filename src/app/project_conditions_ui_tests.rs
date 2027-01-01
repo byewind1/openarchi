@@ -150,8 +150,7 @@ mod project_conditions_product_path {
         if let Some(source) = supplied {
             let target = root.join(source.file_name().unwrap());
             std::fs::copy(source, &target).unwrap();
-            let p: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+            let p = storage::load_json_value(source).unwrap();
             for page in p["drawings"]["pages"].as_array().into_iter().flatten() {
                 let rel = std::path::PathBuf::from(page["path"].as_str().unwrap());
                 assert!(
@@ -1106,8 +1105,7 @@ mod project_conditions_product_path {
             assert!(app.file_action.is_none());
             assert_eq!(Editor::from_stored_document(&path).unwrap().project, saved);
             assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap())
-                    .unwrap()["schema_version"],
+                storage::load_json_value(&path).unwrap()["schema_version"],
                 24
             );
             press(&ctx, &mut app, "Continue designing");

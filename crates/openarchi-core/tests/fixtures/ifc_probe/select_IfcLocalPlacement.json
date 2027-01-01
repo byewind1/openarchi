@@ -1,0 +1,90 @@
+{
+  "query": "IfcLocalPlacement",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 6,
+  "entities": [
+    {
+      "id": 11,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": null,
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": {
+          "id": 11
+        },
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": {
+          "id": 12
+        },
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": {
+          "id": 12
+        },
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": {
+          "id": 12
+        },
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "IfcLocalPlacement",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "PlacementRelTo": {
+          "id": 12
+        },
+        "RelativePlacement": {
+          "id": 10
+        }
+      }
+    }
+  ]
+}

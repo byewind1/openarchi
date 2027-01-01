@@ -269,6 +269,8 @@ BLOCK 2,1,1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,2,1]]></Script_2D></Symb
         semantic_key: None,
         manual_lock: false,
         scope: None,
+        compiled_from: None,
+        manual_override: false,
         shape: Shape::GsmObject {
             spec: Box::new(spec),
         },

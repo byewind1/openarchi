@@ -66,7 +66,7 @@ def ids_of(provenance):
 
 
 target = invoke(['target'])['target']
-assert script('capabilities')['sdk_version'] == '0.4.0'
+assert script('capabilities')['sdk_version'] == '0.5.0'
 
 # Module A: structural grid + column grid.
 run_a1, prov_a1 = commit_run('run-a', 'tests/tooling/m3_module_a.py', snapshot('snap-a1.json'))

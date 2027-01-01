@@ -137,6 +137,9 @@ fn fixture() -> (Project, BTreeMap<&'static str, u64>) {
                 min: p(55., 0.),
                 max: p(59., 3.),
                 thickness: 0.25,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         ),
         (

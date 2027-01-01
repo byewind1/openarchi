@@ -494,6 +494,118 @@ pub fn derive_into(
     g.mass_faces = Some(faces);
     super::deformation::finish_geometry(spec, base, g, false)
 }
+/// Open-surface branch for explicitly marked imported sheets
+/// (`ConceptMassSpec::imported_open_surface`). Reuses the same `patches()`
+/// coplanar triangulation, edges and `mass_faces` as `derive_into`, but makes
+/// no closed-shell, positive-volume or self-intersection claim: volume is 0,
+/// `volume_source` is `OpenSurface`. The native closed-shell contract in
+/// `deformation::finish_geometry` is untouched.
+pub fn derive_open_into(
+    spec: &ConceptMassSpec,
+    base: f64,
+    g: &mut crate::slab_geometry::DerivedSlab,
+) -> Result<(), String> {
+    use crate::derived_geometry::VolumeSource;
+    let p = spec
+        .polyhedron
+        .as_ref()
+        .ok_or("Invalid concept mass face")?;
+    let mut faces = p.patches()?;
+    for f in &mut faces {
+        for q in f
+            .outer
+            .iter_mut()
+            .chain(f.holes.iter_mut().flatten())
+            .chain(f.triangles.iter_mut().flatten())
+        {
+            q.z += base;
+        }
+    }
+    g.polyhedral = true;
+    g.caps = faces.iter().flat_map(|f| f.triangles.clone()).collect();
+    g.sides.clear();
+    let mut edges = BTreeMap::new();
+    for f in &faces {
+        for [a, b] in f.edges() {
+            edges.entry(edge_key(a, b)).or_insert([a, b]);
+        }
+    }
+    g.edges = edges.into_values().collect();
+    let mut lo = V::splat(f64::INFINITY);
+    let mut hi = V::splat(f64::NEG_INFINITY);
+    for triangle in &g.caps {
+        for q in triangle {
+            if !q.is_finite() || q.abs().max_element() >= 100000. {
+                return Err("Invalid concept mass deformation".into());
+            }
+            lo = lo.min(*q);
+            hi = hi.max(*q);
+        }
+    }
+    if g.caps.is_empty() || !(lo.is_finite() && hi.is_finite()) {
+        return Err("Invalid concept mass deformation".into());
+    }
+    g.authored_vertices = Some(
+        p.vertices
+            .iter()
+            .map(|q| V::from_array(*q) + V::Z * base)
+            .collect(),
+    );
+    g.bounds = [lo, hi];
+    g.volume_m3 = 0.;
+    g.sampled_volume_m3 = 0.;
+    g.volume_source = VolumeSource::OpenSurface;
+    // Display-only plan projection: the union of the displayed triangles. A
+    // sheet has no authoritative footprint and is excluded from GFA.
+    use geo::{Area, BooleanOps, Coord, LineString, MultiPolygon, Polygon};
+    let mut projection = MultiPolygon::new(vec![]);
+    for t in &g.caps {
+        let a = Point::new(t[0].x, t[0].y);
+        let b = Point::new(t[1].x, t[1].y);
+        let c = Point::new(t[2].x, t[2].y);
+        if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() < 1e-10 {
+            continue;
+        }
+        let polygon = Polygon::new(
+            LineString::new(vec![
+                Coord { x: a.x, y: a.y },
+                Coord { x: b.x, y: b.y },
+                Coord { x: c.x, y: c.y },
+                Coord { x: a.x, y: a.y },
+            ]),
+            vec![],
+        );
+        projection = projection.union(&polygon);
+    }
+    g.plan_area_m2 = projection.unsigned_area();
+    g.plan_paths = projection
+        .0
+        .iter()
+        .flat_map(|poly| std::iter::once(poly.exterior()).chain(poly.interiors()))
+        .map(|ring| {
+            let mut points: Vec<Point> = Vec::new();
+            for p in &ring.0[..ring.0.len() - 1] {
+                let p = Point::new(p.x, p.y);
+                if points.last().is_none_or(|q| q.distance(p) >= 1e-6) {
+                    points.push(p);
+                }
+            }
+            if points.len() > 1 && points[0].distance(*points.last().unwrap()) < 1e-6 {
+                points.pop();
+            }
+            points
+        })
+        .collect();
+    g.plan_triangles = projection
+        .0
+        .iter()
+        .flat_map(crate::derived_geometry::triangulate_with_boundary)
+        .map(|t| t.map(|p| Point::new(p.x, p.y)))
+        .collect();
+    g.mass_faces = Some(faces);
+    Ok(())
+}
+
 fn finish(source: &Element, mut p: Polyhedron) -> Result<Element, String> {
     p.canonicalize()?;
     let Shape::ConceptMass { spec } = &source.shape else {

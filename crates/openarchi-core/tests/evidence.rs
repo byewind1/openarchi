@@ -241,8 +241,7 @@ fn host_receipt_undo_reopen_and_native_version_marker_preserve_legacy_documents(
     let path = f.0.join("model.json");
     storage::save_document(&after, &path, host.document.editor.project_identity()).unwrap();
     assert_eq!(Editor::from_stored_document(&path).unwrap().project, after);
-    let mut value: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let mut value: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(value["schema_version"], 5);
     for version in 1..=4 {
         value["schema_version"] = serde_json::json!(version);

@@ -225,25 +225,8 @@ impl AtelierApp {
                             });
                             ui.separator();
                             ui.menu_button(self.language.translate("Interoperability"), |ui| {
-                                if let Some(command) = Self::preview_menu_items(
-                                    ui,
-                                    self.language,
-                                    &[
-                                        "Merge…",
-                                        "IFC Project Manager…",
-                                        "IFC Translators…",
-                                        "Import / Export IFC…",
-                                        "SAF Translators…",
-                                        "DXF-DWG Translation Setup…",
-                                        "Classifications & Properties…",
-                                        "Import Point Cloud…",
-                                        "Place Mesh from Survey Data…",
-                                        "Grasshopper Connection…",
-                                        "Bimplus Connection…",
-                                    ],
-                                ) {
-                                    self.open_command_preview(command);
-                                }
+                                let ctx = ui.ctx().clone();
+                                self.render_interop_menu(ui, self.language, &ctx);
                             });
                             ui.menu_button(self.language.translate("External Content"), |ui| {
                                 self.external_content_menu(ui);
@@ -594,11 +577,7 @@ impl AtelierApp {
                                 }
                             });
                             ui.menu_button(self.language.translate("3D View Options"), |ui| {
-                                for style in [
-                                    crate::view_settings::Model3dStyle::Wireframe,
-                                    crate::view_settings::Model3dStyle::Shaded,
-                                    crate::view_settings::Model3dStyle::ShadedWithEdges,
-                                ] {
+                                for style in crate::view_settings::Model3dStyle::ALL {
                                     if ui
                                         .selectable_label(
                                             self.host
@@ -619,6 +598,45 @@ impl AtelierApp {
                                         ui.close();
                                     }
                                 }
+                                let style = self
+                                    .host
+                                    .document
+                                    .editor
+                                    .project
+                                    .plan_options
+                                    .model_3d_style;
+                                let width_enabled = style.supports_line_width();
+                                let current = if width_enabled {
+                                    self.host
+                                        .document
+                                        .editor
+                                        .project
+                                        .plan_options
+                                        .line_width_px
+                                } else {
+                                    crate::view_settings::LINE_WIDTH_MIN_PX
+                                };
+                                ui.add_enabled_ui(width_enabled, |ui| {
+                                    ui.menu_button(self.language.translate("Line Width"), |ui| {
+                                        for width_px in crate::view_settings::LINE_WIDTH_PX_OPTIONS
+                                        {
+                                            if ui
+                                                .selectable_label(
+                                                    current == width_px,
+                                                    self.language.translate(
+                                                        crate::view_settings::line_width_px_label(
+                                                            width_px,
+                                                        ),
+                                                    ),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.apply_line_width_px(width_px);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                });
                                 ui.separator();
                                 for option in [
                                     "Projection Settings…",

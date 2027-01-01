@@ -1,0 +1,13 @@
+# openbim-ifc
+newmtl colour0
+Kd 0.8 0.8 0.8
+d 1
+newmtl colour1
+Kd 0.890196 0.870588 0.8
+d 1
+newmtl colour2
+Kd 0.568627 0.619608 0.631373
+d 1
+newmtl colour3
+Kd 0.658824 0.439216 0.25098
+d 1

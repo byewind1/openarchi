@@ -50,10 +50,7 @@ fn adapter_error_tail(log: &str) -> String {
 }
 
 fn short_runtime_path() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "oa-mcp-{}",
-        &crate::storage::new_document_identity()[..8]
-    ))
+    crate::runtime_temp::runtime_dir("mcp")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -308,12 +305,6 @@ impl AtelierApp {
             // macOS sun_path is only 104 bytes. Preferences may live at a long
             // user-selected path; keep transient IPC below a short private root.
             let runtime = short_runtime_path();
-            fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&runtime)
-                .map_err(|e| e.to_string())?;
-            fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))
-                .map_err(|e| e.to_string())?;
             if self.automation.is_none() {
                 let mut endpoint = crate::automation_ipc::Endpoint::bind_for_host(
                     runtime.join("ipc/app.sock"),

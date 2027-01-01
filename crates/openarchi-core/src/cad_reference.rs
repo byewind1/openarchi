@@ -21,6 +21,71 @@ pub struct Blob {
     pub path: PathBuf,
     pub sha256: String,
 }
+/// One persisted CAD layer mapping: DWG/DXF source layer -> OpenArchi target.
+/// Provenance reuses the existing frozen CAS source hashes and converter ToolIdentity.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerMapping {
+    pub target: LayerMappingTarget,
+    pub entity_count: usize,
+    pub source_sha256: String,
+    #[serde(default)]
+    pub dxf_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<crate::project_repository::conversion::ToolIdentity>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LayerMappingTarget {
+    ReferenceLayer {
+        name: String,
+    },
+    ObjectLayer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        name: String,
+    },
+}
+impl LayerMappingTarget {
+    pub fn kind_label(&self) -> &'static str {
+        match self {
+            Self::ReferenceLayer { .. } => "Reference layer",
+            Self::ObjectLayer { .. } => "Object layer",
+        }
+    }
+    pub fn name(&self) -> &str {
+        match self {
+            Self::ReferenceLayer { name } => name,
+            Self::ObjectLayer { name, .. } => name,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CadDiffKind {
+    Added,
+    Unchanged,
+    Conflict,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CadDiffEntry {
+    /// Stable source anchor derived from the frozen DXF entity path/handle.
+    pub anchor: String,
+    pub layer: String,
+    pub kind: CadDiffKind,
+    pub reason: String,
+    /// Existing native Drafting annotations/modifications anchored to this source identity.
+    pub native_element_ids: Vec<u64>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CadSourceDiff {
+    pub source_id: u64,
+    pub old_sha256: String,
+    pub new_sha256: String,
+    pub added: usize,
+    pub unchanged: usize,
+    pub conflict: usize,
+    pub entries: Vec<CadDiffEntry>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Source {
     pub id: u64,
@@ -30,6 +95,8 @@ pub struct Source {
     pub parsed: Blob,
     pub linked_path: PathBuf,
     pub report: Report,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layer_mapping: BTreeMap<String, LayerMapping>,
     #[serde(skip)]
     pub data: Option<Arc<Data>>,
     #[serde(skip)]
@@ -44,6 +111,7 @@ impl PartialEq for Source {
             && self.parsed == other.parsed
             && self.linked_path == other.linked_path
             && self.report == other.report
+            && self.layer_mapping == other.layer_mapping
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -82,6 +150,57 @@ impl Default for Transform {
     }
 }
 impl Transform {
+    /// Two-point alignment: map source segment A->B onto target segment A->B.
+    /// Reuse one anchor/scale/angle transform for IFC import and CAD underlays.
+    pub fn from_two_points(
+        source_a: [f64; 2],
+        source_b: [f64; 2],
+        target_a: Point,
+        target_b: Point,
+        elevation: f64,
+    ) -> Result<Self, String> {
+        if source_a
+            .iter()
+            .chain(source_b.iter())
+            .any(|v| !v.is_finite())
+            || !target_a.finite()
+            || !target_b.finite()
+            || !elevation.is_finite()
+        {
+            return Err("Alignment points must be finite".into());
+        }
+        let source_dx = source_b[0] - source_a[0];
+        let source_dy = source_b[1] - source_a[1];
+        let target_dx = target_b.x - target_a.x;
+        let target_dy = target_b.y - target_a.y;
+        let source_len = source_dx.hypot(source_dy);
+        let target_len = target_dx.hypot(target_dy);
+        if source_len < 1e-9 || target_len < 1e-9 {
+            return Err("Alignment points must be distinct at both ends".into());
+        }
+        let metres_per_unit = target_len / source_len;
+        let angle =
+            target_dy.atan2(target_dx).to_degrees() - source_dy.atan2(source_dx).to_degrees();
+        let transform = Self {
+            anchor: source_a,
+            metres_per_unit,
+            xy: target_a,
+            angle,
+            elevation,
+        };
+        transform.validate()?;
+        Ok(transform)
+    }
+
+    pub fn with_elevation(mut self, elevation: f64) -> Result<Self, String> {
+        if !elevation.is_finite() {
+            return Err("Elevation offset must be finite".into());
+        }
+        self.elevation = elevation;
+        self.validate()?;
+        Ok(self)
+    }
+
     pub fn world(&self, p: [f64; 2]) -> Point {
         let (s, c) = self.angle.to_radians().sin_cos();
         let x = (p[0] - self.anchor[0]) * self.metres_per_unit;
@@ -491,6 +610,57 @@ fn cached_data(blob: &Blob, dxf_hash: &str, allow_previous: bool) -> Result<Data
     Ok(data)
 }
 impl Source {
+    /// Rebuild the persisted source-layer -> OA target table from frozen data.
+    /// Default imported references map to an explicit OA reference layer; future
+    /// explode/native mapping may replace an entry with an ObjectLayer target.
+    pub fn sync_layer_mapping(&mut self) {
+        let mapping = self
+            .data
+            .as_ref()
+            .map(|data| {
+                let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+                for primitive in &data.primitives {
+                    *counts.entry(primitive.layer.clone()).or_default() += 1;
+                }
+                if counts.is_empty() {
+                    for primitive in &data.exact_primitives {
+                        *counts.entry(primitive.layer.clone()).or_default() += 1;
+                    }
+                }
+                (data.source_sha256.clone(), counts)
+            })
+            .filter(|(_, counts)| !counts.is_empty());
+        let Some((data_sha, counts)) = mapping else {
+            self.layer_mapping.clear();
+            return;
+        };
+        let dxf_sha = if self.dxf.sha256.is_empty() {
+            data_sha
+        } else {
+            self.dxf.sha256.clone()
+        };
+        self.layer_mapping = counts
+            .into_iter()
+            .map(|(layer, entity_count)| {
+                let target = LayerMappingTarget::ReferenceLayer {
+                    name: format!("CAD · {} · {}", self.name, layer),
+                };
+                (
+                    layer,
+                    LayerMapping {
+                        target,
+                        entity_count,
+                        source_sha256: self.original.sha256.clone(),
+                        dxf_sha256: dxf_sha.clone(),
+                        tool: self.report.converter.clone(),
+                    },
+                )
+            })
+            .collect();
+    }
+    pub fn mapped_layer(&self, cad_layer: &str) -> Option<&LayerMapping> {
+        self.layer_mapping.get(cad_layer)
+    }
     pub fn load(&mut self) -> Result<(), String> {
         self.data = None;
         self.load_error = None;
@@ -643,6 +813,18 @@ pub fn validate(doc: &DrawingDocument) -> Result<(), String> {
         return Err("Too many CAD references".into());
     }
     for s in &doc.cad_sources {
+        if s.layer_mapping.iter().any(|(layer, mapping)| {
+            layer.trim().is_empty()
+                || mapping.target.name().trim().is_empty()
+                || mapping.entity_count == 0
+                || mapping.source_sha256.len() != 64
+                || !mapping
+                    .source_sha256
+                    .bytes()
+                    .all(|v| v.is_ascii_hexdigit() && !v.is_ascii_uppercase())
+        }) {
+            return Err("Invalid CAD layer mapping".into());
+        }
         if s.id == 0
             || s.report.bounds.is_some_and(|b| {
                 b.iter().any(|v| !v.is_finite() || v.abs() > 1e12) || b[0] > b[2] || b[1] > b[3]
@@ -865,7 +1047,8 @@ pub fn prepare(path: &Path, converter: Option<&Path>, cache: &Path) -> Result<So
         serde_json::to_vec(&parsed).map_err(|e| e.to_string())?,
     );
     data.rebuild_index();
-    Ok(Source {
+    let report = data.report.clone();
+    let mut source = Source {
         id: 0,
         name: path
             .file_name()
@@ -876,10 +1059,13 @@ pub fn prepare(path: &Path, converter: Option<&Path>, cache: &Path) -> Result<So
         dxf,
         parsed,
         linked_path: path.canonicalize().map_err(|e| e.to_string())?,
-        report: data.report.clone(),
+        report,
+        layer_mapping: BTreeMap::new(),
         data: Some(Arc::new(data)),
         load_error: None,
-    })
+    };
+    source.sync_layer_mapping();
+    Ok(source)
 }
 pub fn portable(
     doc: &mut DrawingDocument,
@@ -935,6 +1121,7 @@ pub fn attach(
     if !accepted || source.data.as_ref().is_none_or(|d| d.primitives.is_empty()) {
         return Err("Review and accept a nonempty CAD preview first".into());
     }
+    source.sync_layer_mapping();
     let mut doc = doc.clone();
     let worksheet = if let Some(w) = worksheet {
         if !doc.worksheet_exists(w) {
@@ -984,6 +1171,134 @@ pub fn attach(
     Ok((doc, worksheet, id))
 }
 
+fn primitive_geometry_equal(a: &Primitive, b: &Primitive) -> bool {
+    a.points == b.points && a.endpoints == b.endpoints && a.text == b.text && a.fill == b.fill
+}
+fn anchored_native_elements(elements: &[crate::model::Element]) -> BTreeMap<String, Vec<u64>> {
+    let mut anchored: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    for element in elements {
+        if let crate::model::Shape::Drafting { spec } = &element.shape
+            && let Some(anchor) = &spec.source_identity
+        {
+            anchored.entry(anchor.clone()).or_default().push(element.id);
+        }
+    }
+    for ids in anchored.values_mut() {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    anchored
+}
+/// Classify source changes by source anchor only: added / unchanged / conflict.
+/// Existing native annotations or modifications anchored to a changed/removed
+/// source identity remain listed in the conflict entry; this is a review aid,
+/// never an automatic whole-package merge or overwrite.
+pub fn diff_sources(
+    old: &Source,
+    replacement: &Source,
+    elements: &[crate::model::Element],
+    source_id: u64,
+) -> Result<CadSourceDiff, String> {
+    let old_data = old
+        .data
+        .as_ref()
+        .ok_or("Existing CAD source geometry is unavailable")?;
+    let new_data = replacement
+        .data
+        .as_ref()
+        .ok_or("Replacement CAD source geometry is unavailable")?;
+    let old_map: BTreeMap<&str, &Primitive> = old_data
+        .primitives
+        .iter()
+        .map(|primitive| (primitive.identity.as_str(), primitive))
+        .collect();
+    let new_map: BTreeMap<&str, &Primitive> = new_data
+        .primitives
+        .iter()
+        .map(|primitive| (primitive.identity.as_str(), primitive))
+        .collect();
+    let anchored = anchored_native_elements(elements);
+    let mut entries = Vec::new();
+    for (anchor, new_primitive) in &new_map {
+        let native_ids = anchored.get(*anchor).cloned().unwrap_or_default();
+        let (kind, reason) = match old_map.get(anchor) {
+            None => (CadDiffKind::Added, "new_in_replacement".to_owned()),
+            Some(old_primitive) => {
+                let geometry_changed = !primitive_geometry_equal(old_primitive, new_primitive);
+                let layer_changed = old_primitive.layer != new_primitive.layer;
+                match (geometry_changed, layer_changed) {
+                    (true, true) => (
+                        CadDiffKind::Conflict,
+                        "changed_geometry_and_layer".to_owned(),
+                    ),
+                    (true, false) => (CadDiffKind::Conflict, "changed_geometry".to_owned()),
+                    (false, true) => (CadDiffKind::Conflict, "changed_layer".to_owned()),
+                    (false, false) => (CadDiffKind::Unchanged, "unchanged".to_owned()),
+                }
+            }
+        };
+        entries.push(CadDiffEntry {
+            anchor: (*anchor).to_owned(),
+            layer: new_primitive.layer.clone(),
+            kind,
+            reason,
+            native_element_ids: native_ids,
+        });
+    }
+    for (anchor, old_primitive) in &old_map {
+        if new_map.contains_key(anchor) {
+            continue;
+        }
+        entries.push(CadDiffEntry {
+            anchor: (*anchor).to_owned(),
+            layer: old_primitive.layer.clone(),
+            kind: CadDiffKind::Conflict,
+            reason: "removed_in_replacement".to_owned(),
+            native_element_ids: anchored.get(*anchor).cloned().unwrap_or_default(),
+        });
+    }
+    entries.sort_by(|a, b| a.anchor.cmp(&b.anchor));
+    let added = entries
+        .iter()
+        .filter(|entry| entry.kind == CadDiffKind::Added)
+        .count();
+    let unchanged = entries
+        .iter()
+        .filter(|entry| entry.kind == CadDiffKind::Unchanged)
+        .count();
+    let conflict = entries
+        .iter()
+        .filter(|entry| entry.kind == CadDiffKind::Conflict)
+        .count();
+    Ok(CadSourceDiff {
+        source_id,
+        old_sha256: old.original.sha256.clone(),
+        new_sha256: replacement.original.sha256.clone(),
+        added,
+        unchanged,
+        conflict,
+        entries,
+    })
+}
+/// Replacement plus its anchor-based review diff; identity and placements are preserved.
+pub fn replace_source_with_diff(
+    doc: &DrawingDocument,
+    id: u64,
+    replacement: Source,
+    alignment_reviewed: bool,
+    elements: &[crate::model::Element],
+) -> Result<(DrawingDocument, CadSourceDiff), String> {
+    let old = doc
+        .cad_sources
+        .iter()
+        .find(|source| source.id == id)
+        .ok_or("CAD source no longer exists")?
+        .clone();
+    let diff = diff_sources(&old, &replacement, elements, id)?;
+    let updated = replace_source(doc, id, replacement, alignment_reviewed)?;
+    Ok((updated, diff))
+}
+
 /// Explicit replacement retains worksheet/underlay/source identity and every placement.
 /// Bounds or declared-unit changes require the same acknowledgement even for a seemingly compatible source.
 pub fn replace_source(
@@ -1026,6 +1341,7 @@ pub fn replace_source(
         }
     }
     replacement.id = id;
+    replacement.sync_layer_mapping();
     *source = replacement;
     for u in next.cad_underlays.iter_mut().filter(|u| u.source == id) {
         let previous = u.hidden_layers.clone();
@@ -1037,4 +1353,256 @@ pub fn replace_source(
     }
     validate(&next)?;
     Ok(next)
+}
+
+/// Build the unified import receipt for attach or replace_source.
+/// Affected items identify the CAD reference/underlay, loss keeps geometry-only
+/// reference semantics, and fingerprints exclude timing/random/cursor data.
+pub fn import_receipt(
+    operation: &str,
+    before: &DrawingDocument,
+    after: &DrawingDocument,
+    source: &Source,
+    underlay_id: u64,
+    undo_ref: crate::receipt::ReceiptUndoRef,
+) -> crate::receipt::Receipt {
+    use crate::receipt::{
+        ImportLoss, Receipt, ReceiptAffected, ReceiptAffectedItem, ReceiptOperationKind,
+        ReceiptPropertyChange, ReceiptPropertyDiff, digest_value, replay_fingerprint,
+    };
+    let after_underlay = after.cad_underlays.iter().find(|u| u.id == underlay_id);
+    let before_underlay = before.cad_underlays.iter().find(|u| u.id == underlay_id);
+    let old_source =
+        before_underlay.and_then(|u| before.cad_sources.iter().find(|s| s.id == u.source));
+    let input = serde_json::json!({
+        "operation": operation,
+        "source_sha256": source.original.sha256,
+        "dxf_sha256": source.dxf.sha256,
+        "name": source.name,
+        "transform": after_underlay.map(|u| serde_json::to_value(&u.transform).unwrap_or_default()),
+        "worksheet": after_underlay.map(|u| u.worksheet),
+    });
+    let input_digest = digest_value(&input);
+    let fingerprint = replay_fingerprint(&input, &serde_json::json!([operation]));
+    let description = format!(
+        "CAD reference #{} · {} · {} entities",
+        underlay_id, source.name, source.report.rendered_entities
+    );
+    let mut affected = ReceiptAffected::default();
+    if before_underlay.is_some() {
+        affected.modified.push(ReceiptAffectedItem {
+            id: underlay_id,
+            description,
+        });
+    } else {
+        affected.added.push(ReceiptAffectedItem {
+            id: underlay_id,
+            description,
+        });
+    }
+    let mut before_fields = BTreeMap::new();
+    let mut after_fields = BTreeMap::new();
+    let fill = |fields: &mut BTreeMap<String, serde_json::Value>,
+                source: Option<&Source>,
+                underlay: Option<&Underlay>| {
+        if let Some(source) = source {
+            fields.insert(
+                "source_sha256".into(),
+                serde_json::json!(source.original.sha256),
+            );
+            fields.insert("dxf_sha256".into(), serde_json::json!(source.dxf.sha256));
+            fields.insert(
+                "rendered_entities".into(),
+                serde_json::json!(source.report.rendered_entities),
+            );
+            fields.insert(
+                "units".into(),
+                serde_json::to_value(source.report.units).unwrap_or_default(),
+            );
+            fields.insert(
+                "omitted".into(),
+                serde_json::to_value(&source.report.omitted).unwrap_or_default(),
+            );
+            fields.insert(
+                "warnings".into(),
+                serde_json::json!(source.report.warnings.iter().cloned().collect::<Vec<_>>()),
+            );
+        }
+        if let Some(underlay) = underlay {
+            fields.insert(
+                "transform".into(),
+                serde_json::to_value(&underlay.transform).unwrap_or_default(),
+            );
+            fields.insert("worksheet".into(), serde_json::json!(underlay.worksheet));
+            fields.insert(
+                "partial_accepted".into(),
+                serde_json::json!(underlay.partial_accepted),
+            );
+        }
+    };
+    fill(&mut before_fields, old_source, before_underlay);
+    fill(&mut after_fields, Some(source), after_underlay);
+    let keys: BTreeSet<String> = before_fields
+        .keys()
+        .chain(after_fields.keys())
+        .cloned()
+        .collect();
+    let mut changes = Vec::new();
+    for field in keys {
+        let old = before_fields.get(&field).cloned();
+        let new = after_fields.get(&field).cloned();
+        if old != new {
+            changes.push(ReceiptPropertyChange {
+                element_id: underlay_id,
+                field,
+                before: old,
+                after: new,
+            });
+        }
+    }
+    let added = usize::from(before_underlay.is_none());
+    let modified = usize::from(before_underlay.is_some());
+    let omitted_total: usize = source.report.omitted.values().sum();
+    let mut details = BTreeMap::new();
+    details.insert("rendered_entities".into(), source.report.rendered_entities);
+    details.insert("omitted_entities".into(), omitted_total);
+    details.insert("warnings".into(), source.report.warnings.len());
+    let loss = ImportLoss {
+        semantic_usable: 0,
+        geometry_only: source.report.rendered_entities,
+        parameter_missing: omitted_total,
+        details,
+    };
+    Receipt::new(ReceiptOperationKind::Import, input_digest, fingerprint)
+        .with_undo_ref(undo_ref)
+        .with_loss(loss)
+        .with_affected_and_diff(
+            affected,
+            ReceiptPropertyDiff {
+                added,
+                modified,
+                removed: 0,
+                changes,
+            },
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_dxf() -> &'static str {
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n5\nA\n8\nOutline\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n"
+    }
+
+    fn prepared_source(name: &str) -> Source {
+        let root = crate::runtime_temp::runtime_dir("cad-receipt");
+        let path = root.join(name);
+        let body = if name.contains("new") {
+            sample_dxf().replace("11\n10\n21\n0", "11\n12\n21\n0")
+        } else {
+            sample_dxf().to_owned()
+        };
+        std::fs::write(&path, body).unwrap();
+        prepare(&path, None, &root.join("cache")).unwrap()
+    }
+
+    #[test]
+    fn cad_reference_import_receipt_snapshot_and_roundtrip() {
+        let source = prepared_source("drawing.dxf");
+        let before = DrawingDocument::default();
+        let (after, _worksheet, underlay_id) =
+            attach(&before, source.clone(), None, Transform::default(), true).unwrap();
+        let undo = crate::receipt::ReceiptUndoRef::from_command("cad-request-1", 0, 1);
+        let receipt = import_receipt("cad.attach", &before, &after, &source, underlay_id, undo);
+        assert_eq!(
+            receipt.operation_kind,
+            crate::receipt::ReceiptOperationKind::Import
+        );
+        assert_eq!(receipt.affected.added.len(), 1);
+        assert_eq!(receipt.affected.added[0].id, underlay_id);
+        assert!(
+            receipt.affected.added[0]
+                .description
+                .contains("drawing.dxf")
+        );
+        assert_eq!(receipt.property_diff.added, 1);
+        assert_eq!(receipt.property_diff.modified, 0);
+        assert!(
+            receipt
+                .loss
+                .as_ref()
+                .is_some_and(|loss| loss.semantic_usable == 0)
+        );
+        assert_eq!(
+            receipt.undo_ref.command_id.as_deref(),
+            Some("cad-request-1")
+        );
+        assert!(!receipt.input_digest.is_empty());
+        assert!(!receipt.replay_fingerprint.is_empty());
+
+        let json = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(json["operation_kind"], "import");
+        assert_eq!(json["affected"]["added"][0]["id"], underlay_id);
+        assert!(json["property_diff"]["changes"].as_array().is_some());
+        assert!(json["loss"]["geometry_only"].as_u64().is_some());
+        let round: crate::receipt::Receipt = serde_json::from_value(json).unwrap();
+        assert_eq!(round, receipt);
+
+        let again = import_receipt(
+            "cad.attach",
+            &before,
+            &after,
+            &source,
+            underlay_id,
+            crate::receipt::ReceiptUndoRef::from_command("cad-request-2", 0, 1),
+        );
+        assert_eq!(again.replay_fingerprint, receipt.replay_fingerprint);
+        assert_eq!(again.input_digest, receipt.input_digest);
+
+        let mut moved = Transform::default();
+        moved.xy = Point::new(2., 3.);
+        let (moved_after, _, moved_id) =
+            attach(&before, source.clone(), None, moved, true).unwrap();
+        let moved_receipt = import_receipt(
+            "cad.attach",
+            &before,
+            &moved_after,
+            &source,
+            moved_id,
+            crate::receipt::ReceiptUndoRef::default(),
+        );
+        assert_ne!(moved_receipt.replay_fingerprint, receipt.replay_fingerprint);
+    }
+
+    #[test]
+    fn cad_reference_source_update_receipt_marks_modified_underlay() {
+        let old = prepared_source("old.dxf");
+        let before = DrawingDocument::default();
+        let (doc, _worksheet, underlay_id) =
+            attach(&before, old.clone(), None, Transform::default(), true).unwrap();
+        let source_id = doc.cad_sources[0].id;
+        let new_source = prepared_source("new.dxf");
+        let updated = replace_source(&doc, source_id, new_source.clone(), true).unwrap();
+        let receipt = import_receipt(
+            "cad.replace_source",
+            &doc,
+            &updated,
+            &new_source,
+            underlay_id,
+            crate::receipt::ReceiptUndoRef::recorded_without_id(1, 2),
+        );
+        assert_eq!(receipt.affected.modified.len(), 1);
+        assert_eq!(receipt.affected.added.len(), 0);
+        assert_eq!(receipt.property_diff.modified, 1);
+        let json = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(json["undo_ref"]["in_undo_stack"], true);
+        assert!(
+            json["property_diff"]["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["field"] == "source_sha256")
+        );
+    }
 }

@@ -45,6 +45,9 @@ fn setup() -> (Project, u64, u64, u64, u64) {
             min: Point::new(-0.2, -0.2),
             max: Point::new(6.2, 5.2),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     let column_id = p.add(

@@ -3,14 +3,36 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub struct JsonAdapter;
-pub const MAX_PROJECT_BYTES: u64 = 32 * 1024 * 1024;
-fn bounded_project_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    if bytes.len() as u64 > MAX_PROJECT_BYTES {
-        Err("Project exceeds 32 MB demo limit".into())
+pub const MAX_PROJECT_BYTES: u64 = 1024 * 1024 * 1024;
+fn bounded_project_bytes_with_limit(bytes: Vec<u8>, limit: u64) -> Result<Vec<u8>, String> {
+    if bytes.len() as u64 > limit {
+        Err("Project exceeds 1 GB limit".into())
     } else {
         Ok(bytes)
     }
 }
+fn bounded_project_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    bounded_project_bytes_with_limit(bytes, MAX_PROJECT_BYTES)
+}
+const ZSTD_MAGIC: u32 = 0xFD2FB528;
+
+/// Decode a zstd project stream while capping the decompressed plaintext at
+/// `limit + 1` bytes so a compressed bomb cannot exhaust memory.
+fn decode_zstd_limited(data: &[u8], limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let decoder = zstd::stream::read::Decoder::new(std::io::Cursor::new(data))
+        .map_err(|error| format!("Project decompression failed: {error}"))?;
+    let mut plaintext = Vec::new();
+    decoder
+        .take(limit + 1)
+        .read_to_end(&mut plaintext)
+        .map_err(|error| format!("Project decompression failed: {error}"))?;
+    if plaintext.len() as u64 > limit {
+        return Err("Project exceeds 1 GB limit".into());
+    }
+    Ok(plaintext)
+}
+
 /// Bundled editable example; never binds saves to the preserved source asset.
 pub fn startup_example() -> Project {
     JsonAdapter
@@ -36,9 +58,22 @@ impl ModelAdapter for JsonAdapter {
     }
     fn import(&self, bytes: &[u8]) -> Result<Project, String> {
         if bytes.len() as u64 > MAX_PROJECT_BYTES {
-            return Err("Project exceeds 32 MB demo limit".into());
+            return Err("Project exceeds 1 GB limit".into());
         }
         let mut p: Project = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if needs_design_intent_format(&p) || p.schema_version == 66 {
+            if p.schema_version != 66 || !needs_design_intent_format(&p) {
+                return Err(
+                    "Design intent metadata (program_graph/design_locks/site_constraints/stair bottom_offset) requires native document version 66"
+                        .into(),
+                );
+            }
+            p.schema_version = if needs_element_governance_format(&p) {
+                65
+            } else {
+                version_below_element_governance(&p)
+            };
+        }
         if needs_element_governance_format(&p) || p.schema_version == 65 {
             if p.schema_version != 65 || !needs_element_governance_format(&p) {
                 return Err(
@@ -926,6 +961,7 @@ impl ModelAdapter for JsonAdapter {
         }
         p.migrate_legacy_surfaces();
         p.validate()?;
+        p.rebuild_ifc_brep_display_cache();
         Ok(p)
     }
     fn export(&self, p: &Project) -> Result<Vec<u8>, String> {
@@ -967,6 +1003,7 @@ impl ModelAdapter for JsonAdapter {
             && !needs_stair_turn_format(p)
             && !needs_ramp_turn_format(p)
             && !needs_element_governance_format(p)
+            && !needs_design_intent_format(p)
         {
             return bounded_project_bytes(serde_json::to_vec_pretty(p).map_err(|e| e.to_string())?);
         }
@@ -974,7 +1011,9 @@ impl ModelAdapter for JsonAdapter {
         if let Some(id) = p.job_archive.project_id() {
             value["_openarchi_document_id"] = serde_json::json!(id);
         }
-        value["schema_version"] = serde_json::json!(if needs_element_governance_format(p) {
+        value["schema_version"] = serde_json::json!(if needs_design_intent_format(p) {
+            66
+        } else if needs_element_governance_format(p) {
             65
         } else if needs_ramp_turn_format(p) {
             64
@@ -1091,6 +1130,19 @@ fn needs_ramp_turn_format(p: &Project) -> bool {
     p.elements.iter().any(|element| {
         matches!(&element.shape, crate::model::Shape::Ramp { spec } if !spec.kind.is_straight())
     })
+}
+/// Any authored OADP design intent (ProgramGraph, DesignLockSet or
+/// SiteConstraints) opts the document into schema v66 while keeping older v65
+/// and earlier files untouched.
+fn needs_design_intent_format(p: &Project) -> bool {
+    !p.program_graph.is_empty()
+        || !p.design_locks.is_empty()
+        || p.site_constraints.is_some()
+        || p.elements.iter().any(|e| {
+            e.compiled_from.is_some()
+                || e.manual_override
+                || matches!(&e.shape, crate::model::Shape::Stair { spec } if spec.bottom_offset != 0.0)
+        })
 }
 /// Any authored governance metadata opts the document into schema v65. Absent
 /// metadata keeps legacy documents at their existing version.
@@ -1305,14 +1357,151 @@ pub fn new_document_identity() -> String {
 pub fn valid_document_identity(id: &str) -> bool {
     id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
+/// Logical partitions reserved for the ADR-001 `.oa` container format.
+/// `JsonFileStorage` stores `Manifest`, `EntitiesEcs` and `DesignIntent` in a
+/// single atomic `.json` document today while keeping higher-level callers
+/// decoupled from the concrete container format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StoragePartition {
+    Manifest,
+    EntitiesEcs,
+    DesignIntent,
+    BranchesAndDeltas,
+    BlobsCas,
+    RenderCache,
+}
+
+/// Complete document payload plus baseline and recovery metadata read from one
+/// atomic disk pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadedDocumentState {
+    pub project: Project,
+    pub version: FileVersion,
+    pub identity: Option<String>,
+    pub recovery_base: Option<String>,
+}
+
+/// Pure Rust persistence abstraction shared by desktop UI, CLI, recovery and
+/// automation IPC. New features persist through this trait rather than writing
+/// raw JSON paths directly.
+pub trait ProjectStorage: Send + Sync {
+    fn format_name(&self) -> &str;
+
+    fn supported_partitions(&self) -> &'static [StoragePartition] {
+        &[
+            StoragePartition::Manifest,
+            StoragePartition::EntitiesEcs,
+            StoragePartition::DesignIntent,
+        ]
+    }
+
+    fn supports_partition(&self, partition: StoragePartition) -> bool {
+        self.supported_partitions().contains(&partition)
+    }
+
+    fn file_version(&self, path: &Path) -> Result<FileVersion, String>;
+
+    fn load_document_state(&self, path: &Path) -> Result<LoadedDocumentState, String>;
+
+    fn load_document(&self, path: &Path) -> Result<(Project, FileVersion, Option<String>), String> {
+        self.load_document_state(path)
+            .map(|state| (state.project, state.version, state.identity))
+    }
+
+    fn save_document(&self, project: &Project, path: &Path, id: &str) -> Result<(), String>;
+
+    fn save_document_if_unchanged(
+        &self,
+        project: &Project,
+        path: &Path,
+        expected: &FileVersion,
+        id: &str,
+    ) -> Result<FileVersion, String>;
+
+    fn save_recovery_document(
+        &self,
+        project: &Project,
+        path: &Path,
+        id: &str,
+        base: Option<&str>,
+    ) -> Result<(), String>;
+}
+
+/// Default `.json` implementation of [`ProjectStorage`]. Wraps [`JsonAdapter`],
+/// exclusive temp-file + fsync + atomic rename, cooperative lock-file baseline
+/// checks and the 1 GB `MAX_PROJECT_BYTES` cap with zero disk format change.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JsonFileStorage;
+
+impl JsonFileStorage {
+    pub const fn new() -> Self {
+        Self
+    }
+}
+
+impl ProjectStorage for JsonFileStorage {
+    fn format_name(&self) -> &str {
+        JsonAdapter.format_name()
+    }
+
+    fn file_version(&self, path: &Path) -> Result<FileVersion, String> {
+        FileVersion::read(path)
+    }
+
+    fn load_document_state(&self, path: &Path) -> Result<LoadedDocumentState, String> {
+        let (project, version, identity, recovery_base) = load_document_state_impl(path)?;
+        Ok(LoadedDocumentState {
+            project,
+            version,
+            identity,
+            recovery_base,
+        })
+    }
+
+    fn save_document(&self, project: &Project, path: &Path, id: &str) -> Result<(), String> {
+        if !valid_document_identity(id) {
+            return Err("Invalid document identity".into());
+        }
+        save_impl(project, path, Some(id), None)
+    }
+
+    fn save_document_if_unchanged(
+        &self,
+        project: &Project,
+        path: &Path,
+        expected: &FileVersion,
+        id: &str,
+    ) -> Result<FileVersion, String> {
+        if !valid_document_identity(id) {
+            return Err("Invalid document identity".into());
+        }
+        save_if_unchanged_impl(project, path, expected, Some(id))
+    }
+
+    fn save_recovery_document(
+        &self,
+        project: &Project,
+        path: &Path,
+        id: &str,
+        base: Option<&str>,
+    ) -> Result<(), String> {
+        if !valid_document_identity(id) {
+            return Err("Invalid document identity".into());
+        }
+        save_impl(project, path, Some(id), base)
+    }
+}
+
+/// Default process-wide project storage backend (`.json` in v0.6.0).
+pub fn default_storage() -> JsonFileStorage {
+    JsonFileStorage::new()
+}
+
 pub fn save(p: &Project, path: &Path) -> Result<(), String> {
     save_impl(p, path, None, None)
 }
 pub fn save_document(p: &Project, path: &Path, id: &str) -> Result<(), String> {
-    if !valid_document_identity(id) {
-        return Err("Invalid document identity".into());
-    }
-    save_impl(p, path, Some(id), None)
+    default_storage().save_document(p, path, id)
 }
 pub fn save_recovery_document(
     p: &Project,
@@ -1320,10 +1509,7 @@ pub fn save_recovery_document(
     id: &str,
     base: Option<&str>,
 ) -> Result<(), String> {
-    if !valid_document_identity(id) {
-        return Err("Invalid document identity".into());
-    }
-    save_impl(p, path, Some(id), base)
+    default_storage().save_recovery_document(p, path, id, base)
 }
 fn save_impl(
     p: &Project,
@@ -1371,8 +1557,10 @@ fn save_impl(
         bytes = serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?;
     }
     if bytes.len() as u64 > MAX_PROJECT_BYTES {
-        return Err("Project exceeds 32 MB demo limit".into());
+        return Err("Project exceeds 1 GB limit".into());
     }
+    let bytes = zstd::stream::encode_all(bytes.as_slice(), 3)
+        .map_err(|error| format!("Project compression failed: {error}"))?;
     // Each writer owns an exclusively created file in the destination directory.
     // Never truncate a leftover file or follow a pre-existing temporary symlink.
     static NEXT_SAVE: AtomicU64 = AtomicU64::new(0);
@@ -1452,10 +1640,7 @@ pub fn save_document_if_unchanged(
     expected: &FileVersion,
     id: &str,
 ) -> Result<FileVersion, String> {
-    if !valid_document_identity(id) {
-        return Err("Invalid document identity".into());
-    }
-    save_if_unchanged_impl(project, path, expected, Some(id))
+    default_storage().save_document_if_unchanged(project, path, expected, id)
 }
 fn save_if_unchanged_impl(
     project: &Project,
@@ -1491,28 +1676,49 @@ pub fn load_with_version(path: &Path) -> Result<(Project, FileVersion), String> 
     load_document(path).map(|(project, version, _)| (project, version))
 }
 pub fn load_document(path: &Path) -> Result<(Project, FileVersion, Option<String>), String> {
-    load_document_state(path).map(|(p, v, id, _)| (p, v, id))
+    default_storage().load_document(path)
 }
 pub fn load_document_state(
     path: &Path,
 ) -> Result<(Project, FileVersion, Option<String>, Option<String>), String> {
+    load_document_state_impl(path)
+}
+/// Read-only plaintext JSON view of a project, transparently decoding zstd.
+pub fn load_json_value(path: &Path) -> Result<serde_json::Value, String> {
+    let (bytes, _) = read_project_plaintext(path)?;
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
+fn read_project_plaintext(path: &Path) -> Result<(Vec<u8>, FileVersion), String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let meta = file.metadata().map_err(|e| e.to_string())?;
-    if meta.len() > MAX_PROJECT_BYTES {
-        return Err("Project exceeds 32 MB demo limit".into());
-    }
-    // Metadata can understate a growing file or stream. Read one extra byte to
-    // detect overflow without consuming an unbounded source, from this same fd.
-    let mut bytes = Vec::new();
+    // Read one extra byte from the same handle to detect an over-limit stream
+    // without unbounded consumption. Compressed files are smaller on disk, so
+    // the plaintext cap is enforced again after optional zstd decoding.
+    let mut raw_bytes = Vec::new();
     file.take(MAX_PROJECT_BYTES + 1)
-        .read_to_end(&mut bytes)
+        .read_to_end(&mut raw_bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_PROJECT_BYTES {
-        return Err("Project exceeds 32 MB demo limit".into());
+    if raw_bytes.len() as u64 > MAX_PROJECT_BYTES {
+        return Err("Project exceeds 1 GB limit".into());
     }
-    let version = FileVersion(Some(Sha256::digest(&bytes).into()));
+    let version = FileVersion(Some(Sha256::digest(&raw_bytes).into()));
+    let bytes = if raw_bytes.starts_with(&ZSTD_MAGIC.to_le_bytes()) {
+        decode_zstd_limited(&raw_bytes, MAX_PROJECT_BYTES)?
+    } else {
+        raw_bytes
+    };
+    if bytes.len() as u64 > MAX_PROJECT_BYTES {
+        return Err("Project exceeds 1 GB limit".into());
+    }
+    Ok((bytes, version))
+}
+
+fn load_document_state_impl(
+    path: &Path,
+) -> Result<(Project, FileVersion, Option<String>, Option<String>), String> {
+    let (bytes, version) = read_project_plaintext(path)?;
     let mut project = JsonAdapter.import(&bytes)?;
     let absolute = std::path::absolute(path).map_err(|e| e.to_string())?;
     for page in &mut project.drawings.pages {
@@ -1785,8 +1991,11 @@ fn needs_surface_format(p: &Project) -> bool {
                         )
                     })
                     || m.contains_key("drawing_scale")
-                        && m.get("model_3d_style")
+                        && (m
+                            .get("model_3d_style")
                             .is_some_and(|v| v.as_str().is_some_and(|v| v != "shaded_with_edges"))
+                            || m.get("line_width_px")
+                                .is_some_and(|v| v.as_u64().is_some_and(|v| v != 1)))
                     || m.values().any(contains)
             }
             serde_json::Value::Array(a) => a.iter().any(contains),
@@ -1864,5 +2073,103 @@ fn native_version_without_trace(p: &Project) -> u32 {
         34
     } else {
         previous_native_version(p)
+    }
+}
+
+#[cfg(test)]
+mod project_size_limit_tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    static HEAVY_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn test_path(name: &str) -> std::path::PathBuf {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "openarchi-storage-{name}-{}-{}.openarchi.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn write_zstd_spaces(path: &std::path::Path, total: u64) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut encoder = zstd::stream::write::Encoder::new(file, 3).unwrap();
+        let chunk = vec![b' '; 1024 * 1024];
+        let mut remaining = total;
+        while remaining > 0 {
+            let take = remaining.min(chunk.len() as u64) as usize;
+            encoder.write_all(&chunk[..take]).unwrap();
+            remaining -= take as u64;
+        }
+        encoder.finish().unwrap();
+    }
+
+    #[test]
+    fn project_byte_limit_rejects_one_byte_over_with_shared_message() {
+        assert!(bounded_project_bytes_with_limit(vec![b' '; 16], 16).is_ok());
+        assert_eq!(
+            bounded_project_bytes_with_limit(vec![b' '; 17], 16).unwrap_err(),
+            "Project exceeds 1 GB limit"
+        );
+        assert_eq!(MAX_PROJECT_BYTES, 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn zstd_roundtrip_preserves_project_above_old_256mb_limit() {
+        let _guard = HEAVY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = test_path("roundtrip");
+        let mut project = Project::default();
+        project.name = "x".repeat(350_000_000);
+        save(&project, &path).unwrap();
+        let raw = std::fs::read(&path).unwrap();
+        assert!(raw.starts_with(&ZSTD_MAGIC.to_le_bytes()));
+        assert!(
+            raw.len() < 10_000_000,
+            "repetitive plaintext should compress strongly, got {} bytes",
+            raw.len()
+        );
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, project);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn legacy_plaintext_project_loads() {
+        let path = test_path("legacy");
+        let project = Project::default();
+        let plaintext = JsonAdapter.export(&project).unwrap();
+        assert!(!plaintext.starts_with(&ZSTD_MAGIC.to_le_bytes()));
+        std::fs::write(&path, &plaintext).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, project);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn decompressed_plaintext_over_1gb_is_rejected() {
+        let _guard = HEAVY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = test_path("overlimit");
+        write_zstd_spaces(&path, MAX_PROJECT_BYTES + 1);
+        let error = load(&path).unwrap_err();
+        assert_eq!(error, "Project exceeds 1 GB limit");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn zstd_compressed_bomb_is_truncated_without_oom() {
+        let _guard = HEAVY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = test_path("bomb");
+        write_zstd_spaces(&path, MAX_PROJECT_BYTES * 4);
+        let metadata = std::fs::metadata(&path).unwrap();
+        assert!(
+            metadata.len() < 1_000_000,
+            "bomb fixture should be tiny on disk, got {} bytes",
+            metadata.len()
+        );
+        let error = load(&path).unwrap_err();
+        assert_eq!(error, "Project exceeds 1 GB limit");
+        let _ = std::fs::remove_file(&path);
     }
 }

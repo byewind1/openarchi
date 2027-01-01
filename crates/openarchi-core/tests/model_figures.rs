@@ -31,6 +31,8 @@ fn fixture() -> Editor {
                 holes: vec![rect(90002., -89998., 2., 2.)],
                 height: 6.,
                 bottom_offset: 0.5,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

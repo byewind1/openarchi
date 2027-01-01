@@ -74,6 +74,7 @@ pub(super) enum MenuAction {
     HideSelection3D,
     ShowAll3D,
     ModelStyle(crate::view_settings::Model3dStyle),
+    LineWidth(u8),
     Zone3dDisplay(crate::view_settings::Zone3dDisplayMode),
     RandomizeSpaceSurfaces,
     ResetSpaceSurfacesToCategory,
@@ -371,6 +372,17 @@ fn preview_items(b: &MenuBuilder, keys: &[&'static str]) -> Vec<Retained<NSMenuI
         .collect()
 }
 
+fn interop_items(b: &MenuBuilder) -> Vec<Retained<NSMenuItem>> {
+    let mut items = Vec::new();
+    for (index, item) in super::interop_menu::INTEROP_MENU.iter().enumerate() {
+        if index == super::interop_menu::INTEROP_IMPORT_ITEM_COUNT {
+            items.push(b.separator());
+        }
+        items.push(b.labeled(item.label, MenuAction::Command(item.label)));
+    }
+    items
+}
+
 const PROJECT_PREFERENCES: &[&str] = &[
     "Working Units…",
     "Dimensions…",
@@ -392,20 +404,6 @@ const WORK_ENVIRONMENT: &[&str] = &[
     "Info Box…",
     "Toolbars…",
     "Menus…",
-];
-
-const INTEROPERABILITY: &[&str] = &[
-    "Merge…",
-    "IFC Project Manager…",
-    "IFC Translators…",
-    "Import / Export IFC…",
-    "SAF Translators…",
-    "DXF-DWG Translation Setup…",
-    "Classifications & Properties…",
-    "Import Point Cloud…",
-    "Place Mesh from Survey Data…",
-    "Grasshopper Connection…",
-    "Bimplus Connection…",
 ];
 
 const LIBRARIES_AND_OBJECTS: &[&str] = &[
@@ -758,7 +756,7 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
             vec![b.disabled_text(project.name.clone())],
         ),
         b.separator(),
-        b.submenu_key("Interoperability", preview_items(&b, INTEROPERABILITY)),
+        b.submenu_key("Interoperability", interop_items(&b)),
         b.submenu_key("External Content", external_items),
         b.submenu_key(
             "Libraries and Objects",
@@ -999,20 +997,46 @@ fn build_main_menu(app: &AtelierApp, mtm: MainThreadMarker) -> BuiltMenu {
             ],
         ),
         b.submenu_key("3D View Options", {
-            let mut items: Vec<_> = [
-                crate::view_settings::Model3dStyle::Wireframe,
-                crate::view_settings::Model3dStyle::Shaded,
-                crate::view_settings::Model3dStyle::ShadedWithEdges,
-            ]
-            .into_iter()
-            .map(|style| {
-                b.checked(
-                    style.label(),
-                    MenuAction::ModelStyle(style),
-                    app.host.document.editor.project.plan_options.model_3d_style == style,
-                )
-            })
-            .collect();
+            let mut items: Vec<_> = crate::view_settings::Model3dStyle::ALL
+                .into_iter()
+                .map(|style| {
+                    b.checked(
+                        style.label(),
+                        MenuAction::ModelStyle(style),
+                        app.host.document.editor.project.plan_options.model_3d_style == style,
+                    )
+                })
+                .collect();
+            let width_enabled = app
+                .host
+                .document
+                .editor
+                .project
+                .plan_options
+                .model_3d_style
+                .supports_line_width();
+            let current_width = if width_enabled {
+                app.host.document.editor.project.plan_options.line_width_px
+            } else {
+                crate::view_settings::LINE_WIDTH_MIN_PX
+            };
+            items.push(
+                b.submenu_key(
+                    "Line Width",
+                    crate::view_settings::LINE_WIDTH_PX_OPTIONS
+                        .into_iter()
+                        .map(|width_px| {
+                            let item = b.checked(
+                                crate::view_settings::line_width_px_label(width_px),
+                                MenuAction::LineWidth(width_px),
+                                current_width == width_px,
+                            );
+                            item.setEnabled(width_enabled);
+                            item
+                        })
+                        .collect(),
+                ),
+            );
             items.push(b.separator());
             items.extend(preview_items(
                 &b,
@@ -1861,6 +1885,9 @@ impl AtelierApp {
                 self.apply_3d_style(style);
                 self.dispatch_workbench(crate::workbench::WorkbenchCommand::Model);
             }
+            MenuAction::LineWidth(width_px) => {
+                self.apply_line_width_px(width_px);
+            }
             MenuAction::Zone3dDisplay(mode) => {
                 self.apply_zone_3d_display(mode);
             }
@@ -1925,7 +1952,16 @@ impl AtelierApp {
                 self.host.document.editor.status = "Teamwork Palette · standalone preview".into();
             }
             MenuAction::Tool(name) => self.activate_named_tool(name),
-            MenuAction::Command(command) => self.open_command_preview(command.to_owned()),
+            MenuAction::Command(command) if command == "Place External Drawing…" => {
+                self.begin_external_drawing_with_context(Some(&ctx))
+            }
+            MenuAction::Command(command) => {
+                if let Some(action) = super::interop_menu::interop_action_for_label(command) {
+                    self.perform_interop_import(action, Some(&ctx));
+                } else {
+                    self.open_command_preview(command.to_owned());
+                }
+            }
             MenuAction::WorkspaceMode(mode) => self.set_workspace_mode(mode),
             MenuAction::Palette(name) => {
                 self.host.document.editor.status = format!("Palette · {name}")

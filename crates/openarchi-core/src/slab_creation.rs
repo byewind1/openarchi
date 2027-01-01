@@ -295,6 +295,7 @@ impl Editor {
 
     /// Geometry candidate only; full placement checks remain with model commands.
     pub fn slab_creation_candidate(&self, contour: SlabContour) -> Result<Element, String> {
+        crate::model::validate_slab_thickness(self.thickness)?;
         let mut element = self.creation_candidate(
             self.material,
             self.slab_layer,
@@ -302,6 +303,9 @@ impl Editor {
                 min: Point::default(),
                 max: Point::default(),
                 thickness: self.thickness,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         element.worksheet = None;

@@ -1,6 +1,51 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string panic payload");
+        let location = info
+            .location()
+            .map(|location| {
+                format!(
+                    "{}:{}:{}",
+                    location.file(),
+                    location.line(),
+                    location.column()
+                )
+            })
+            .unwrap_or_else(|| "unknown location".into());
+        let log_path = std::env::var_os("OPENARCHI_PANIC_LOG")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                atelier_bim::platform::config_dir()
+                    .map(|dir| dir.join("panic-journal").join("panic.log"))
+            })
+            .unwrap_or_else(|| atelier_bim::runtime_temp::runtime_dir("panic").join("panic.log"));
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let entry = format!("PANIC {message} at {location}\n");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(entry.as_bytes());
+        }
+        eprintln!("{entry}");
+        default_hook(info);
+    }));
+}
+
 fn main() -> eframe::Result {
+    install_panic_hook();
     if let Some(code) = atelier_bim::plugins::worker::main_if_requested() {
         std::process::exit(code);
     }

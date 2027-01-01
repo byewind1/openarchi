@@ -148,9 +148,9 @@ fn cited_rule_workflow_is_shared_guarded_undoable_and_portable() {
         &host.document.editor.project_identity(),
     )
     .unwrap();
-    let value: serde_json::Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+    let value: serde_json::Value = openarchi_core::storage::load_json_value(&saved).unwrap();
     assert_eq!(value["schema_version"], 6);
-    let reopened = JsonAdapter.import(&fs::read(&saved).unwrap()).unwrap();
+    let reopened = openarchi_core::storage::load(&saved).unwrap();
     assert_eq!(reopened, host.document.editor.project);
     repo.checkpoint(
         &host.document.editor.project,

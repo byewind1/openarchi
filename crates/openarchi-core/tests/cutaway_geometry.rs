@@ -394,6 +394,8 @@ fn shared_holed_prism_caps_conform_to_source_boundary_tessellation() {
                 hole_arcs: vec![],
                 deformation: vec![],
                 polyhedron: None,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

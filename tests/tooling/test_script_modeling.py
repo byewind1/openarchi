@@ -103,7 +103,7 @@ class ScriptRunner(unittest.TestCase):
     def test_sdk_v25_gsm_place_and_turn_stairs_proposal_contract(self):
         sys.path.insert(0, str(REPO/'tools/python-sdk'))
         from openarchi import __version__, BuildContext, Proposal
-        self.assertEqual(__version__, '0.4.0')
+        self.assertEqual(__version__, '0.5.0')
         snapshot = {'context': {'active_story': 0, 'selection': [], 'revision': 0},
                     'objects': [], 'surfaces': {'next_id': 14, 'surfaces': []}}
         p = Proposal(BuildContext(snapshot, {}))
@@ -185,6 +185,88 @@ class ScriptRunner(unittest.TestCase):
         self.assertEqual(p2._surface_id_for('custom_slate'), 16)
         p2.surface.define(name='warm_oak', color=(150, 110, 70))
         self.assertEqual(p2._surface_id_for('warm_oak'), 17)
+
+    def test_sdk_v050_morph_mesh_validation_and_artifact(self):
+        sys.path.insert(0, str(REPO/'tools/python-sdk'))
+        from openarchi import __version__, BuildContext, Proposal
+        self.assertEqual(__version__, '0.5.0')
+        snapshot = {'context': {'active_story': 0, 'selection': [], 'revision': 0},
+                    'objects': []}
+        vertices = [[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2]]
+        faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]
+        p = Proposal(BuildContext(snapshot, {}))
+        key = p.morph.mesh(key='sloped_roof', vertices=vertices, faces=faces,
+                           story=1, material='glass', semantic_key='roof.slope',
+                           scope='envelope')
+        self.assertEqual(key, 'sloped_roof')
+        create = p.creates[-1]
+        self.assertEqual(create['name'], 'sloped_roof')
+        self.assertEqual(create['story'], 1)
+        self.assertEqual(create['material'], 'glass')
+        self.assertEqual(create['semantic_key'], 'roof.slope')
+        self.assertEqual(create['scope'], 'envelope')
+        self.assertEqual(create['geometry'], {
+            'type': 'morph',
+            'spec': {'vertices': [[0., 0., 0.], [2., 0., 0.], [0., 2., 0.], [0., 0., 2.]],
+                     'faces': faces},
+        })
+        for call in [
+            lambda q: q.morph.mesh(key='bad', vertices=vertices[:3], faces=faces),
+            lambda q: q.morph.mesh(key='bad', vertices=vertices, faces=faces[:3]),
+            lambda q: q.morph.mesh(key='bad', vertices=vertices, faces=[[0, 1, 9]] * 4),
+            lambda q: q.morph.mesh(key='bad', vertices=vertices, faces=[[0, 0, 1]] * 4),
+            lambda q: q.morph.mesh(key='bad', vertices=[[0, 0, float('nan')]] + vertices[1:],
+                                   faces=faces),
+            lambda q: q.morph.mesh(key='bad', vertices=[[0, 0]] + vertices[1:], faces=faces),
+        ]:
+            with self.assertRaises(ValueError):
+                call(Proposal(BuildContext(snapshot, {})))
+
+    def test_two_stage_cross_module_morph_mesh_then_second_script_adds_slab(self):
+        sys.path.insert(0, str(REPO/'tools/python-sdk'))
+        script_spec = importlib.util.spec_from_file_location(
+            'openarchi_script_morph', REPO / 'scripts/openarchi-script.py')
+        script_mod = importlib.util.module_from_spec(script_spec)
+        script_spec.loader.exec_module(script_mod)
+        try:
+            binary = script_mod.resolve_cli_binary()
+        except RuntimeError:
+            self.skipTest('openarchi-cli binary not built yet')
+        with tempfile.TemporaryDirectory() as root:
+            with script_mod.HeadlessClient(cli=str(binary), project=root, new=True) as client:
+                call = client.call
+                stage1 = (
+                    "def build(ctx, p):\n"
+                    "    p.morph.mesh(key='kaufmann_slope',\n"
+                    "        vertices=[[0,0,0],[4,0,0],[0,3,0],[0,0,2.5]],\n"
+                    "        faces=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]],\n"
+                    "        story=0, material='concrete', semantic_key='roof.fallingwater',\n"
+                    "        scope='slope')\n"
+                )
+                r1 = script_mod.run_semantic_script(call, stage1, persist_model=True)
+                self.assertEqual(r1['state'], 'committed')
+                stage2 = (
+                    "def build(ctx, p):\n"
+                    "    p.slab.rectangle(key='terrace', origin=(0, 0), width=4, depth=3,\n"
+                    "        thickness=0.2, top_offset=0.0, material='concrete')\n"
+                )
+                r2 = script_mod.run_semantic_script(call, stage2, persist_model=True)
+                self.assertEqual(r2['state'], 'committed')
+                target = call('get_target', {})['result']['target']
+                ctx = call('get_context', target)['result']
+                page = call('query_model', {
+                    'target': target,
+                    'expected_revision': ctx['revision'],
+                    'fields': ['id', 'kind', 'shape', 'semantic_key'],
+                    'limit': 20,
+                })['result']
+                by_name = {e['kind']: e for e in page['elements']}
+                self.assertEqual(set(by_name), {'Morph', 'Slab'})
+                morph = by_name['Morph']
+                self.assertEqual(morph['semantic_key'], 'roof.fallingwater')
+                self.assertEqual(morph['shape']['kind'], 'Morph')
+                self.assertEqual(morph['shape']['spec']['vertices'][3], [0.0, 0.0, 2.5])
+                self.assertEqual(r2['revision'], r1['revision'] + 1)
 
     def test_two_stage_cross_module_script_inherits_custom_surface(self):
         sys.path.insert(0, str(REPO/'tools/python-sdk'))

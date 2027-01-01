@@ -44,6 +44,9 @@ fn scene() -> Project {
             min: q(0., 0.),
             max: q(4., 4.),
             thickness: 0.3,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     p.add(

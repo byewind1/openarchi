@@ -86,6 +86,9 @@ pub fn context(
             override_end_corners(polygon, joint, hi, lo);
         }
     }
+    for (wall, poly) in walls.iter().zip(polygons.iter_mut()) {
+        sanitize_straight_footprint(wall, poly);
+    }
     Ok(WallContext {
         story,
         joined_footprints: walls.iter().map(|w| w.id).zip(polygons).collect(),
@@ -93,6 +96,61 @@ pub fn context(
         join_ends: joins.by_id,
         input_fingerprint: fingerprint,
     })
+}
+
+fn is_valid_footprint(path: &[Point]) -> bool {
+    path.len() >= 3 && path.iter().all(|p| p.finite()) && {
+        let g = polygon(path);
+        g.is_valid() && g.unsigned_area() > 1e-9
+    }
+}
+
+fn flat_wall_footprint(wall: &Element) -> Option<Vec<Point>> {
+    let len = crate::wall_geometry::reference_length(wall);
+    if !len.is_finite() || len <= 1e-6 {
+        return None;
+    }
+    let a = crate::wall_geometry::section_at(wall, 0.0)?;
+    let b = crate::wall_geometry::section_at(wall, len)?;
+    Some(vec![a.0, b.0, b.1, a.1])
+}
+
+/// Guard straight wall footprints against degenerate collinear fold-back spikes
+/// produced by unequal-thickness multi-wall bevel joins while leaving already
+/// valid equal-thickness L/T joins untouched.
+fn sanitize_straight_footprint(wall: &Element, path: &mut Vec<Point>) {
+    if is_valid_footprint(path) {
+        return;
+    }
+    let mut cleaned = path.clone();
+    while cleaned.len() > 3 {
+        let n = cleaned.len();
+        let removable = (0..n).find(|&i| {
+            let a = cleaned[(i + n - 1) % n];
+            let b = cleaned[i];
+            let c = cleaned[(i + 1) % n];
+            let ab_x = b.x - a.x;
+            let ab_y = b.y - a.y;
+            let bc_x = c.x - b.x;
+            let bc_y = c.y - b.y;
+            let cross = (ab_x * bc_y - ab_y * bc_x).abs();
+            let scale = ab_x.hypot(ab_y).max(bc_x.hypot(bc_y)).max(1.0);
+            a.distance(b) <= 1e-6 || b.distance(c) <= 1e-6 || cross <= 1e-6 * scale
+        });
+        let Some(idx) = removable else {
+            break;
+        };
+        cleaned.remove(idx);
+    }
+    if is_valid_footprint(&cleaned) {
+        *path = cleaned;
+        return;
+    }
+    if let Some(flat) = flat_wall_footprint(wall)
+        && is_valid_footprint(&flat)
+    {
+        *path = flat;
+    }
 }
 
 /// Replace the two polygon vertices that form one wall end with the analytic
@@ -805,15 +863,19 @@ pub fn derive_from_inputs(
     }
     let mut sampled_path: Vec<_> = sections.iter().map(|(_, p)| p.0).collect();
     sampled_path.extend(sections.iter().rev().map(|(_, p)| p.1));
-    let plan_path = if wall.wall_contour.is_some() {
-        sampled_path
+    let mut plan_path = if wall.wall_contour.is_some() {
+        sampled_path.clone()
     } else {
         ctx.joined_footprints
             .get(&wall.id)
             .cloned()
-            .unwrap_or(sampled_path)
+            .unwrap_or_else(|| sampled_path.clone())
     };
-    let gross = polygon(&plan_path);
+    let mut gross = polygon(&plan_path);
+    if wall.wall_contour.is_none() && (!gross.is_valid() || gross.unsigned_area() <= 0.) {
+        plan_path = sampled_path;
+        gross = polygon(&plan_path);
+    }
     if !gross.is_valid() || gross.unsigned_area() <= 0. {
         return Err(fail("Invalid gross wall footprint".into()));
     }

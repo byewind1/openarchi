@@ -257,6 +257,67 @@ class AdapterTests(unittest.TestCase):
         self.assertIn('run_modeling_script', [tool['name'] for tool in tools])
         self.assertTrue(replies[3]['result']['isError'])
 
+    def test_oadp_tool_profile_exposes_compact_surface_within_16kb(self):
+        from unittest.mock import patch
+        oadp_names = set(MCP.OADP_PRIMITIVE_TOOLS)
+        # Default 'all' profile gates oa_* tools by host advertisement for backward compat.
+        with patch.object(MCP, 'call_host', return_value={'result': {'commands': list(MCP.OADP_PRIMITIVE_TOOLS)}}):
+            all_tools = MCP.dispatch({'method': 'tools/list'}, '/owned')['tools']
+        all_names = {t['name'] for t in all_tools}
+        self.assertTrue(oadp_names.issubset(all_names))
+        self.assertEqual(len(all_tools), 51)
+
+        # Explicit 'oadp' profile returns only get_target, get_context and the 11 oa_* tools.
+        oadp_result = MCP.dispatch({'method': 'tools/list'}, '/unused', tool_profile='oadp')
+        tools = oadp_result['tools']
+        names = [t['name'] for t in tools]
+        self.assertEqual(names, list(MCP.OADP_PROFILE_TOOLS))
+        self.assertEqual(len(tools), 13)
+        self.assertIn('oa_define_site_envelope', names)
+        self.assertIn('oa_explore_branches', names)
+        self.assertIn('oa_compile_zones_to_bim', names)
+        self.assertIn('oa_propose_zone_layout', names)
+        self.assertIn('oa_apply_semantic_edit', names)
+        self.assertTrue(oadp_names.issubset(set(names)))
+        self.assertNotIn('prepare_native_change', names)
+        self.assertNotIn('query_model', names)
+        payload_bytes = len(json.dumps(oadp_result, ensure_ascii=False).encode('utf-8'))
+        self.assertLessEqual(payload_bytes, 16_000, f'oadp tools/list exceeded 16000 B: {payload_bytes}')
+
+        # Environment variable OPENARCHI_MCP_TOOL_PROFILE selects profile when CLI arg omitted.
+        with patch.dict(os.environ, {'OPENARCHI_MCP_TOOL_PROFILE': 'oadp'}):
+            env_result = MCP.dispatch({'method': 'tools/list'}, '/unused')
+        self.assertEqual([t['name'] for t in env_result['tools']], list(MCP.OADP_PROFILE_TOOLS))
+        with patch.dict(os.environ, {'OPENARCHI_MCP_TOOL_PROFILE': 'bogus'}):
+            with self.assertRaises(ValueError):
+                MCP.resolve_tool_profile()
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX AF_UNIX host socket")
+    def test_stdio_tool_profile_oadp_flag_and_env(self):
+        messages = [
+            {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'test','version':'1'}}},
+            {'jsonrpc':'2.0','method':'notifications/initialized'},
+            {'jsonrpc':'2.0','id':2,'method':'tools/list'},
+        ]
+        raw_input = ''.join(json.dumps(m)+'\n' for m in messages)
+        for extra_args, extra_env in [
+            (['--tool-profile', 'oadp'], {}),
+            ([], {'OPENARCHI_MCP_TOOL_PROFILE': 'oadp'}),
+        ]:
+            env = dict(os.environ)
+            env.pop('OPENARCHI_MCP_TOOL_PROFILE', None)
+            env.update(extra_env)
+            proc = subprocess.run(
+                [sys.executable, str(Path(MCP.__file__)), '--socket', '/tmp/oa-definitely-absent-mcp.sock', *extra_args],
+                input=raw_input, capture_output=True, text=True, check=True, env=env,
+            )
+            replies = [json.loads(line) for line in proc.stdout.splitlines()]
+            result = replies[1]['result']
+            names = [t['name'] for t in result['tools']]
+            self.assertEqual(names, list(MCP.OADP_PROFILE_TOOLS))
+            self.assertEqual(len(names), 13)
+            self.assertLessEqual(len(json.dumps(result, ensure_ascii=False).encode('utf-8')), 16_000)
+
 
 class SourceReadTests(unittest.TestCase):
     def test_selected_dxf_record_keeps_selector_and_hashes_across_ranges(self):

@@ -20,6 +20,8 @@ pub(super) fn parse_elevation(text: &str) -> Result<f64, String> {
 pub(super) struct StoryUi {
     pub open: bool,
     drafts: std::collections::BTreeMap<u32, String>,
+    new_name: String,
+    new_elevation: String,
     pub error: String,
     pub status: String,
     loaded_session: Option<u64>,
@@ -64,6 +66,7 @@ impl AtelierApp {
             .map(|story| (story.id, story.name.clone(), story.elevation))
             .collect();
         let mut apply = false;
+        let mut add_story = false;
         let mut close = false;
         Window::new(language.translate("Story Elevations"))
             .open(&mut open)
@@ -102,6 +105,23 @@ impl AtelierApp {
                     });
                 }
                 ui.separator();
+                ui.label(RichText::new(language.translate("Add story")).strong());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.story_ui.new_name)
+                            .desired_width(130.)
+                            .hint_text(language.translate("New story name")),
+                    );
+                    ui.add(
+                        TextEdit::singleline(&mut self.story_ui.new_elevation)
+                            .desired_width(80.)
+                            .hint_text(language.translate("New story elevation (m)")),
+                    );
+                    if ui.button(language.translate("Add story")).clicked() {
+                        add_story = true;
+                    }
+                });
+                ui.separator();
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
@@ -124,8 +144,34 @@ impl AtelierApp {
                 }
             });
         self.story_ui.open = open && !close;
+        if add_story {
+            self.apply_add_story();
+        }
         if apply {
             self.apply_story_elevations(&stories);
+        }
+    }
+
+    fn apply_add_story(&mut self) {
+        let elevation = match parse_elevation(&self.story_ui.new_elevation) {
+            Ok(value) => value,
+            Err(message) => {
+                self.story_ui.error = message;
+                return;
+            }
+        };
+        match self.host.document.editor.apply(ModelCommand::AddStory {
+            name: self.story_ui.new_name.clone(),
+            elevation,
+        }) {
+            Ok(_) => {
+                self.story_ui.new_name.clear();
+                self.story_ui.new_elevation.clear();
+                self.story_ui.error.clear();
+                self.story_ui.loaded_session = None;
+                self.story_ui.status = self.language.translate("Story added").into();
+            }
+            Err(message) => self.story_ui.error = message,
         }
     }
 

@@ -29,7 +29,7 @@ fn main() -> Result<(), String> {
         let path = Path::new(&a[1]);
         let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
         let mut bytes = vec![];
-        f.take(32 * 1024 * 1024 + 1)
+        f.take(atelier_bim::storage::MAX_PROJECT_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
         let book = workbook::inspect(

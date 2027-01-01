@@ -1,0 +1,526 @@
+{
+  "query": "IfcRelFillsElement",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 37,
+  "entities": [
+    {
+      "id": 722,
+      "type": "IfcRelFillsElement",
+      "global_id": "1sHTtxuEGSIpmu1oOUY_VQ",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 714
+        },
+        "RelatedBuildingElement": {
+          "id": 720
+        }
+      }
+    },
+    {
+      "id": 736,
+      "type": "IfcRelFillsElement",
+      "global_id": "0rBKz5VI_OGnJALQYoQ4gx",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 728
+        },
+        "RelatedBuildingElement": {
+          "id": 734
+        }
+      }
+    },
+    {
+      "id": 750,
+      "type": "IfcRelFillsElement",
+      "global_id": "2Th5$1ysGXpPIETCK03yM3",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 742
+        },
+        "RelatedBuildingElement": {
+          "id": 748
+        }
+      }
+    },
+    {
+      "id": 764,
+      "type": "IfcRelFillsElement",
+      "global_id": "1qUgxClxIRCmwRYMy9aXIY",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 756
+        },
+        "RelatedBuildingElement": {
+          "id": 762
+        }
+      }
+    },
+    {
+      "id": 778,
+      "type": "IfcRelFillsElement",
+      "global_id": "3srcizmZPdgHLHRYRG$wYe",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 770
+        },
+        "RelatedBuildingElement": {
+          "id": 776
+        }
+      }
+    },
+    {
+      "id": 792,
+      "type": "IfcRelFillsElement",
+      "global_id": "2A60RM55xDcTI3iG2hvg7p",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 784
+        },
+        "RelatedBuildingElement": {
+          "id": 790
+        }
+      }
+    },
+    {
+      "id": 806,
+      "type": "IfcRelFillsElement",
+      "global_id": "1D2OUmPfupgKnKY5$g0CLA",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 798
+        },
+        "RelatedBuildingElement": {
+          "id": 804
+        }
+      }
+    },
+    {
+      "id": 820,
+      "type": "IfcRelFillsElement",
+      "global_id": "2v0XsxZyrekyyFvONBmZ8w",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 812
+        },
+        "RelatedBuildingElement": {
+          "id": 818
+        }
+      }
+    },
+    {
+      "id": 834,
+      "type": "IfcRelFillsElement",
+      "global_id": "3rRMrkioM98Y2_uAQt4exu",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 826
+        },
+        "RelatedBuildingElement": {
+          "id": 832
+        }
+      }
+    },
+    {
+      "id": 848,
+      "type": "IfcRelFillsElement",
+      "global_id": "2NkaD2SfppSep3LI4evBk5",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 840
+        },
+        "RelatedBuildingElement": {
+          "id": 846
+        }
+      }
+    },
+    {
+      "id": 862,
+      "type": "IfcRelFillsElement",
+      "global_id": "3LXjXzE9lpinvXvj8wRi5b",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 854
+        },
+        "RelatedBuildingElement": {
+          "id": 860
+        }
+      }
+    },
+    {
+      "id": 876,
+      "type": "IfcRelFillsElement",
+      "global_id": "1Tt6PMX6Zz8KX726tS4DDQ",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 868
+        },
+        "RelatedBuildingElement": {
+          "id": 874
+        }
+      }
+    },
+    {
+      "id": 890,
+      "type": "IfcRelFillsElement",
+      "global_id": "0JyTgsijRe0w1XIB$B8eDP",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 882
+        },
+        "RelatedBuildingElement": {
+          "id": 888
+        }
+      }
+    },
+    {
+      "id": 904,
+      "type": "IfcRelFillsElement",
+      "global_id": "316aRenCcODhivporh4kRZ",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 896
+        },
+        "RelatedBuildingElement": {
+          "id": 902
+        }
+      }
+    },
+    {
+      "id": 918,
+      "type": "IfcRelFillsElement",
+      "global_id": "0Rju8eCR8gMGiG65E921Pd",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 910
+        },
+        "RelatedBuildingElement": {
+          "id": 916
+        }
+      }
+    },
+    {
+      "id": 932,
+      "type": "IfcRelFillsElement",
+      "global_id": "3Arnsh3ZHebeaiTN4e6$DO",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 924
+        },
+        "RelatedBuildingElement": {
+          "id": 930
+        }
+      }
+    },
+    {
+      "id": 946,
+      "type": "IfcRelFillsElement",
+      "global_id": "0TlvUQjQPcUNeKxK5IPkq6",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 938
+        },
+        "RelatedBuildingElement": {
+          "id": 944
+        }
+      }
+    },
+    {
+      "id": 960,
+      "type": "IfcRelFillsElement",
+      "global_id": "0VOk35A2Ky$vdLD2cj3Ddq",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 952
+        },
+        "RelatedBuildingElement": {
+          "id": 958
+        }
+      }
+    },
+    {
+      "id": 974,
+      "type": "IfcRelFillsElement",
+      "global_id": "3tCsgbKP531PQTQqZ5PnuD",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 966
+        },
+        "RelatedBuildingElement": {
+          "id": 972
+        }
+      }
+    },
+    {
+      "id": 988,
+      "type": "IfcRelFillsElement",
+      "global_id": "0jjlFOKrAXDxtiE_CLJebK",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 980
+        },
+        "RelatedBuildingElement": {
+          "id": 986
+        }
+      }
+    },
+    {
+      "id": 1002,
+      "type": "IfcRelFillsElement",
+      "global_id": "0mJkrqDSTchJig6k5haLdc",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 994
+        },
+        "RelatedBuildingElement": {
+          "id": 1000
+        }
+      }
+    },
+    {
+      "id": 1016,
+      "type": "IfcRelFillsElement",
+      "global_id": "1mvc7A1p6$cwqhCNRgnLai",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1008
+        },
+        "RelatedBuildingElement": {
+          "id": 1014
+        }
+      }
+    },
+    {
+      "id": 1030,
+      "type": "IfcRelFillsElement",
+      "global_id": "38FMk3k1pxxIngJhDuN7Yx",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1022
+        },
+        "RelatedBuildingElement": {
+          "id": 1028
+        }
+      }
+    },
+    {
+      "id": 1044,
+      "type": "IfcRelFillsElement",
+      "global_id": "1pW$SFE0karfs53LJ2qNqs",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1036
+        },
+        "RelatedBuildingElement": {
+          "id": 1042
+        }
+      }
+    },
+    {
+      "id": 1058,
+      "type": "IfcRelFillsElement",
+      "global_id": "3lPqnFZYsLPXowfqfIS$ui",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1050
+        },
+        "RelatedBuildingElement": {
+          "id": 1056
+        }
+      }
+    },
+    {
+      "id": 1072,
+      "type": "IfcRelFillsElement",
+      "global_id": "14447jvAgAzAfqpqYvANPx",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1064
+        },
+        "RelatedBuildingElement": {
+          "id": 1070
+        }
+      }
+    },
+    {
+      "id": 1086,
+      "type": "IfcRelFillsElement",
+      "global_id": "0vpEqV06nebxTqdO52vdHs",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1078
+        },
+        "RelatedBuildingElement": {
+          "id": 1084
+        }
+      }
+    },
+    {
+      "id": 1100,
+      "type": "IfcRelFillsElement",
+      "global_id": "3oIlzHYBUe3n0ETvS_iu8E",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1092
+        },
+        "RelatedBuildingElement": {
+          "id": 1098
+        }
+      }
+    },
+    {
+      "id": 1114,
+      "type": "IfcRelFillsElement",
+      "global_id": "1auqDOlddLGQu_CQXQW1Tu",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1106
+        },
+        "RelatedBuildingElement": {
+          "id": 1112
+        }
+      }
+    },
+    {
+      "id": 1128,
+      "type": "IfcRelFillsElement",
+      "global_id": "0bQaO3W20CSPmylKUB1z17",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1120
+        },
+        "RelatedBuildingElement": {
+          "id": 1126
+        }
+      }
+    },
+    {
+      "id": 1142,
+      "type": "IfcRelFillsElement",
+      "global_id": "2Rh_Ypt9qEyp_hKR3kI5DZ",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1134
+        },
+        "RelatedBuildingElement": {
+          "id": 1140
+        }
+      }
+    },
+    {
+      "id": 1156,
+      "type": "IfcRelFillsElement",
+      "global_id": "14AafSFB3UrjB14EBg8SxP",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1148
+        },
+        "RelatedBuildingElement": {
+          "id": 1154
+        }
+      }
+    },
+    {
+      "id": 1170,
+      "type": "IfcRelFillsElement",
+      "global_id": "0RJ_gK29FHLmQ94GkNdJlm",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1162
+        },
+        "RelatedBuildingElement": {
+          "id": 1168
+        }
+      }
+    },
+    {
+      "id": 1184,
+      "type": "IfcRelFillsElement",
+      "global_id": "3WLISFppeZG1aDAr0_SweK",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1176
+        },
+        "RelatedBuildingElement": {
+          "id": 1182
+        }
+      }
+    },
+    {
+      "id": 1198,
+      "type": "IfcRelFillsElement",
+      "global_id": "1kc3uJt3$w4Wpw$06dHjmq",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1190
+        },
+        "RelatedBuildingElement": {
+          "id": 1196
+        }
+      }
+    },
+    {
+      "id": 1212,
+      "type": "IfcRelFillsElement",
+      "global_id": "3qKbs3MltQL22A6zO7$hn6",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1204
+        },
+        "RelatedBuildingElement": {
+          "id": 1210
+        }
+      }
+    },
+    {
+      "id": 1226,
+      "type": "IfcRelFillsElement",
+      "global_id": "3x6JR0YSiqC$JEsiqXu6ka",
+      "name": null,
+      "values": {
+        "RelatingOpeningElement": {
+          "id": 1218
+        },
+        "RelatedBuildingElement": {
+          "id": 1224
+        }
+      }
+    }
+  ]
+}

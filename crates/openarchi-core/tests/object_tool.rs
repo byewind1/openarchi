@@ -248,6 +248,8 @@ fn load_replacement(host: &mut ApplicationHost, replacement: Instance) {
             warnings: vec![],
             parameter_rules: Default::default(),
         }],
+
+        resident: Default::default(),
     }));
 }
 #[test]

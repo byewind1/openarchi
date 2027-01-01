@@ -627,7 +627,7 @@ fn sdk_v22_end_to_end_roundtrip_and_rejections() {
         host.document.editor.project_identity(),
     )
     .unwrap();
-    let raw: Value = serde_json::from_slice(&std::fs::read(&v60).unwrap()).unwrap();
+    let raw: Value = openarchi_core::storage::load_json_value(&v60).unwrap();
     // v2 script outputs now stamp Element.semantic_key, opting into v65.
     assert_eq!(
         raw["schema_version"], 65,

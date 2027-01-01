@@ -1,0 +1,2680 @@
+{
+  "query": "IfcStyledItem",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 167,
+  "entities": [
+    {
+      "id": 31,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 27
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 40
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 50
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 60
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 70
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 81,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 80
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 91,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 90
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 101,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 100
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 111,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 110
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 121,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 120
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 131,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 130
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 141,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 140
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 154,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 150
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 160,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 159
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 170,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 169
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 180,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 179
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 190,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 189
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 200,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 199
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 210,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 209
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 220,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 219
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 230,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 229
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 240,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 239
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 250,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 249
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 260,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 259
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 266,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 265
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 272,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 271
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 282,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 281
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 292,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 291
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 302,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 301
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 308,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 307
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 318,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 317
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 328,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 327
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 338,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 337
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 348,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 347
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 354,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 353
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 360,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 359
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 366,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 365
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 372,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 371
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 378,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 377
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 384,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 383
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 390,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 389
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 396,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 395
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 402,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 401
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 408,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 407
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 414,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 413
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 420,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 419
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 426,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 425
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 432,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 431
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 438,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 437
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 444,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 443
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 450,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 449
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 456,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 455
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 462,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 461
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 468,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 467
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 474,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 473
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 480,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 479
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 486,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 485
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 492,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 491
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 498,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 497
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 504,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 503
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 510,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 509
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 516,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 515
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 522,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 521
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 528,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 527
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 534,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 533
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 540,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 539
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 546,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 545
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 552,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 551
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 558,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 557
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 564,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 563
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 570,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 569
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 576,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 575
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 582,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 581
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 588,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 587
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 594,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 593
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 600,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 599
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 606,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 605
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 612,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 611
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 618,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 617
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 624,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 623
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 630,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 629
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 639,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 635
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 645,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 644
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 651,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 650
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 657,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 656
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 663,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 662
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 669,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 668
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 675,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 674
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 681,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 680
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 687,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 686
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 693,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 692
+        },
+        "Styles": [
+          {
+            "id": 638
+          }
+        ]
+      }
+    },
+    {
+      "id": 699,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 698
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 705,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 704
+        },
+        "Styles": [
+          {
+            "id": 153
+          }
+        ]
+      }
+    },
+    {
+      "id": 711,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 710
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 717,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 716
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 725,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 724
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 731,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 730
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 739,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 738
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 745,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 744
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 753,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 752
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 759,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 758
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 767,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 766
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 773,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 772
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 781,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 780
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 787,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 786
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 795,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 794
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 801,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 800
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 809,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 808
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 815,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 814
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 823,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 822
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 829,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 828
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 837,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 836
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 843,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 842
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 851,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 850
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 857,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 856
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 865,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 864
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 871,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 870
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 879,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 878
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 885,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 884
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 893,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 892
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 899,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 898
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 907,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 906
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 913,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 912
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 921,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 920
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 927,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 926
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 935,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 934
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 941,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 940
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 949,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 948
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 955,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 954
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 963,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 962
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 969,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 968
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 977,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 976
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 983,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 982
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 991,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 990
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 997,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 996
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1005,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1004
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1011,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1010
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1019,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1018
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1025,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1024
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1033,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1032
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1039,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1038
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1047,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1046
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1053,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1052
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1061,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1060
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1067,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1066
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1075,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1074
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1081,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1080
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1089,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1088
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1095,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1094
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1103,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1102
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1109,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1108
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1117,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1116
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1123,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1122
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1131,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1130
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1137,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1136
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1145,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1144
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1151,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1150
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1159,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1158
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1165,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1164
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1173,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1172
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1179,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1178
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1187,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1186
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1193,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1192
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1201,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1200
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1207,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1206
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1215,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1214
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": 1221,
+      "type": "IfcStyledItem",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Item": {
+          "id": 1220
+        },
+        "Styles": [
+          {
+            "id": 30
+          }
+        ]
+      }
+    }
+  ]
+}

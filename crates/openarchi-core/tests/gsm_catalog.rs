@@ -126,6 +126,8 @@ fn catalogue_classification_metadata_preserves_query_and_inspect_pagination_and_
             authored_entry("FailedBed", Some(true), Some("GDL_PARAMETER_ERROR")),
             authored_entry("UnknownMacro", None, Some("INVALID_GSM_XML")),
         ],
+
+        resident: Default::default(),
     };
     let mut query = gsm::catalog::Query {
         search: String::new(),
@@ -136,6 +138,7 @@ fn catalogue_classification_metadata_preserves_query_and_inspect_pagination_and_
         include_instance: false,
         parameter_offset: 0,
         parameter_limit: 32,
+        fields: Vec::new(),
     };
     let first = gsm::catalog::query(&catalogue, &query).unwrap();
     assert_eq!(first["total"], 4);
@@ -276,6 +279,7 @@ fn installed_package_resolves_shared_macros_and_preserves_source_identity() {
             include_instance: false,
             parameter_offset: 0,
             parameter_limit: 32,
+            fields: Vec::new(),
         },
     )
     .unwrap();
@@ -315,4 +319,211 @@ fn installed_package_resolves_shared_macros_and_preserves_source_identity() {
     );
     let output = PathBuf::from(std::env::var_os("OPENARCHI_GSM_PROBE_OUTPUT").unwrap());
     std::fs::write(output.join("Archicad库包实际支持矩阵.json"),serde_json::to_vec_pretty(&serde_json::json!({"package_sha256":before,"entries":catalogue.entries.iter().map(|e|serde_json::json!({"name":e.name,"error":e.error})).collect::<Vec<_>>()})).unwrap()).unwrap();
+}
+
+#[test]
+fn resident_library_cache_merges_cross_package_definitions_and_evicts_oldest_lru() {
+    use std::sync::Arc;
+    let entry = |source: &str, name: &str| {
+        let definition = gsm::parse_xml(
+            name,
+            &format!(r#"<Symbol Version="46" IsPlaceable="true" MainGUID="10000000-0000-4000-8000-0000000000{:02}"><ParamSection><Parameters/></ParamSection><Script_3D><![CDATA[BLOCK 1,1,1]]></Script_3D><Script_2D><![CDATA[RECT2 0,0,1,1]]></Script_2D></Symbol>"#, name.len()),
+        ).unwrap();
+        let instance = gsm::instance::Instance {
+            material_bindings: Default::default(),
+            random_seed: 0,
+            bundle: Arc::new(
+                gsm::instance::Bundle::new(
+                    definition,
+                    Default::default(),
+                    gsm::source::SourceIdentity {
+                        path: PathBuf::from(format!("{name}.gsm")),
+                        sha256: "authored".into(),
+                        converter_path: "unused".into(),
+                        converter_sha256: "unused".into(),
+                        container: Some(gsm::source::ContainerIdentity {
+                            path: PathBuf::from(source),
+                            sha256: "container-hash".into(),
+                            member: PathBuf::from(format!("{name}.gsm")),
+                        }),
+                    },
+                )
+                .unwrap(),
+            ),
+            parameters: Default::default(),
+            position: Default::default(),
+            rotation_degrees: 0.,
+            bottom_offset: 0.,
+        };
+        let id = instance.bundle.identity().to_owned();
+        (
+            gsm::catalog::Entry {
+                path: PathBuf::from(format!("{source}/{name}.gsm")),
+                name: name.into(),
+                instance: Some(instance),
+                error: None,
+                warnings: vec![],
+                parameter_rules: Default::default(),
+            },
+            id,
+        )
+    };
+    let (entry_a, id_a) = entry("/explicit/libA.libpack", "ChairA");
+    let (entry_b, id_b) = entry("/explicit/libB.libpack", "TableB");
+    let a = Arc::new(gsm::catalog::Catalogue {
+        source: PathBuf::from("/explicit/libA.libpack"),
+        entries: vec![entry_a],
+        resident: Default::default(),
+    });
+    let b = Arc::new(gsm::catalog::Catalogue {
+        source: PathBuf::from("/explicit/libB.libpack"),
+        entries: vec![entry_b],
+        resident: Default::default(),
+    });
+    let loaded_a = gsm::catalog::merge_resident(None, a);
+    let loaded_ab = gsm::catalog::merge_resident(Some(loaded_a), b);
+    for id in [&id_a, &id_b] {
+        let resolved = gsm::instance::Input::Definition(gsm::instance::DefinitionInput {
+            definition_id: id.clone(),
+            random_seed: 0,
+            parameters: Default::default(),
+            material_bindings: Default::default(),
+            position: Default::default(),
+            rotation_degrees: 0.,
+            bottom_offset: 0.,
+        })
+        .resolve(
+            &openarchi_core::model::Project::default(),
+            Some(loaded_ab.as_ref()),
+        );
+        assert!(
+            resolved.is_ok(),
+            "cross-package definition must stay loaded: {resolved:?}"
+        );
+    }
+    let page = gsm::catalog::query(
+        &loaded_ab,
+        &gsm::catalog::Query {
+            search: String::new(),
+            definition_id: None,
+            offset: 0,
+            limit: 50,
+            include_parameters: false,
+            include_instance: false,
+            parameter_offset: 0,
+            parameter_limit: 32,
+            fields: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(page["total"], 2);
+
+    // Loading more than the bounded limit evicts the oldest library only.
+    let mut merged = loaded_ab;
+    let mut identities = vec![id_a, id_b];
+    for index in 2..=gsm::catalog::RESIDENT_LIBRARY_LIMIT {
+        let (entry, id) = entry(
+            &format!("/explicit/lib{index}.libpack"),
+            &format!("Item{index}"),
+        );
+        identities.push(id);
+        merged = gsm::catalog::merge_resident(
+            Some(merged),
+            Arc::new(gsm::catalog::Catalogue {
+                source: PathBuf::from(format!("/explicit/lib{index}.libpack")),
+                entries: vec![entry],
+                resident: Default::default(),
+            }),
+        );
+    }
+    assert_eq!(merged.entries.len(), gsm::catalog::RESIDENT_LIBRARY_LIMIT);
+    let oldest = gsm::instance::Input::Definition(gsm::instance::DefinitionInput {
+        definition_id: identities[0].clone(),
+        random_seed: 0,
+        parameters: Default::default(),
+        material_bindings: Default::default(),
+        position: Default::default(),
+        rotation_degrees: 0.,
+        bottom_offset: 0.,
+    })
+    .resolve(
+        &openarchi_core::model::Project::default(),
+        Some(merged.as_ref()),
+    );
+    assert_eq!(
+        oldest.unwrap_err(),
+        "GSM_DEFINITION_NOT_LOADED: inspect the library or query a saved instance first"
+    );
+    let newest = gsm::instance::Input::Definition(gsm::instance::DefinitionInput {
+        definition_id: identities.last().unwrap().clone(),
+        random_seed: 0,
+        parameters: Default::default(),
+        material_bindings: Default::default(),
+        position: Default::default(),
+        rotation_degrees: 0.,
+        bottom_offset: 0.,
+    })
+    .resolve(
+        &openarchi_core::model::Project::default(),
+        Some(merged.as_ref()),
+    );
+    assert!(newest.is_ok());
+    // Refreshing an existing source moves it to the recent end instead of duplicating.
+    let (refresh_entry, refresh_id) = entry("/explicit/lib2.libpack", "Item2");
+    merged = gsm::catalog::merge_resident(
+        Some(merged),
+        Arc::new(gsm::catalog::Catalogue {
+            source: PathBuf::from("/explicit/lib2.libpack"),
+            entries: vec![refresh_entry],
+            resident: Default::default(),
+        }),
+    );
+    assert_eq!(refresh_id, identities[2]);
+    assert_eq!(merged.entries.len(), gsm::catalog::RESIDENT_LIBRARY_LIMIT);
+}
+
+#[test]
+fn query_instance_fields_trim_large_bundle_summaries_and_reject_unknown_fields() {
+    let catalogue = gsm::catalog::Catalogue {
+        source: "authored-summary".into(),
+        entries: vec![authored_entry("MacroNamedChair", Some(true), None)],
+        resident: Default::default(),
+    };
+    let mut query = gsm::catalog::Query {
+        search: "MacroNamedChair".into(),
+        definition_id: None,
+        offset: 0,
+        limit: 1,
+        include_parameters: false,
+        include_instance: true,
+        parameter_offset: 0,
+        parameter_limit: 32,
+        fields: vec!["definition_id".into(), "name".into(), "position".into()],
+    };
+    let full = gsm::catalog::query(
+        &catalogue,
+        &gsm::catalog::Query {
+            fields: Vec::new(),
+            ..query.clone()
+        },
+    )
+    .unwrap();
+    let trimmed = gsm::catalog::query(&catalogue, &query).unwrap();
+    let instance = trimmed["entries"][0]["instance"].as_object().unwrap();
+    assert_eq!(instance.len(), 3);
+    assert!(instance["definition_id"].is_string());
+    assert_eq!(instance["name"], "MacroNamedChair");
+    assert!(instance["position"].is_object());
+    assert!(
+        serde_json::to_string(&trimmed).unwrap().len()
+            < serde_json::to_string(&full).unwrap().len()
+    );
+    query.fields = vec!["bundle".into()];
+    let error = gsm::catalog::query(&catalogue, &query).unwrap_err();
+    assert!(error.contains("INVALID_GSM_FIELDS"), "{error}");
+    query.fields = Vec::new();
+    query.include_instance = false;
+    query.fields = vec!["name".into()];
+    let error = gsm::catalog::query(&catalogue, &query).unwrap_err();
+    assert!(error.contains("GSM_FIELDS_REQUIRE_INSTANCE"), "{error}");
 }

@@ -30,6 +30,10 @@ impl UiLanguage {
                 }
                 _ => "Cannot generate the geometry. Check the element parameters and story.",
             }
+        } else if code == "LINE_WIDTH_DEGRADED" {
+            "Scene too large: line width automatically reduced to 1 px"
+        } else if code == "SCENE_BUFFER_LIMIT" {
+            "Scene too large: part of the geometry is hidden"
         } else if code.contains("CLIP") {
             "Cannot display the clipping region. Check its outline and height limits."
         } else if code.contains("POLYLINE") {

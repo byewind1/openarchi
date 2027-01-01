@@ -167,7 +167,7 @@ fn batch2_six_design_tools_create_update_undo_redo_and_format56_roundtrip() {
         storage::new_document_identity()
     ));
     storage::save_document(&editor.project, &path, editor.project_identity()).unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(raw["schema_version"], 56);
     let reopened = Editor::from_stored_document(&path).unwrap();
     assert_eq!(reopened.project, editor.project);

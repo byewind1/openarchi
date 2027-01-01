@@ -30,6 +30,7 @@ fn script_geometry_allowed(geometry: &Geometry) -> bool {
             | Geometry::CornerWindow { .. }
             | Geometry::Zone { .. }
             | Geometry::GsmObject { .. }
+            | Geometry::Morph { .. }
     )
 }
 

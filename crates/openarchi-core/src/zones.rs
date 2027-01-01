@@ -193,6 +193,9 @@ pub fn derive(
         min,
         max,
         thickness: spec.height,
+        exclude_from_gfa: false,
+        corner_radius: 0.0,
+        top_chamfer: 0.0,
     };
     input.slab_contour = Some(spec.contour());
     let mut g = crate::slab_geometry::derive_space_prism(&input, base)?;
@@ -221,10 +224,15 @@ impl ZoneSpec {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: Shape::Slab {
                 min,
                 max,
                 thickness: self.height,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         }
     }

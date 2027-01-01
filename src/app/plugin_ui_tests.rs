@@ -4,11 +4,7 @@ mod plugin_product_path {
     fn reopened_project_prefers_original_unresolved_job_without_overriding_manual_choice_bilingual()
     {
         for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
-            let root = std::env::temp_dir().join(format!(
-                "oa-original-selection-ui-{}",
-                storage::new_document_identity()
-            ));
-            std::fs::create_dir(&root).unwrap();
+            let root = runtime_temp_dir("plugins-original-selection");
             println!("ORIGINAL_SELECTION_UI_ROOT={}", root.display());
             let profile = root.join("profile");
             let mut original =
@@ -1061,8 +1057,7 @@ mod plugin_product_path {
             let input = if let Some(source) = source {
                 let target = root.join(source.file_name().unwrap());
                 std::fs::copy(&source, &target).unwrap();
-                let v: serde_json::Value =
-                    serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+                let v = storage::load_json_value(&source).unwrap();
                 for page in v["drawings"]["pages"].as_array().into_iter().flatten() {
                     let rel = PathBuf::from(page["path"].as_str().unwrap());
                     assert!(
@@ -1217,8 +1212,7 @@ mod plugin_product_path {
                 new.path = old.path.clone();
             }
             assert_eq!(normalized, before);
-            let raw: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+            let raw = storage::load_json_value(&saved).unwrap();
             assert_eq!(raw["schema_version"], 21);
             let (next_ctx, mut next) = setup();
             next.language = language;
@@ -1287,7 +1281,7 @@ mod plugin_product_path {
             )
             .unwrap();
             let original_bytes = std::fs::read(&complete).unwrap();
-            let mut missing: serde_json::Value = serde_json::from_slice(&original_bytes).unwrap();
+            let mut missing: serde_json::Value = storage::load_json_value(&complete).unwrap();
             missing["job_archive"]["records"][0]["bundle"]["result"] = serde_json::Value::Null;
             let loss = root.join("protected-lost-result.openarchi.json");
             std::fs::write(&loss, serde_json::to_vec_pretty(&missing).unwrap()).unwrap();
@@ -1991,6 +1985,8 @@ mod plugin_product_path {
                         holes: vec![],
                         height: 6.,
                         bottom_offset: 0.,
+                        exclude_from_gfa: false,
+                        imported_open_surface: false,
                     },
                 },
             );

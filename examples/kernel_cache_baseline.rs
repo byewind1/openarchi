@@ -38,6 +38,9 @@ fn fixture(count: usize, mixed: bool) -> Project {
                 min: q(0., 1.),
                 max: q(4., 5.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
             3 => Shape::Column {
                 center: q(5., 2.),

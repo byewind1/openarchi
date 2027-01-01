@@ -1,0 +1,588 @@
+{
+  "query": "IfcPropertySingleValue",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 58,
+  "entities": [
+    {
+      "id": 35,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 36,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 45,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 46,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 55,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 56,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 65,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 66,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 75,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 76,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 85,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 86,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 95,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 96,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 105,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 106,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 115,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 116,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 125,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 126,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 135,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 136,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 145,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 146,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 164,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 165,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 174,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 175,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 184,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 185,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 194,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 195,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 204,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 205,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 214,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 215,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 224,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 225,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 234,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 235,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 244,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 245,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 254,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 255,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 276,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 277,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 286,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 287,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 296,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 297,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": false
+      }
+    },
+    {
+      "id": 312,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 313,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 322,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 323,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 332,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 333,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 342,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "IsExternal",
+        "NominalValue": true
+      }
+    },
+    {
+      "id": 343,
+      "type": "IfcPropertySingleValue",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Name": "LoadBearing",
+        "NominalValue": true
+      }
+    }
+  ]
+}

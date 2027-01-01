@@ -88,6 +88,9 @@ fn grid_project() -> Project {
                 min: Point::new(0., 0.),
                 max: Point::new(19., 19.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
     }

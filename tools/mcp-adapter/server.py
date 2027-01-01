@@ -107,7 +107,7 @@ def create_server(socket_path, catalog_mode="progressive", fault_once=None, faul
         content = [types.ImageContent(**item) if item['type']=='image' else types.TextContent(**item) for item in source_content]
         return types.CallToolResult(content=content or [types.TextContent(type='text',text='OpenArchi error' if 'error' in response else 'OpenArchi result')],structuredContent=value,isError='error' in response)
 
-    return Server('openarchi-local',version='0.4.0',on_list_tools=list_tools,on_call_tool=call_tool,get_tool_input_schema=lambda name:catalog.get(name,{}).get('inputSchema'))
+    return Server('openarchi-local',version='0.5.0',on_list_tools=list_tools,on_call_tool=call_tool,get_tool_input_schema=lambda name:catalog.get(name,{}).get('inputSchema'))
 
 
 async def _watch_parent_pipe():

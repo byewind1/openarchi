@@ -533,14 +533,29 @@ pub enum Model3dStyle {
     Shaded,
     #[default]
     ShadedWithEdges,
+    HiddenLine,
 }
 impl Model3dStyle {
+    /// Presentation order shared by every menu surface.
+    pub const ALL: [Self; 4] = [
+        Self::Wireframe,
+        Self::HiddenLine,
+        Self::Shaded,
+        Self::ShadedWithEdges,
+    ];
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+    /// The adjustable 3D line width only applies to the edge-drawing styles.
+    /// Wireframe and Shaded stay at the legacy 1 px regardless of the stored
+    /// width preference; menus disable the width control for those styles.
+    pub fn supports_line_width(self) -> bool {
+        matches!(self, Self::HiddenLine | Self::ShadedWithEdges)
     }
     pub fn label(self) -> &'static str {
         match self {
             Self::Wireframe => "Wireframe",
+            Self::HiddenLine => "Hidden Line",
             Self::Shaded => "Shaded",
             Self::ShadedWithEdges => "Shaded with edges",
         }
@@ -557,6 +572,44 @@ impl Model3dStyle {
     }
 }
 
+/// Runtime-only display switches for OADP design intent overlays in 2D/3D
+/// viewports. Never serialized, never bumps schema_version, and never marks a
+/// document dirty on toggle or pan/zoom.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DesignIntentOverlays {
+    pub show_flow_and_adjacency: bool,
+    pub show_human_locks: bool,
+    pub show_site_envelope: bool,
+    pub show_daylight_depth: bool,
+    pub show_structural_skeleton: bool,
+}
+
+impl DesignIntentOverlays {
+    pub fn any_enabled(self) -> bool {
+        self.show_flow_and_adjacency
+            || self.show_human_locks
+            || self.show_site_envelope
+            || self.show_daylight_depth
+            || self.show_structural_skeleton
+    }
+
+    pub fn all_enabled(self) -> bool {
+        self.show_flow_and_adjacency
+            && self.show_human_locks
+            && self.show_site_envelope
+            && self.show_daylight_depth
+            && self.show_structural_skeleton
+    }
+
+    pub fn set_all(&mut self, enabled: bool) {
+        self.show_flow_and_adjacency = enabled;
+        self.show_human_locks = enabled;
+        self.show_site_envelope = enabled;
+        self.show_daylight_depth = enabled;
+        self.show_structural_skeleton = enabled;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanOptions {
     /// Confirmed three-dimensional view cuts; interaction drafts are not saved.
@@ -570,6 +623,15 @@ pub struct PlanOptions {
     pub user_origin: Option<crate::model::Point>,
     #[serde(default, skip_serializing_if = "Model3dStyle::is_default")]
     pub model_3d_style: Model3dStyle,
+    /// Whole-pixel 3D edge line width (1..=5). Applies to the line-bearing
+    /// styles (HiddenLine / Wireframe / ShadedWithEdges); older documents
+    /// without this field read as 1 px.
+    #[serde(
+        default = "default_line_width_px",
+        deserialize_with = "deserialize_line_width_px",
+        skip_serializing_if = "is_default_line_width_px"
+    )]
+    pub line_width_px: u8,
     /// Interactive 3D viewport display mode for Zone volumes. Defaults to
     /// `Hidden` so rooms never occlude architectural solids on open. 2D floor
     /// plan Zone tints and area labels are always unaffected.
@@ -584,6 +646,9 @@ pub struct PlanOptions {
     /// Runtime canvas scope. Never serialized or recorded as a document edit.
     #[serde(skip)]
     pub active_worksheet: Option<u64>,
+    /// Runtime-only 2D/3D design intent overlay toggles. Never serialized.
+    #[serde(skip)]
+    pub design_intent_overlays: DesignIntentOverlays,
     #[serde(default = "default_drawing_scale")]
     pub drawing_scale: u32,
     #[serde(default)]
@@ -609,15 +674,72 @@ const fn default_drawing_scale() -> u32 {
     100
 }
 
+pub const LINE_WIDTH_MIN_PX: u8 = 1;
+pub const LINE_WIDTH_MAX_PX: u8 = 5;
+pub const LINE_WIDTH_PX_OPTIONS: [u8; 5] = [1, 2, 3, 4, 5];
+
+/// Stable translation key for each selectable width step.
+pub const fn line_width_px_label(width_px: u8) -> &'static str {
+    match width_px {
+        2 => "2 px",
+        3 => "3 px",
+        4 => "4 px",
+        5 => "5 px",
+        _ => "1 px",
+    }
+}
+
+pub const fn clamp_line_width_px(width_px: u8) -> u8 {
+    if width_px < LINE_WIDTH_MIN_PX {
+        LINE_WIDTH_MIN_PX
+    } else if width_px > LINE_WIDTH_MAX_PX {
+        LINE_WIDTH_MAX_PX
+    } else {
+        width_px
+    }
+}
+
+const fn default_line_width_px() -> u8 {
+    LINE_WIDTH_MIN_PX
+}
+
+fn is_default_line_width_px(width_px: &u8) -> bool {
+    *width_px == LINE_WIDTH_MIN_PX
+}
+
+fn deserialize_line_width_px<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    Ok(clamp_line_width_px(u8::deserialize(deserializer)?))
+}
+
+/// Shared SetOptions command for the 3D line width so menus, the capsule and
+/// the CLI/MCP path all commit through the same undoable transaction.
+pub fn line_width_command(
+    project: &crate::model::Project,
+    width_px: u8,
+) -> crate::command::ModelCommand {
+    let mut plan = project.plan_options.clone();
+    plan.line_width_px = clamp_line_width_px(width_px);
+    crate::command::ModelCommand::SetOptions {
+        plan: Some(plan),
+        design: None,
+        guide: None,
+        grid: None,
+    }
+}
+
 impl Default for PlanOptions {
     fn default() -> Self {
         Self {
             cutaway: Default::default(),
             user_origin: None,
             model_3d_style: Default::default(),
+            line_width_px: default_line_width_px(),
             zone_3d_display: Default::default(),
             floor_plan_cut: Default::default(),
             active_worksheet: None,
+            design_intent_overlays: DesignIntentOverlays::default(),
             drawing_scale: default_drawing_scale(),
             orientation_degrees: 0.,
             pen_set: PenSet::default(),
@@ -790,6 +912,8 @@ mod tests {
             semantic_key: None,
             manual_lock: false,
             scope: None,
+            compiled_from: None,
+            manual_override: false,
             shape: Shape::Wall {
                 start: Point::new(0., 0.),
                 end: Point::new(1., 0.),
@@ -873,6 +997,97 @@ mod tests {
         assert!(!RenovationFilter::ExistingPlan.shows(RenovationStatus::New));
         assert!(RenovationFilter::ChangePlan.highlights_demolition());
         assert!(RenovationFilter::ChangePlan.highlights_new());
+    }
+
+    #[test]
+    fn model3d_hidden_line_roundtrips_and_legacy_styles_are_unchanged() {
+        assert_eq!(
+            serde_json::to_string(&Model3dStyle::HiddenLine).unwrap(),
+            "\"hidden_line\""
+        );
+        assert_eq!(
+            serde_json::from_str::<Model3dStyle>("\"hidden_line\"").unwrap(),
+            Model3dStyle::HiddenLine
+        );
+        for (style, wire) in [
+            (Model3dStyle::Wireframe, "\"wireframe\""),
+            (Model3dStyle::Shaded, "\"shaded\""),
+            (Model3dStyle::ShadedWithEdges, "\"shaded_with_edges\""),
+        ] {
+            assert_eq!(serde_json::to_string(&style).unwrap(), wire);
+            assert_eq!(serde_json::from_str::<Model3dStyle>(wire).unwrap(), style);
+        }
+        assert_eq!(Model3dStyle::default(), Model3dStyle::ShadedWithEdges);
+        assert_eq!(Model3dStyle::HiddenLine.label(), "Hidden Line");
+        assert_eq!(Model3dStyle::ALL.len(), 4);
+        assert!(Model3dStyle::ALL.contains(&Model3dStyle::HiddenLine));
+        let project = crate::model::Project::default();
+        match Model3dStyle::HiddenLine.command(&project) {
+            crate::command::ModelCommand::SetOptions {
+                plan: Some(plan), ..
+            } => {
+                assert_eq!(plan.model_3d_style, Model3dStyle::HiddenLine);
+            }
+            _ => panic!("style command must use SetOptions"),
+        }
+    }
+
+    #[test]
+    fn line_width_defaults_to_one_and_clamps_to_1_through_5() {
+        let plan: PlanOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(plan.line_width_px, 1);
+        assert_eq!(
+            serde_json::from_str::<PlanOptions>("{\"line_width_px\":3}")
+                .unwrap()
+                .line_width_px,
+            3
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanOptions>("{\"line_width_px\":0}")
+                .unwrap()
+                .line_width_px,
+            1
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanOptions>("{\"line_width_px\":200}")
+                .unwrap()
+                .line_width_px,
+            5
+        );
+        for width in LINE_WIDTH_PX_OPTIONS {
+            assert_eq!(clamp_line_width_px(width), width);
+        }
+        let default_json = serde_json::to_value(PlanOptions::default()).unwrap();
+        assert!(default_json.get("line_width_px").is_none());
+        let mut changed = PlanOptions::default();
+        changed.line_width_px = 4;
+        let serialized = serde_json::to_value(&changed).unwrap();
+        assert_eq!(
+            serialized.get("line_width_px").and_then(|v| v.as_u64()),
+            Some(4)
+        );
+        assert_eq!(
+            serde_json::from_value::<PlanOptions>(serialized)
+                .unwrap()
+                .line_width_px,
+            4
+        );
+    }
+
+    #[test]
+    fn line_width_command_sets_clamped_width_through_shared_options_channel() {
+        let project = crate::model::Project::default();
+        match line_width_command(&project, 9) {
+            crate::command::ModelCommand::SetOptions {
+                plan: Some(plan), ..
+            } => {
+                assert_eq!(plan.line_width_px, 5);
+                assert_eq!(plan.model_3d_style, project.plan_options.model_3d_style);
+            }
+            _ => panic!("line width command must use SetOptions"),
+        }
+        assert_eq!(line_width_px_label(1), "1 px");
+        assert_eq!(line_width_px_label(5), "5 px");
     }
 
     #[test]

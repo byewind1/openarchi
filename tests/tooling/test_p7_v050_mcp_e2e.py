@@ -4,7 +4,7 @@ Drives scripts/openarchi-mcp.py directly over JSON-RPC stdio (no socket, no GUI,
 no PYTHONPATH) using the built openarchi-cli binary and exercises:
   - initialize.instructions <= 2,500 UTF-8 bytes
   - get_design_brief <= 4,096 bytes
-  - run_modeling_script (SDK v0.4.0 with semantic_key, scope, allowed_scopes)
+  - run_modeling_script (SDK v0.5.0 with semantic_key, scope, allowed_scopes)
   - query_model by semantic_keys and governance fields
   - audit_model_geometry(standard) 0 errors / 0 warnings
   - manage_branches fork -> switch -> edit -> BRANCH_NOT_BASE save guard -> commit
@@ -149,7 +149,7 @@ SCRIPT = """
 from openarchi import __version__
 
 def build(ctx, p):
-    assert __version__ == '0.4.0'
+    assert __version__ == '0.5.0'
     p.set_allowed_scopes(['shell', 'interior'])
     p.wall.chain(
         key_prefix='ext',

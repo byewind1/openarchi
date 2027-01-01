@@ -11,6 +11,9 @@ fn selection_plan_rotated_views_use_screen_direction_and_preserve_project() {
                 min: Point::new(-2., -2.),
                 max: Point::new(2., 2.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         app.host
@@ -177,6 +180,8 @@ fn selection_figures_map_real_fragments_preserve_holes_and_stale_figures_do_not_
                 )],
                 height: 3.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

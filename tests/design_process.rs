@@ -34,6 +34,8 @@ fn manual_drawn_mass_candidates_need_no_image_and_preserve_shared_history() {
                 holes: vec![],
                 height: 9.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

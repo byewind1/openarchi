@@ -251,7 +251,7 @@ fn intent_native_append_preserves_previous_work_choices_and_can_resume_exact_con
         host.document.editor.project_identity(),
     )
     .unwrap();
-    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let raw: serde_json::Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(raw["schema_version"], 8);
     let reopened = Editor::from_stored_document(&path).unwrap();
     assert_eq!(

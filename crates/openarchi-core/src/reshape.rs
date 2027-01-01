@@ -1152,6 +1152,9 @@ impl Editor {
                         min,
                         max,
                         thickness: self.thickness,
+                        exclude_from_gfa: false,
+                        corner_radius: 0.0,
+                        top_chamfer: 0.0,
                     },
                     self.wall_renovation,
                 ));
@@ -1864,6 +1867,9 @@ mod tests {
                     min: Point::new(4., -2.),
                     max: Point::new(6., 2.),
                     thickness: 0.2,
+                    exclude_from_gfa: false,
+                    corner_radius: 0.0,
+                    top_chamfer: 0.0,
                 },
             );
             line(&mut p, (8., -2.), (8., 2.));

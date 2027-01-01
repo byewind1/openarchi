@@ -830,6 +830,8 @@ fn object_replacement_catalogue(app: &mut AtelierApp, id: u64) -> String {
     *app.host.gsm_catalogue.lock().unwrap() = Some(Arc::new(crate::gsm::catalog::Catalogue {
         source: "authored-ui-library".into(),
         entries,
+
+        resident: Default::default(),
     }));
     key
 }

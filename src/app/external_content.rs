@@ -413,7 +413,7 @@ impl AtelierApp {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                if ui.button(lang.translate("Place External Drawing…")).clicked() {self.begin_external_drawing();}
+                if ui.button(lang.translate("Place External Drawing…")).clicked() {self.begin_external_drawing_with_context(Some(ui.ctx()));}
                 if ui.button(lang.translate("New worksheet")).clicked() && let Err(e)=self.new_worksheet(){self.drawings_ui.error=e;}
             });
             if let Some(id)=self.selected_drawing_source() {

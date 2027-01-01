@@ -64,6 +64,8 @@ fn fixture() -> (Project, u64) {
                 ]],
                 height: 2.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -192,6 +194,9 @@ fn capture_reuses_exact_prism_and_unknown_north_does_not_fabricate_a_project_res
         min: Point::new(0., 0.),
         max: Point::new(2., 2.),
         thickness: 0.3,
+        exclude_from_gfa: false,
+        corner_radius: 0.0,
+        top_chamfer: 0.0,
     };
     assert!(
         capture(&p, &[id], Some(north()))

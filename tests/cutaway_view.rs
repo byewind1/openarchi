@@ -34,6 +34,8 @@ fn project(hole: bool) -> Project {
                 hole_arcs: vec![],
                 deformation: vec![],
                 polyhedron: None,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

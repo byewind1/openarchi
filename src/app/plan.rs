@@ -1126,6 +1126,511 @@ impl AtelierApp {
         self.tracker_locked = false;
         self.draft_id = None;
     }
+    pub(super) fn paint_design_intent_overlays_2d(&self, p: &Painter, r: Rect) {
+        let project = &self.host.document.editor.project;
+        let overlays = project.plan_options.design_intent_overlays;
+        if project.plan_options.active_worksheet.is_some() || !overlays.any_enabled() {
+            return;
+        }
+        let story = self.host.document.editor.story;
+        let dashed_closed = |pts: &[Pos2], stroke: Stroke, dash: f32, gap: f32| {
+            for i in 0..pts.len() {
+                let a = pts[i];
+                let b = pts[(i + 1) % pts.len()];
+                let len = a.distance(b).max(1.0);
+                let dir = (b - a) / len;
+                let mut offset = 0.0;
+                while offset < len {
+                    let end = (offset + dash).min(len);
+                    p.line_segment([a + dir * offset, a + dir * end], stroke);
+                    offset += dash + gap;
+                }
+            }
+        };
+        let dashed_segment = |a: Pos2, b: Pos2, stroke: Stroke, dash: f32, gap: f32| {
+            let len = a.distance(b).max(1.0);
+            let dir = (b - a) / len;
+            let mut offset = 0.0;
+            while offset < len {
+                let end = (offset + dash).min(len);
+                p.line_segment([a + dir * offset, a + dir * end], stroke);
+                offset += dash + gap;
+            }
+        };
+
+        // 1. Site envelope redline & setback dashed boundaries
+        if overlays.show_site_envelope {
+            if let Some(sc) = &project.site_constraints {
+                if sc.plot_polygon.len() >= 3 {
+                    let pts: Vec<Pos2> = sc
+                        .plot_polygon
+                        .iter()
+                        .map(|pt| self.screen(r, Point::new(pt[0], pt[1])))
+                        .collect();
+                    dashed_closed(
+                        &pts,
+                        Stroke::new(2.0, Color32::from_rgb(220, 38, 38)),
+                        9.0,
+                        5.0,
+                    );
+                }
+                if let Ok(env) = sc.derive_buildable_envelope()
+                    && env.buildable_footprint.len() >= 3
+                {
+                    let pts: Vec<Pos2> = env
+                        .buildable_footprint
+                        .iter()
+                        .map(|pt| self.screen(r, Point::new(pt[0], pt[1])))
+                        .collect();
+                    dashed_closed(
+                        &pts,
+                        Stroke::new(1.8, Color32::from_rgb(2, 132, 199)),
+                        6.0,
+                        4.0,
+                    );
+                }
+            } else if let Some(boundary) = &project.site.boundary
+                && boundary.imported_outline_m.len() >= 3
+            {
+                let pts: Vec<Pos2> = boundary
+                    .imported_outline_m
+                    .iter()
+                    .map(|pt| self.screen(r, Point::new(pt[0], pt[1])))
+                    .collect();
+                dashed_closed(
+                    &pts,
+                    Stroke::new(2.0, Color32::from_rgb(220, 38, 38)),
+                    9.0,
+                    5.0,
+                );
+            }
+        }
+
+        // 2. Human lock regions & manual_lock element borders
+        if overlays.show_human_locks {
+            let lock_stroke = Stroke::new(2.0, Color32::from_rgb(200, 30, 30));
+            let lock_fill = Color32::from_rgba_unmultiplied(200, 30, 30, 28);
+            for lock in &project.design_locks.locks {
+                if lock.owner != openarchi_core::governance::LockOwner::Human {
+                    continue;
+                }
+                if let openarchi_core::governance::LockTarget::Region {
+                    story: lock_story,
+                    polygon,
+                } = &lock.target
+                {
+                    if lock_story.is_some_and(|s| s != story) || polygon.len() < 3 {
+                        continue;
+                    }
+                    let pts: Vec<Pos2> = polygon
+                        .iter()
+                        .map(|pt| self.screen(r, Point::new(pt[0], pt[1])))
+                        .collect();
+                    p.add(egui::Shape::convex_polygon(
+                        pts.clone(),
+                        lock_fill,
+                        Stroke::NONE,
+                    ));
+                    dashed_closed(&pts, lock_stroke, 7.0, 4.0);
+                    p.text(
+                        pts[0] + vec2(4.0, -6.0),
+                        Align2::LEFT_BOTTOM,
+                        format!("LOCK:{}", lock.lock_id),
+                        FontId::monospace(10.0),
+                        Color32::from_rgb(185, 28, 28),
+                    );
+                }
+            }
+            for el in &project.elements {
+                if !el.manual_lock || el.story != story {
+                    continue;
+                }
+                let pts = geometry::footprint(el);
+                if pts.len() >= 2 {
+                    let min_x = pts.iter().fold(f64::INFINITY, |a, b| a.min(b.x));
+                    let min_y = pts.iter().fold(f64::INFINITY, |a, b| a.min(b.y));
+                    let max_x = pts.iter().fold(f64::NEG_INFINITY, |a, b| a.max(b.x));
+                    let max_y = pts.iter().fold(f64::NEG_INFINITY, |a, b| a.max(b.y));
+                    let rect = Rect::from_two_pos(
+                        self.screen(r, Point::new(min_x, min_y)),
+                        self.screen(r, Point::new(max_x, max_y)),
+                    )
+                    .expand(3.0);
+                    p.rect_stroke(
+                        rect,
+                        0.0,
+                        Stroke::new(1.8, Color32::from_rgb(155, 28, 28)),
+                        StrokeKind::Outside,
+                    );
+                }
+            }
+        }
+
+        // 3. ProgramGraph flow / adjacent / separated links & arrowheads
+        if overlays.show_flow_and_adjacency && !project.program_graph.relations.is_empty() {
+            let zone_center = |token: &str| -> Option<Point> {
+                if token == "site_entry" {
+                    if let Some(sc) = &project.site_constraints
+                        && sc.plot_polygon.len() >= 2
+                    {
+                        let a = sc.plot_polygon[0];
+                        let b = sc.plot_polygon[1];
+                        return Some(Point::new(0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])));
+                    }
+                    return None;
+                }
+                for el in &project.elements {
+                    if el.story != story {
+                        continue;
+                    }
+                    let Shape::Zone { spec } = &el.shape else {
+                        continue;
+                    };
+                    if spec.outline.is_empty() {
+                        continue;
+                    }
+                    let stripped = el
+                        .semantic_key
+                        .as_deref()
+                        .and_then(|s| s.strip_prefix("zone:").or_else(|| s.strip_prefix("zone.")));
+                    if el.semantic_key.as_deref() == Some(token)
+                        || stripped == Some(token)
+                        || el.name == token
+                        || format!("zone:{}", el.id) == token
+                    {
+                        let (sx, sy) = spec
+                            .outline
+                            .iter()
+                            .fold((0.0, 0.0), |acc, pt| (acc.0 + pt.x, acc.1 + pt.y));
+                        let n = spec.outline.len() as f64;
+                        return Some(Point::new(sx / n, sy / n));
+                    }
+                }
+                None
+            };
+            for rel in &project.program_graph.relations {
+                let (Some(wa), Some(wb)) = (zone_center(&rel.from), zone_center(&rel.to)) else {
+                    continue;
+                };
+                let a = self.screen(r, wa);
+                let b = self.screen(r, wb);
+                let mid = pos2(0.5 * (a.x + b.x), 0.5 * (a.y + b.y));
+                match rel.kind {
+                    crate::program::RelationKind::Flow => {
+                        let color = Color32::from_rgb(37, 99, 235);
+                        p.line_segment([a, b], Stroke::new(2.2, color));
+                        let delta = b - a;
+                        let len = delta.length().max(1.0);
+                        let dir = delta / len;
+                        let perp = vec2(-dir.y, dir.x);
+                        let tip = a + delta * 0.68;
+                        p.add(egui::Shape::convex_polygon(
+                            vec![
+                                tip,
+                                tip - dir * 10.0 + perp * 5.0,
+                                tip - dir * 10.0 - perp * 5.0,
+                            ],
+                            color,
+                            Stroke::NONE,
+                        ));
+                    }
+                    crate::program::RelationKind::Adjacent => {
+                        let color = Color32::from_rgb(5, 150, 105);
+                        p.line_segment([a, b], Stroke::new(2.0, color));
+                        p.circle_filled(mid, 4.0, color);
+                    }
+                    crate::program::RelationKind::Separated => {
+                        let color = Color32::from_rgb(217, 119, 6);
+                        dashed_segment(a, b, Stroke::new(1.8, color), 6.0, 4.0);
+                        p.line_segment(
+                            [mid + vec2(-5.0, -5.0), mid + vec2(5.0, 5.0)],
+                            Stroke::new(2.0, color),
+                        );
+                        p.line_segment(
+                            [mid + vec2(-5.0, 5.0), mid + vec2(5.0, -5.0)],
+                            Stroke::new(2.0, color),
+                        );
+                    }
+                }
+            }
+        }
+
+        // 4. Daylight effective depth zones / dark warnings
+        if overlays.show_daylight_depth {
+            let mut daylight_pts: Vec<[f64; 2]> = Vec::new();
+            for el in &project.elements {
+                match &el.shape {
+                    Shape::Opening {
+                        host_wall,
+                        kind: OpeningKind::Window | OpeningKind::Void,
+                        offset,
+                        ..
+                    } if el.story == story => {
+                        if let Some(host) = project.elements.iter().find(|e| e.id == *host_wall)
+                            && let Shape::Wall { start, end, .. } = host.shape
+                        {
+                            let len = start.distance(end);
+                            if len > 1e-6 {
+                                let t = offset / len;
+                                daylight_pts.push([
+                                    start.x + (end.x - start.x) * t,
+                                    start.y + (end.y - start.y) * t,
+                                ]);
+                            }
+                        }
+                    }
+                    Shape::CurtainWall { spec } if el.story == story => {
+                        daylight_pts.push([
+                            0.5 * (spec.start.x + spec.end.x),
+                            0.5 * (spec.start.y + spec.end.y),
+                        ]);
+                    }
+                    Shape::Skylight { spec } if el.story == story || el.story == story + 1 => {
+                        daylight_pts.push([spec.center.x, spec.center.y]);
+                    }
+                    _ => {}
+                }
+            }
+            let pt_seg_dist = |pt: [f64; 2], a: Point, b: Point| -> f64 {
+                let vx = b.x - a.x;
+                let vy = b.y - a.y;
+                let len2 = vx * vx + vy * vy;
+                if len2 <= 1e-12 {
+                    return (pt[0] - a.x).hypot(pt[1] - a.y);
+                }
+                let t = (((pt[0] - a.x) * vx + (pt[1] - a.y) * vy) / len2).clamp(0.0, 1.0);
+                (pt[0] - (a.x + t * vx)).hypot(pt[1] - (a.y + t * vy))
+            };
+            for el in &project.elements {
+                if el.story != story {
+                    continue;
+                }
+                let Shape::Zone { spec } = &el.shape else {
+                    continue;
+                };
+                if spec.outline.len() < 3 {
+                    continue;
+                }
+                let max_depth = (2.5 * spec.height).max(7.5);
+                let min_x = spec.outline.iter().fold(f64::INFINITY, |a, b| a.min(b.x));
+                let min_y = spec.outline.iter().fold(f64::INFINITY, |a, b| a.min(b.y));
+                let max_x = spec
+                    .outline
+                    .iter()
+                    .fold(f64::NEG_INFINITY, |a, b| a.max(b.x));
+                let max_y = spec
+                    .outline
+                    .iter()
+                    .fold(f64::NEG_INFINITY, |a, b| a.max(b.y));
+                let near: Vec<[f64; 2]> = daylight_pts
+                    .iter()
+                    .copied()
+                    .filter(|pt| {
+                        let on_edge = (0..spec.outline.len()).any(|i| {
+                            pt_seg_dist(
+                                *pt,
+                                spec.outline[i],
+                                spec.outline[(i + 1) % spec.outline.len()],
+                            ) <= 0.65
+                        });
+                        let in_box = pt[0] >= min_x - 0.65
+                            && pt[0] <= max_x + 0.65
+                            && pt[1] >= min_y - 0.65
+                            && pt[1] <= max_y + 0.65;
+                        on_edge || in_box
+                    })
+                    .collect();
+                let screen_pts: Vec<Pos2> =
+                    spec.outline.iter().map(|pt| self.screen(r, *pt)).collect();
+                let lp = self.screen(r, spec.label_point());
+                if near.is_empty() {
+                    p.add(egui::Shape::convex_polygon(
+                        screen_pts.clone(),
+                        Color32::from_rgba_unmultiplied(100, 116, 139, 34),
+                        Stroke::NONE,
+                    ));
+                    dashed_closed(
+                        &screen_pts,
+                        Stroke::new(1.5, Color32::from_rgb(71, 85, 105)),
+                        5.0,
+                        4.0,
+                    );
+                    p.text(
+                        lp + vec2(0.0, 14.0),
+                        Align2::CENTER_TOP,
+                        "DARK",
+                        FontId::monospace(9.5),
+                        Color32::from_rgb(71, 85, 105),
+                    );
+                } else {
+                    let furthest = spec
+                        .outline
+                        .iter()
+                        .map(|v| {
+                            near.iter()
+                                .map(|s| (v.x - s[0]).hypot(v.y - s[1]))
+                                .fold(f64::INFINITY, f64::min)
+                        })
+                        .fold(0.0_f64, f64::max);
+                    if furthest > max_depth + 1e-3 {
+                        p.add(egui::Shape::convex_polygon(
+                            screen_pts.clone(),
+                            Color32::from_rgba_unmultiplied(234, 88, 12, 30),
+                            Stroke::NONE,
+                        ));
+                        dashed_closed(
+                            &screen_pts,
+                            Stroke::new(1.8, Color32::from_rgb(234, 88, 12)),
+                            6.0,
+                            4.0,
+                        );
+                        p.text(
+                            lp + vec2(0.0, 14.0),
+                            Align2::CENTER_TOP,
+                            format!("DEEP {furthest:.1}m"),
+                            FontId::monospace(9.5),
+                            Color32::from_rgb(194, 65, 12),
+                        );
+                    } else {
+                        p.add(egui::Shape::convex_polygon(
+                            screen_pts.clone(),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 24),
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+            }
+            for s in &daylight_pts {
+                let sp = self.screen(r, Point::new(s[0], s[1]));
+                p.circle_filled(sp, 3.5, Color32::from_rgb(245, 158, 11));
+            }
+        }
+
+        // 5. Structural skeleton (grid axes, beams, load-bearing walls, columns + transfer alerts)
+        if overlays.show_structural_skeleton {
+            let mut sorted_stories = project.stories.clone();
+            sorted_stories.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
+            let lower_story = sorted_stories
+                .windows(2)
+                .find(|w| w[1].id == story)
+                .map(|w| w[0].id);
+            let max_span_m = project
+                .program_graph
+                .structural_intent
+                .as_ref()
+                .and_then(|s| s.max_span_m)
+                .unwrap_or(9.0);
+            let indigo = Color32::from_rgb(67, 56, 202);
+            let alert = Color32::from_rgb(220, 38, 38);
+            let pt_seg_dist = |pt: [f64; 2], a: Point, b: Point| -> f64 {
+                let vx = b.x - a.x;
+                let vy = b.y - a.y;
+                let len2 = vx * vx + vy * vy;
+                if len2 <= 1e-12 {
+                    return (pt[0] - a.x).hypot(pt[1] - a.y);
+                }
+                let t = (((pt[0] - a.x) * vx + (pt[1] - a.y) * vy) / len2).clamp(0.0, 1.0);
+                (pt[0] - (a.x + t * vx)).hypot(pt[1] - (a.y + t * vy))
+            };
+            let supported_below = |center: Point| -> bool {
+                let Some(lid) = lower_story else {
+                    return true;
+                };
+                project.elements.iter().any(|e| {
+                    if e.story != lid || e.worksheet.is_some() || e.scope.as_deref() == Some("site")
+                    {
+                        return false;
+                    }
+                    match &e.shape {
+                        Shape::Column { center: lc, .. } => center.distance(*lc) <= 0.35,
+                        Shape::Wall {
+                            start,
+                            end,
+                            thickness,
+                            ..
+                        } if e.material == Material::Concrete
+                            || *thickness >= 0.18
+                            || e.scope.as_deref() == Some("structure") =>
+                        {
+                            pt_seg_dist([center.x, center.y], *start, *end) <= 0.35
+                        }
+                        _ => false,
+                    }
+                })
+            };
+            for el in &project.elements {
+                if el.story != story || el.worksheet.is_some() {
+                    continue;
+                }
+                match &el.shape {
+                    Shape::Drafting { spec } => {
+                        if let openarchi_core::drafting::DraftingGeometry::GridElement {
+                            spec: gspec,
+                        } = &spec.geometry
+                        {
+                            dashed_segment(
+                                self.screen(r, gspec.start),
+                                self.screen(r, gspec.end),
+                                Stroke::new(1.0, Color32::from_rgb(99, 102, 241)),
+                                8.0,
+                                4.0,
+                            );
+                        }
+                    }
+                    Shape::Beam { start, end, .. } => {
+                        let span = start.distance(*end);
+                        let color = if span > max_span_m + 1e-3 {
+                            alert
+                        } else {
+                            indigo
+                        };
+                        p.line_segment(
+                            [self.screen(r, *start), self.screen(r, *end)],
+                            Stroke::new(2.2, color),
+                        );
+                    }
+                    Shape::Wall {
+                        start,
+                        end,
+                        thickness,
+                        ..
+                    } if (el.material == Material::Concrete && *thickness >= 0.20)
+                        || el.scope.as_deref() == Some("structure") =>
+                    {
+                        p.line_segment(
+                            [self.screen(r, *start), self.screen(r, *end)],
+                            Stroke::new(2.0, Color32::from_rgba_unmultiplied(67, 56, 202, 180)),
+                        );
+                    }
+                    Shape::Column { center, .. } => {
+                        let sc = self.screen(r, *center);
+                        if supported_below(*center) {
+                            p.rect_filled(Rect::from_center_size(sc, vec2(8.0, 8.0)), 1.0, indigo);
+                        } else {
+                            p.circle_stroke(sc, 9.0, Stroke::new(2.0, alert));
+                            p.line_segment(
+                                [sc + vec2(-6.0, -6.0), sc + vec2(6.0, 6.0)],
+                                Stroke::new(2.0, alert),
+                            );
+                            p.line_segment(
+                                [sc + vec2(-6.0, 6.0), sc + vec2(6.0, -6.0)],
+                                Stroke::new(2.0, alert),
+                            );
+                            p.text(
+                                sc + vec2(11.0, -6.0),
+                                Align2::LEFT_CENTER,
+                                "TRANSFER",
+                                FontId::monospace(9.0),
+                                alert,
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub(super) fn plan(&mut self, ui: &mut Ui) {
         let r = ui.available_rect_before_wrap();
         self.fit_parametric_canvas_if_pending(r);
@@ -2563,6 +3068,7 @@ impl AtelierApp {
                 .collect();
             p.add(egui::Shape::closed_line(pts, Stroke::new(1.2, ACCENT)));
         }
+        self.paint_design_intent_overlays_2d(&p, r);
         self.paint_parametric_canvas(ui, r);
         self.paint_input_origins(ui, r);
         self.paint_drafting_creation(ui, r);
@@ -3148,6 +3654,9 @@ impl AtelierApp {
                                     min: Point::new(a.x.min(q.x), a.y.min(q.y)),
                                     max: Point::new(a.x.max(q.x), a.y.max(q.y)),
                                     thickness: self.host.document.editor.thickness,
+                                    exclude_from_gfa: false,
+                                    corner_radius: 0.0,
+                                    top_chamfer: 0.0,
                                 }
                             };
                             Some(Element {
@@ -3166,6 +3675,8 @@ impl AtelierApp {
                                 semantic_key: None,
                                 manual_lock: false,
                                 scope: None,
+                                compiled_from: None,
+                                manual_override: false,
                                 shape,
                             })
                         }

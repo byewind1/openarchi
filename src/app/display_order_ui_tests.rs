@@ -106,6 +106,9 @@ fn display_order_zone_fill_paints_above_slab_and_below_wall() {
             min: Point::new(-3., -3.),
             max: Point::new(3., 3.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     let zone = app.host.document.editor.project.add(

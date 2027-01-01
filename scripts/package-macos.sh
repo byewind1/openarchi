@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+# Reproducible public build paths: never embed the host username in artifacts.
+ROOT=$(pwd)
+unset RUSTFLAGS || true
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build/host$(printf '\037')--remap-path-prefix=$ROOT=/build/openarchi"
 ./scripts/cargo.sh build --release --locked
 OPENARCHI_BUNDLE="dist/OpenArchi.app"
 OPENARCHI_CONTENTS="$OPENARCHI_BUNDLE/Contents"
@@ -11,6 +15,8 @@ rm -f "$OPENARCHI_BUNDLE/Contents/MacOS/atelier-bim"
 # Never truncate a vnode mapped by a preserved running user instance.
 OPENARCHI_STAGED_EXECUTABLE="$(mktemp "$OPENARCHI_CONTENTS/MacOS/.openarchi.XXXXXX")"
 cp target/release/openarchi "$OPENARCHI_STAGED_EXECUTABLE"
+# Remove debug/local symbol metadata (including build-host paths) before signing.
+/usr/bin/strip -S -x "$OPENARCHI_STAGED_EXECUTABLE"
 chmod 755 "$OPENARCHI_STAGED_EXECUTABLE"
 mv -f "$OPENARCHI_STAGED_EXECUTABLE" "$OPENARCHI_CONTENTS/MacOS/openarchi"
 cp packaging/Info.plist "$OPENARCHI_CONTENTS/Info.plist"

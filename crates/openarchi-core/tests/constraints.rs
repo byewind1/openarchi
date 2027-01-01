@@ -29,6 +29,8 @@ fn fixture() -> (Project, u64, u64) {
                 holes: vec![ring(2., 2., 2., 2.)],
                 height: 5.,
                 bottom_offset: 1.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -45,6 +47,8 @@ fn fixture() -> (Project, u64, u64) {
                 holes: vec![],
                 height: 3.,
                 bottom_offset: 0.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );
@@ -537,6 +541,8 @@ fn concave_reference_boundary_checks_actual_inside_geometry_and_minimum_distance
                     holes: vec![],
                     height: 3.,
                     bottom_offset: 0.,
+                    exclude_from_gfa: false,
+                    imported_open_surface: false,
                 },
             },
         );

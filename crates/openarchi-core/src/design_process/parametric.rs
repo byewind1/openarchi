@@ -56,6 +56,8 @@ impl Parameters {
             holes: vec![],
             height: self.storeys as f64 * self.floor_height_mm as f64 / 1000.,
             bottom_offset: 0.,
+            exclude_from_gfa: false,
+            imported_open_surface: false,
         };
         let result = [rect(x, y + d, w + t, t), rect(x + w, y, t, d)];
         for spec in &result {

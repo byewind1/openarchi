@@ -23,6 +23,9 @@ mod selection_settings_product_path {
                 min: Point::new(0., 4.),
                 max: Point::new(4., 8.),
                 thickness: 0.25,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         let ids = app

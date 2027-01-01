@@ -682,8 +682,7 @@ mod direct_concept_product_path {
             let saved = Editor::from_stored_document(&file).unwrap();
             assert_eq!(saved.project, app.host.document.editor.project);
             assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap())
-                    .unwrap()["schema_version"],
+                storage::load_json_value(&file).unwrap()["schema_version"],
                 25
             );
             let (fresh_ctx, mut fresh) = setup();

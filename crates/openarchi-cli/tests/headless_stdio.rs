@@ -578,3 +578,79 @@ fn brief_and_control_pack_cli_subcommands_work_headlessly() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cli_export_ifc_writes_deterministic_handoff_file_and_receipt() {
+    use openarchi_core::storage::ProjectStorage;
+    let root = scratch("export-ifc");
+    let model_path = root.join("model.openarchi.json");
+    let out_ifc = root.join("handoff.ifc");
+
+    let mut project = openarchi_core::model::Project::default();
+    let wall_id = project.add(
+        0,
+        openarchi_core::model::Material::Concrete,
+        openarchi_core::model::Shape::Wall {
+            start: openarchi_core::model::Point::new(0.0, 0.0),
+            end: openarchi_core::model::Point::new(6.0, 0.0),
+            thickness: 0.24,
+            height: 3.0,
+        },
+    );
+    let el = project
+        .elements
+        .iter_mut()
+        .find(|e| e.id == wall_id)
+        .unwrap();
+    el.semantic_key = Some("cmp.ext.wall_south".into());
+    el.scope = Some("compiled".into());
+    el.compiled_from = Some(openarchi_core::model::CompiledFrom {
+        zone_keys: vec!["zone.lobby".into()],
+        edge_id: "ext:zone.lobby:S:0:0..6000".into(),
+    });
+    let identity = openarchi_core::storage::new_document_identity();
+    openarchi_core::storage::default_storage()
+        .save_document(&project, &model_path, &identity)
+        .unwrap();
+
+    let (status, stdout, stderr) = run_cli(&[
+        "export-ifc",
+        "--file",
+        model_path.to_str().unwrap(),
+        "--output",
+        out_ifc.to_str().unwrap(),
+    ]);
+    assert!(status.success(), "export-ifc failed: {stderr}\n{stdout}");
+    let val: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(val["result"]["receipt"]["validation_passed"], true);
+    assert!(
+        val["result"]["receipt"]["handoff_notice"]
+            .as_str()
+            .unwrap()
+            .contains("not a statutory")
+    );
+    let ifc_text = std::fs::read_to_string(&out_ifc).unwrap();
+    assert!(ifc_text.contains("Pset_WallCommon"));
+    assert!(ifc_text.contains("OpenArchi_DesignIntent"));
+    assert!(ifc_text.contains("IFCBOOLEAN(.T.)"));
+    openarchi_core::ifc_export::validate_ifc4_text(&ifc_text).expect("valid IFC4");
+
+    // Re-export using the same filename must be byte-for-byte identical.
+    let run2_dir = root.join("run2");
+    std::fs::create_dir_all(&run2_dir).unwrap();
+    let out_ifc_2 = run2_dir.join("handoff.ifc");
+    let (status2, stdout2, stderr2) = run_cli(&[
+        "export-ifc",
+        "--file",
+        model_path.to_str().unwrap(),
+        "--output",
+        out_ifc_2.to_str().unwrap(),
+    ]);
+    assert!(
+        status2.success(),
+        "export-ifc #2 failed: {stderr2}\n{stdout2}"
+    );
+    let ifc_text_2 = std::fs::read_to_string(&out_ifc_2).unwrap();
+    assert_eq!(ifc_text, ifc_text_2, "IFC4 export must be deterministic");
+    let _ = std::fs::remove_dir_all(&root);
+}

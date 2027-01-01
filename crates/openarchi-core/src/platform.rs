@@ -16,6 +16,25 @@ pub const RENDERER_BACKEND: &str = if cfg!(target_os = "macos") {
     "Vulkan"
 };
 
+/// Cross-platform user home directory (HOME on Unix, USERPROFILE on Windows).
+pub fn home_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+/// Standard cargo-installed user binary path (~/.cargo/bin/<binary>).
+pub fn cargo_bin_path(binary: &str) -> Option<PathBuf> {
+    home_dir().map(|home| home.join(".cargo").join("bin").join(binary))
+}
+
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("OPENARCHI_CONFIG_DIR")
         .map(PathBuf::from)

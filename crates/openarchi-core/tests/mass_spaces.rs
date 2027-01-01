@@ -31,6 +31,8 @@ fn fixture() -> Editor {
                 ]],
                 height: 6.,
                 bottom_offset: 1.2,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

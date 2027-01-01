@@ -1,0 +1,92 @@
+{
+  "query": "IfcBuildingElementProxy",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 12,
+  "entities": [
+    {
+      "id": 627,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "2RO1EK9XELRRJP8227A0ze",
+      "name": "左侧低体块",
+      "values": {}
+    },
+    {
+      "id": 633,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1KAiNEFi$ya8FRjC7AU8Wx",
+      "name": "右侧高体块",
+      "values": {}
+    },
+    {
+      "id": 642,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0WclrlSQR7Ug38HmnoxDp9",
+      "name": "低体块横向意向带",
+      "values": {}
+    },
+    {
+      "id": 648,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "3XHMq5FM$BiWGKZFzWgo_N",
+      "name": "高体块横向意向带",
+      "values": {}
+    },
+    {
+      "id": 654,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0FHd2ZBfuN0EWrwNZMzYg8",
+      "name": "左侧低体块",
+      "values": {}
+    },
+    {
+      "id": 660,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0$j5pQp5m_wUcQHjlLm8zs",
+      "name": "右侧高体块",
+      "values": {}
+    },
+    {
+      "id": 666,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0QZ$B130GezxVJQKCqoo$R",
+      "name": "低体块横向意向带",
+      "values": {}
+    },
+    {
+      "id": 672,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "38WDdTekSgcW1XgomSyApB",
+      "name": "高体块横向意向带",
+      "values": {}
+    },
+    {
+      "id": 678,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1PlBzSeGWD20Qb8_ypgIu0",
+      "name": "左侧低体块",
+      "values": {}
+    },
+    {
+      "id": 684,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "19U7GemlYFFOKN4dB38ipp",
+      "name": "右侧高体块",
+      "values": {}
+    },
+    {
+      "id": 690,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "0Z9$g_9jJfNM8nX0mLDd4K",
+      "name": "低体块横向意向带",
+      "values": {}
+    },
+    {
+      "id": 696,
+      "type": "IfcBuildingElementProxy",
+      "global_id": "1Dl7k_s0skJyuMi77mTTXd",
+      "name": "高体块横向意向带",
+      "values": {}
+    }
+  ]
+}

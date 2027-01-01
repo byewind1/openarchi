@@ -1,0 +1,47 @@
+{
+  "query": "IfcSurfaceStyle",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 3,
+  "entities": [
+    {
+      "id": 30,
+      "type": "IfcSurfaceStyle",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Styles": [
+          {
+            "id": 29
+          }
+        ]
+      }
+    },
+    {
+      "id": 153,
+      "type": "IfcSurfaceStyle",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Styles": [
+          {
+            "id": 152
+          }
+        ]
+      }
+    },
+    {
+      "id": 638,
+      "type": "IfcSurfaceStyle",
+      "global_id": null,
+      "name": null,
+      "values": {
+        "Styles": [
+          {
+            "id": 637
+          }
+        ]
+      }
+    }
+  ]
+}

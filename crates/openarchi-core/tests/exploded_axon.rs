@@ -321,6 +321,8 @@ fn mass_axon_uses_same_checked_prism_and_explicit_xyz_offsets() {
                 holes: vec![ring(11., 21., 2., 1.)],
                 height: 6.,
                 bottom_offset: 2.,
+                exclude_from_gfa: false,
+                imported_open_surface: false,
             },
         },
     );

@@ -630,6 +630,9 @@ mod tests {
                 min: Point::new(0., 0.),
                 max: Point::new(2., 2.),
                 thickness,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         project.elements.into_iter().find(|e| e.id == id).unwrap()

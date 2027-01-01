@@ -5866,6 +5866,9 @@ mod marquee_tests {
                 min: Point::new(4., 0.),
                 max: Point::new(6., 2.),
                 thickness: 0.2,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
 
@@ -7231,6 +7234,9 @@ mod slab_perimeter_regressions {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         (p, id)

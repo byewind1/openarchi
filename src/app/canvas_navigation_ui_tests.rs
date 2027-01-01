@@ -18,6 +18,9 @@ fn setup() -> (Context, AtelierApp) {
             min: Point::new(-2., -2.),
             max: Point::new(2., 2.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     app.ai_workspace.enabled = true;
@@ -413,6 +416,9 @@ fn canvas_fit_combines_active_and_transformed_reference_bilingual() {
                             min,
                             max: Point::new(min.x + 4., min.y + 4.),
                             thickness: 0.2,
+                            exclude_from_gfa: false,
+                            corner_radius: 0.0,
+                            top_chamfer: 0.0,
                         },
                     );
                     project.elements.last_mut().unwrap().worksheet = sheet;

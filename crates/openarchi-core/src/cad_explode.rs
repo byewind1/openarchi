@@ -350,6 +350,8 @@ pub fn prepare_explode(
                 semantic_key: None,
                 manual_lock: false,
                 scope: None,
+                compiled_from: None,
+                manual_override: false,
                 shape: Shape::Drafting { spec },
             });
         }

@@ -41,6 +41,11 @@ pub struct StairSpec {
     /// straight-flight document byte-identical on serialisation.
     #[serde(default, skip_serializing_if = "serde_kind_is_straight")]
     pub kind: StairKind,
+    /// Optional vertical offset of the stair start datum relative to the owning
+    /// story elevation (metres). Negative values support suspended / split-level
+    /// flights. Omitted when 0.0 so historic stair documents serialize identically.
+    #[serde(default, skip_serializing_if = "crate::beam::is_zero")]
+    pub bottom_offset: f64,
 }
 
 impl Default for StairSpec {
@@ -54,6 +59,7 @@ impl Default for StairSpec {
             slab_thickness: 0.10,
             handrail_height: 1.0,
             kind: StairKind::Straight,
+            bottom_offset: 0.0,
         }
     }
 }
@@ -140,6 +146,9 @@ impl StairSpec {
         if !self.handrail_height.is_finite() || !(0.5..=1.5).contains(&self.handrail_height) {
             return Err("handrail height must be between 0.50 m and 1.50 m");
         }
+        if !self.bottom_offset.is_finite() || !(-100.0..=100.0).contains(&self.bottom_offset) {
+            return Err("stair bottom_offset must be finite and within -100..=100 m");
+        }
         Ok(())
     }
     fn validate_turn(&self) -> Result<(), &'static str> {
@@ -160,6 +169,9 @@ impl StairSpec {
         }
         if !self.handrail_height.is_finite() || !(0.5..=1.5).contains(&self.handrail_height) {
             return Err("handrail height must be between 0.50 m and 1.50 m");
+        }
+        if !self.bottom_offset.is_finite() || !(-100.0..=100.0).contains(&self.bottom_offset) {
+            return Err("stair bottom_offset must be finite and within -100..=100 m");
         }
         let (u, v) = self.turn_extents();
         let w = self.width;
@@ -332,11 +344,12 @@ pub fn generate_source(
     base_elevation: f64,
 ) -> Result<StairGeometry, &'static str> {
     spec.validate()?;
-    if !base_elevation.is_finite() {
+    let effective_base = base_elevation + spec.bottom_offset;
+    if !base_elevation.is_finite() || !effective_base.is_finite() {
         return Err("base elevation must be finite");
     }
     if spec.kind != StairKind::Straight {
-        return generate_turn_source(spec, base_elevation);
+        return generate_turn_source(spec, effective_base);
     }
 
     let dx = spec.end.x - spec.start.x;
@@ -386,7 +399,7 @@ pub fn generate_source(
 
     let at = |run_pos: f64, across: f64, z: f64| {
         let p = world(run_pos, across);
-        DVec3::new(p.x, p.y, base_elevation + z)
+        DVec3::new(p.x, p.y, effective_base + z)
     };
     let mut triangles = Vec::new();
     let mut edges = Vec::new();
@@ -759,7 +772,7 @@ pub fn clip_source(
         0.,
     );
     let across = DVec3::new(-direction.y, direction.x, 0.);
-    let origin = DVec3::new(spec.start.x, spec.start.y, base);
+    let origin = DVec3::new(spec.start.x, spec.start.y, base + spec.bottom_offset);
     let at = |i: usize, width: f64| {
         origin
             + direction * geometry.section[i][0]

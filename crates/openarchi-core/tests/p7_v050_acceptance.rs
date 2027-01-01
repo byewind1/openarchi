@@ -677,7 +677,7 @@ fn p7_v050_end_to_end_governance_branches_brief_and_control_pack() {
         ),
     );
     assert_eq!(save_ok["result"]["status"], "saved", "{save_ok}");
-    let raw_saved: Value = serde_json::from_slice(&std::fs::read(&model_file).unwrap()).unwrap();
+    let raw_saved: Value = openarchi_core::storage::load_json_value(&model_file).unwrap();
     assert_eq!(raw_saved["schema_version"], 65);
     let reopen_ok = call(
         &mut transport,

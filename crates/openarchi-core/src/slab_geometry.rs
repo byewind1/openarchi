@@ -832,11 +832,8 @@ pub fn offset_mass_edge_with_origins(
         .collect();
     Ok((contour, origins))
 }
-/// Derive the lower outline from the fixed upper outline and each edge's custom angle.
-/// Offsets follow material inward: hole boundaries therefore use the opposite ring sign.
-pub fn bottom_contour(e: &Element) -> Result<SlabContour, String> {
-    let mut c = contour(e);
-    validate_contour(&c)?;
+fn lower_from_contour(top: &SlabContour, thickness: f64) -> Result<SlabContour, String> {
+    let mut c = top.clone();
     fn lower(r: &mut SlabContour, thickness: f64, hole: bool) -> Result<(), String> {
         let sign = signed_ring_area(r).signum() * if hole { -1. } else { 1. };
         let distances: Vec<_> = settings(r)
@@ -857,9 +854,178 @@ pub fn bottom_contour(e: &Element) -> Result<SlabContour, String> {
         }
         Ok(())
     }
-    lower(&mut c, e.thickness(), false)?;
+    lower(&mut c, thickness, false)?;
     validate_contour(&c)?;
     Ok(c)
+}
+
+/// Derive the lower outline from the fixed upper outline and each edge's custom angle.
+/// Offsets follow material inward: hole boundaries therefore use the opposite ring sign.
+pub fn bottom_contour(e: &Element) -> Result<SlabContour, String> {
+    let c = contour(e);
+    validate_contour(&c)?;
+    lower_from_contour(&c, e.thickness())
+}
+
+fn round_outer_corners(top: &SlabContour, radius: f64) -> Result<SlabContour, String> {
+    if radius <= 0. {
+        return Ok(top.clone());
+    }
+    if top.arcs.iter().any(Option::is_some) {
+        return Err(
+            "Slab corner_radius requires straight outer edges; existing outer arcs are unsupported"
+                .into(),
+        );
+    }
+    let points = &top.points;
+    let n = points.len();
+    if n < 3 {
+        return Err("Slab corner_radius requires at least three outer corners".into());
+    }
+    let minimum = crate::precision::GeometryContext::CONSTRUCTION.minimum_edge_m;
+    let mut tangents: Vec<(Point, Point, ArcSegment)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = points[(i + n - 1) % n];
+        let corner = points[i];
+        let next = points[(i + 1) % n];
+        let la = corner.distance(prev);
+        let lb = corner.distance(next);
+        if !la.is_finite() || !lb.is_finite() || la <= minimum || lb <= minimum {
+            return Err(format!(
+                "Slab corner_radius cannot be applied at corner {i}: adjacent edges must exceed the minimum {minimum:.3} m"
+            ));
+        }
+        let u = Point::new((prev.x - corner.x) / la, (prev.y - corner.y) / la);
+        let v = Point::new((next.x - corner.x) / lb, (next.y - corner.y) / lb);
+        let angle = (u.x * v.x + u.y * v.y).clamp(-1., 1.).acos();
+        if angle < 0.01 || (std::f64::consts::PI - angle).abs() < 0.01 {
+            return Err(format!(
+                "Slab corner_radius cannot be applied at collinear corner {i}"
+            ));
+        }
+        let factor = (angle * 0.5).tan();
+        let distance = radius / factor;
+        let max_radius = (la - minimum).min(lb - minimum) * factor;
+        if !distance.is_finite()
+            || distance <= 0.
+            || distance >= la - minimum
+            || distance >= lb - minimum
+        {
+            return Err(format!(
+                "Slab corner_radius={radius:.3} m exceeds corner {i} available edge length; maximum {max_radius:.3} m"
+            ));
+        }
+        let p1 = Point::new(corner.x + u.x * distance, corner.y + u.y * distance);
+        let p2 = Point::new(corner.x + v.x * distance, corner.y + v.y * distance);
+        let arc = ArcSegment {
+            radius,
+            clockwise: u.x * v.y - u.y * v.x > 0.,
+            large_arc: false,
+        };
+        tangents.push((p1, p2, arc));
+    }
+    for i in 0..n {
+        let p2 = tangents[i].1;
+        let p1 = tangents[(i + 1) % n].0;
+        if p2.distance(p1) <= minimum {
+            return Err(format!(
+                "Slab corner_radius={radius:.3} m leaves the edge after corner {i} shorter than the minimum {minimum:.3} m"
+            ));
+        }
+    }
+    let mut out_points = Vec::with_capacity(n * 2);
+    let mut out_arcs = Vec::with_capacity(n * 2);
+    for (p1, p2, arc) in tangents {
+        out_points.push(p1);
+        out_arcs.push(Some(arc));
+        out_points.push(p2);
+        out_arcs.push(None);
+    }
+    let result = SlabContour {
+        points: out_points,
+        arcs: out_arcs,
+        holes: top.holes.clone(),
+        elevation: top.elevation,
+        edge_settings: Vec::new(),
+    };
+    validate_contour(&result).map_err(|_| {
+        format!("Slab corner_radius={radius:.3} m produces an invalid slab contour")
+    })?;
+    Ok(result)
+}
+
+fn inset_for_chamfer(top: &SlabContour, chamfer: f64) -> Result<SlabContour, String> {
+    let mut c = top.clone();
+    fn inset(r: &mut SlabContour, chamfer: f64, hole: bool) -> Result<(), String> {
+        let sign = signed_ring_area(r).signum() * if hole { -1. } else { 1. };
+        let distances: Vec<_> = settings(r)
+            .iter()
+            .map(|s| {
+                if (s.angle_degrees - 90.).abs() < 1e-5 {
+                    chamfer * sign
+                } else {
+                    chamfer / s.angle_degrees.to_radians().tan() * sign
+                }
+            })
+            .collect();
+        let before = r.points.len();
+        offset_distances(r, &distances)?;
+        if r.points.len() != before {
+            return Err("Slab top_chamfer cannot preserve the contour ring topology".into());
+        }
+        Ok(())
+    }
+    inset(&mut c, chamfer, false)?;
+    for hole in &mut c.holes {
+        inset(hole, chamfer, true)?;
+    }
+    validate_contour(&c).map_err(|_| {
+        "Slab top_chamfer collapses or invalidates the inset top contour".to_string()
+    })?;
+    Ok(c)
+}
+
+/// Validate Slab corner_radius/top_chamfer with concrete violation messages.
+pub fn validate_slab_features(
+    contour: &SlabContour,
+    thickness: f64,
+    corner_radius: f64,
+    top_chamfer: f64,
+) -> Result<(), String> {
+    if !corner_radius.is_finite() || corner_radius < 0. {
+        return Err(format!(
+            "Slab corner_radius must be finite and >= 0 m (got {corner_radius})"
+        ));
+    }
+    if !top_chamfer.is_finite() || top_chamfer < 0. {
+        return Err(format!(
+            "Slab top_chamfer must be finite and >= 0 m (got {top_chamfer})"
+        ));
+    }
+    validate_contour(contour)?;
+    let rounded = round_outer_corners(contour, corner_radius)?;
+    if top_chamfer > 0. {
+        if top_chamfer >= thickness {
+            return Err(format!(
+                "Slab top_chamfer={top_chamfer:.3} m must be smaller than thickness {thickness:.3} m"
+            ));
+        }
+        inset_for_chamfer(&rounded, top_chamfer)?;
+    }
+    Ok(())
+}
+
+pub fn validate_element_slab_features(e: &Element) -> Result<(), String> {
+    let Shape::Slab {
+        thickness,
+        corner_radius,
+        top_chamfer,
+        ..
+    } = e.shape
+    else {
+        return Ok(());
+    };
+    validate_slab_features(&contour(e), thickness, corner_radius, top_chamfer)
 }
 fn edge_sample(r: &SlabContour, i: usize, t: f64) -> Point {
     let a = r.points[i];
@@ -1039,6 +1205,56 @@ pub fn derive(e: &Element, base: f64) -> Result<DerivedSlab, GeometryDiagnostic>
 pub fn derive_space_prism(e: &Element, base: f64) -> Result<DerivedSlab, GeometryDiagnostic> {
     derive_prism(e, base, 100.)
 }
+fn sampled_cap_triangles(
+    contour: &SlabContour,
+    z: f64,
+    upper: bool,
+    sample_counts: &[Vec<usize>],
+) -> Vec<[glam::DVec3; 3]> {
+    let mut rings: Vec<LineString<f64>> = Vec::new();
+    for (ring_index, ring) in std::iter::once(contour)
+        .chain(contour.holes.iter())
+        .enumerate()
+    {
+        let counts = sample_counts.get(ring_index);
+        let mut points = Vec::new();
+        for i in 0..ring.points.len() {
+            let samples = counts.and_then(|c| c.get(i).copied()).unwrap_or(1).max(1);
+            for j in 0..samples {
+                points.push(edge_sample(ring, i, j as f64 / samples as f64));
+            }
+        }
+        let mut coords: Vec<_> = points
+            .iter()
+            .map(|p| Coord {
+                x: p.x as f64,
+                y: p.y as f64,
+            })
+            .collect();
+        if let Some(first) = coords.first().copied()
+            && coords.last() != Some(&first)
+        {
+            coords.push(first);
+        }
+        rings.push(LineString::new(coords));
+    }
+    if rings.is_empty() {
+        return Vec::new();
+    }
+    let outer = rings.remove(0);
+    let poly = Polygon::new(outer, rings);
+    let mut result = Vec::new();
+    for triangle in triangulate_with_boundary(&poly) {
+        let mut q = triangle.map(|p| glam::DVec3::new(p.x, p.y, z));
+        let normal = (q[1] - q[0]).cross(q[2] - q[0]);
+        if (normal.z < 0.) == upper {
+            q.swap(1, 2);
+        }
+        result.push(q);
+    }
+    result
+}
+
 fn derive_prism(
     e: &Element,
     base: f64,
@@ -1057,6 +1273,9 @@ fn derive_prism(
         min,
         max,
         thickness,
+        corner_radius,
+        top_chamfer,
+        ..
     } = e.shape
     else {
         return Err(diagnostic(
@@ -1087,9 +1306,33 @@ fn derive_prism(
             "Invalid slab elevation or thickness".into(),
         ));
     }
-    let top = contour(e);
-    validate_contour(&top).map_err(|m| diagnostic("INVALID_SLAB_CONTOUR", "top_contour", m))?;
-    let (expected_min, expected_max) = contour_bounds(&top);
+    if !corner_radius.is_finite() || corner_radius < 0. {
+        return Err(diagnostic(
+            "INVALID_SLAB_CORNER_RADIUS",
+            "corner_radius",
+            format!("Slab corner_radius must be finite and >= 0 m (got {corner_radius})"),
+        ));
+    }
+    if !top_chamfer.is_finite() || top_chamfer < 0. {
+        return Err(diagnostic(
+            "INVALID_SLAB_CHAMFER",
+            "top_chamfer",
+            format!("Slab top_chamfer must be finite and >= 0 m (got {top_chamfer})"),
+        ));
+    }
+    if top_chamfer > 0. && top_chamfer >= thickness {
+        return Err(diagnostic(
+            "INVALID_SLAB_CHAMFER",
+            "top_chamfer",
+            format!(
+                "Slab top_chamfer={top_chamfer:.3} m must be smaller than thickness {thickness:.3} m"
+            ),
+        ));
+    }
+    let base_top = contour(e);
+    validate_contour(&base_top)
+        .map_err(|m| diagnostic("INVALID_SLAB_CONTOUR", "top_contour", m))?;
+    let (expected_min, expected_max) = contour_bounds(&base_top);
     if min.distance(expected_min) > 1e-4 || max.distance(expected_max) > 1e-4 {
         return Err(diagnostic(
             "SLAB_SOURCE_BOUNDS_MISMATCH",
@@ -1097,8 +1340,11 @@ fn derive_prism(
             "Slab stored bounds do not match its parameter contour".into(),
         ));
     }
-    let bottom =
-        bottom_contour(e).map_err(|m| diagnostic("INVALID_SLAB_BOTTOM", "bottom_contour", m))?;
+    let top = round_outer_corners(&base_top, corner_radius)
+        .map_err(|m| diagnostic("INVALID_SLAB_CORNER_RADIUS", "corner_radius", m))?;
+    validate_contour(&top).map_err(|m| diagnostic("INVALID_SLAB_CONTOUR", "top_contour", m))?;
+    let bottom = lower_from_contour(&top, thickness)
+        .map_err(|m| diagnostic("INVALID_SLAB_BOTTOM", "bottom_contour", m))?;
     let top_z = base + top.elevation;
     let bottom_z = top_z - thickness;
     if !top_z.is_finite() || !bottom_z.is_finite() || top_z <= bottom_z {
@@ -1108,48 +1354,160 @@ fn derive_prism(
             "Slab surfaces have invalid elevation".into(),
         ));
     }
-    let mut caps = caps_between(e, base, &top, &bottom)
-        .map_err(|m| diagnostic("SLAB_CAP_FAILED", "caps", m))?;
-    for t in &mut caps {
-        let normal = (t[1] - t[0]).cross(t[2] - t[0]);
-        let upper = (t[0].z - top_z).abs() < (t[0].z - bottom_z).abs();
-        if (normal.z > 0.) != upper {
-            t.swap(1, 2);
-        }
-    }
-    let mut sides = sides_between(e, base, &top, &bottom)
-        .map_err(|m| diagnostic("SLAB_SIDE_FAILED", "sides", m))?;
+    let mut caps;
+    let mut sides;
     let mut edges = Vec::new();
-    let mut offset = 0;
     let mut plan_paths = Vec::new();
     let mut vertex_pairs = Vec::new();
-    for (ring_index, (a, b)) in std::iter::once(&top)
-        .chain(top.holes.iter())
-        .zip(std::iter::once(&bottom).chain(bottom.holes.iter()))
-        .enumerate()
-    {
-        let reverse = (signed_area(&a.points) > 0.) != (ring_index > 0);
-        let mut path = Vec::new();
-        for i in 0..a.points.len() {
-            let samples = edge_samples(a, b, i);
-            for j in 0..samples {
-                path.push(edge_sample(a, i, j as f64 / samples as f64));
-                let q = &mut sides[offset].1;
-                edges.extend([[q[0], q[1]], [q[2], q[3]]]);
-                vertex_pairs.push([q[0], q[3]]);
-                if reverse {
-                    q.swap(1, 3);
-                }
-                offset += 1;
+    let display_top;
+    if top_chamfer == 0. {
+        caps = caps_between(e, base, &top, &bottom)
+            .map_err(|m| diagnostic("SLAB_CAP_FAILED", "caps", m))?;
+        for t in &mut caps {
+            let normal = (t[1] - t[0]).cross(t[2] - t[0]);
+            let upper = (t[0].z - top_z).abs() < (t[0].z - bottom_z).abs();
+            if (normal.z > 0.) != upper {
+                t.swap(1, 2);
             }
         }
-        plan_paths.push(path);
-        for (p, q) in a.points.iter().zip(&b.points) {
-            edges.push([
-                glam::DVec3::new(p.x, p.y, top_z),
-                glam::DVec3::new(q.x, q.y, bottom_z),
-            ]);
+        sides = sides_between(e, base, &top, &bottom)
+            .map_err(|m| diagnostic("SLAB_SIDE_FAILED", "sides", m))?;
+        let mut offset = 0;
+        for (ring_index, (a, b)) in std::iter::once(&top)
+            .chain(top.holes.iter())
+            .zip(std::iter::once(&bottom).chain(bottom.holes.iter()))
+            .enumerate()
+        {
+            let reverse = (signed_area(&a.points) > 0.) != (ring_index > 0);
+            let mut path = Vec::new();
+            for i in 0..a.points.len() {
+                let samples = edge_samples(a, b, i);
+                for j in 0..samples {
+                    path.push(edge_sample(a, i, j as f64 / samples as f64));
+                    let q = &mut sides[offset].1;
+                    edges.extend([[q[0], q[1]], [q[2], q[3]]]);
+                    vertex_pairs.push([q[0], q[3]]);
+                    if reverse {
+                        q.swap(1, 3);
+                    }
+                    offset += 1;
+                }
+            }
+            plan_paths.push(path);
+            for (p, q) in a.points.iter().zip(&b.points) {
+                edges.push([
+                    glam::DVec3::new(p.x, p.y, top_z),
+                    glam::DVec3::new(q.x, q.y, bottom_z),
+                ]);
+            }
         }
+        display_top = top.clone();
+    } else {
+        let inset_top = inset_for_chamfer(&top, top_chamfer)
+            .map_err(|m| diagnostic("INVALID_SLAB_CHAMFER", "top_chamfer", m))?;
+        if inset_top.points.len() != top.points.len()
+            || inset_top.holes.len() != top.holes.len()
+            || inset_top
+                .holes
+                .iter()
+                .zip(&top.holes)
+                .any(|(a, b)| a.points.len() != b.points.len())
+        {
+            return Err(diagnostic(
+                "INVALID_SLAB_CHAMFER",
+                "top_chamfer",
+                "Slab top_chamfer changes the contour ring point topology".into(),
+            ));
+        }
+        let bevel_z = top_z - top_chamfer;
+        let sample_counts: Vec<Vec<usize>> = std::iter::once(&top)
+            .chain(top.holes.iter())
+            .zip(std::iter::once(&bottom).chain(bottom.holes.iter()))
+            .map(|(a, b)| {
+                (0..a.points.len())
+                    .map(|i| edge_samples(a, b, i))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        caps = sampled_cap_triangles(&inset_top, top_z, true, &sample_counts);
+        caps.extend(sampled_cap_triangles(
+            &bottom,
+            bottom_z,
+            false,
+            &sample_counts,
+        ));
+        sides = Vec::new();
+        for (ring_index, ((a, b), inset_ring)) in std::iter::once(&top)
+            .chain(top.holes.iter())
+            .zip(std::iter::once(&bottom).chain(bottom.holes.iter()))
+            .zip(std::iter::once(&inset_top).chain(inset_top.holes.iter()))
+            .enumerate()
+        {
+            let reverse = (signed_area(&a.points) > 0.) != (ring_index > 0);
+            let mut path = Vec::new();
+            for i in 0..a.points.len() {
+                let samples = sample_counts[ring_index][i];
+                let setting = settings(a)[i].clone();
+                for j in 0..samples {
+                    let t0 = j as f64 / samples as f64;
+                    let t1 = (j + 1) as f64 / samples as f64;
+                    if j == 0 {
+                        path.push(edge_sample(a, i, t0));
+                    }
+                    let mut vertical = [
+                        glam::DVec3::new(edge_sample(a, i, t0).x, edge_sample(a, i, t0).y, bevel_z),
+                        glam::DVec3::new(edge_sample(a, i, t1).x, edge_sample(a, i, t1).y, bevel_z),
+                        glam::DVec3::new(
+                            edge_sample(b, i, t1).x,
+                            edge_sample(b, i, t1).y,
+                            bottom_z,
+                        ),
+                        glam::DVec3::new(
+                            edge_sample(b, i, t0).x,
+                            edge_sample(b, i, t0).y,
+                            bottom_z,
+                        ),
+                    ];
+                    if reverse {
+                        vertical.swap(1, 3);
+                    }
+                    edges.extend([[vertical[0], vertical[1]], [vertical[2], vertical[3]]]);
+                    vertex_pairs.push([vertical[0], vertical[3]]);
+                    sides.push((setting.clone(), vertical));
+                    let mut bevel = [
+                        glam::DVec3::new(edge_sample(a, i, t0).x, edge_sample(a, i, t0).y, bevel_z),
+                        glam::DVec3::new(edge_sample(a, i, t1).x, edge_sample(a, i, t1).y, bevel_z),
+                        glam::DVec3::new(
+                            edge_sample(inset_ring, i, t1).x,
+                            edge_sample(inset_ring, i, t1).y,
+                            top_z,
+                        ),
+                        glam::DVec3::new(
+                            edge_sample(inset_ring, i, t0).x,
+                            edge_sample(inset_ring, i, t0).y,
+                            top_z,
+                        ),
+                    ];
+                    if !reverse {
+                        bevel.swap(1, 3);
+                    }
+                    edges.extend([[bevel[0], bevel[1]], [bevel[2], bevel[3]]]);
+                    sides.push((setting.clone(), bevel));
+                }
+            }
+            plan_paths.push(path);
+            for ((p, q), r) in a.points.iter().zip(&b.points).zip(inset_ring.points.iter()) {
+                edges.push([
+                    glam::DVec3::new(p.x, p.y, bevel_z),
+                    glam::DVec3::new(q.x, q.y, bottom_z),
+                ]);
+                edges.push([
+                    glam::DVec3::new(p.x, p.y, bevel_z),
+                    glam::DVec3::new(r.x, r.y, top_z),
+                ]);
+            }
+        }
+        display_top = inset_top;
     }
     let (a, b) = contour_bounds(&top);
     let (c, d) = contour_bounds(&bottom);
@@ -1163,8 +1521,8 @@ fn derive_prism(
             .map_err(|m| diagnostic("SLAB_IDENTITY_FAILED", "input", m.to_string()))?,
     );
     hash.update(base.to_bits().to_le_bytes());
-    let plan_area_m2 = actual_area(e);
-    let volume_source = if top == bottom {
+    let plan_area_m2 = contour_area(&top);
+    let volume_source = if top_chamfer == 0. && top == bottom {
         VolumeSource::AnalyticPrism
     } else {
         VolumeSource::SampledSurface
@@ -1188,7 +1546,7 @@ fn derive_prism(
         authored_vertices: None,
         mass_faces: None,
         polyhedral: false,
-        top_contour: top,
+        top_contour: display_top,
         bottom_contour: bottom,
         caps,
         sides,
@@ -1245,7 +1603,11 @@ fn derive_prism(
         .values()
         .any(|&(count, direction)| count != 2 || direction != 0)
     {
-        return Err(diagnostic("NON_MANIFOLD_SLAB","mesh","Slab edges must have two oppositely oriented neighbouring faces; review perimeter and edge slopes".into()));
+        return Err(diagnostic(
+            "NON_MANIFOLD_SLAB",
+            "mesh",
+            "Slab edges must have two oppositely oriented neighbouring faces; review perimeter and edge slopes".into(),
+        ));
     }
     result.sampled_volume_m3 = sampled_volume;
     result.volume_m3 = if volume_source == VolumeSource::AnalyticPrism {
@@ -1756,6 +2118,9 @@ mod tests {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         (Editor::new(p), id)
@@ -1875,6 +2240,9 @@ mod transform_tests {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         insert_node(&mut p.elements[0], 2, Point::new(2., 2.)).unwrap();
@@ -1926,6 +2294,9 @@ mod full_kernel_tests {
                 min: Point::new(0., 0.),
                 max: Point::new(4., 3.),
                 thickness: 0.3,
+                exclude_from_gfa: false,
+                corner_radius: 0.0,
+                top_chamfer: 0.0,
             },
         );
         p.elements.remove(0)

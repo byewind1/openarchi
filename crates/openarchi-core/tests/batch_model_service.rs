@@ -43,6 +43,9 @@ fn eight() -> BatchChange {
         min: p(0., 1.),
         max: p(4., 5.),
         thickness: 0.3,
+        exclude_from_gfa: false,
+        corner_radius: 0.0,
+        top_chamfer: 0.0,
     });
     slab.element.slab_contour = Some(SlabContour {
         points: vec![p(0., 1.), p(4., 1.), p(4., 5.), p(0., 5.)],

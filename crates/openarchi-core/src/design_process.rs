@@ -451,6 +451,9 @@ impl MassMetrics {
                 return Err("Mass version contains another object type".into());
             };
             spec.validate()?;
+            if spec.exclude_from_gfa {
+                continue;
+            }
             result.masses += 1;
             result.footprint_sum_m2 += spec.area();
             result.envelope_volume_sum_m3 += spec.volume();

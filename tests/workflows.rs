@@ -469,6 +469,9 @@ fn marquee_scope_selection_group_move_duplicate_and_undo() {
             min: p(0., 0.),
             max: p(2., 2.),
             thickness: 0.2,
+            exclude_from_gfa: false,
+            corner_radius: 0.0,
+            top_chamfer: 0.0,
         },
     );
     let mut editor = Editor::new(project);

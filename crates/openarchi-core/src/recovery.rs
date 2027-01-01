@@ -147,16 +147,24 @@ impl RecoverySlot {
         identity: &str,
         generation: Option<&str>,
     ) -> Result<(), String> {
-        crate::storage::save_recovery_document(project, &self.snapshot, identity, generation)
+        use crate::storage::ProjectStorage;
+        crate::storage::default_storage().save_recovery_document(
+            project,
+            &self.snapshot,
+            identity,
+            generation,
+        )
     }
     pub fn read_document(
         &self,
     ) -> Result<Option<(Project, Option<String>, Option<String>)>, String> {
+        use crate::storage::ProjectStorage;
         if !self.snapshot.exists() {
             return Ok(None);
         }
-        crate::storage::load_document_state(&self.snapshot)
-            .map(|(project, _, id, base)| Some((project, id, base)))
+        crate::storage::default_storage()
+            .load_document_state(&self.snapshot)
+            .map(|state| Some((state.project, state.identity, state.recovery_base)))
     }
     /// Clear only this slot's snapshot, retaining its lock inode and ownership.
     pub fn clear(&self) -> Result<(), String> {

@@ -15,6 +15,7 @@ use std::{
     },
 };
 const VERSION: u32 = 1;
+pub const MEMORY_CATALOG_LIMIT: usize = 8;
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
 static MEMORY: Mutex<VecDeque<(PathBuf, String, Arc<Catalogue>)>> = Mutex::new(VecDeque::new());
 #[derive(Serialize, Deserialize)]
@@ -193,6 +194,27 @@ fn read(root: &Path, key: &str) -> Option<Catalogue> {
     }
     Some(envelope.catalogue)
 }
+fn remember_memory(root: &Path, key: &str, catalogue: Arc<Catalogue>) {
+    if let Ok(mut memory) = MEMORY.lock() {
+        memory.retain(|(r, k, _)| r != root || k != key);
+        memory.push_back((root.to_owned(), key.to_owned(), catalogue));
+        while memory.len() > MEMORY_CATALOG_LIMIT {
+            memory.pop_front();
+        }
+    }
+}
+
+fn memory_hit(root: &Path, key: &str) -> Option<Arc<Catalogue>> {
+    let mut memory = MEMORY.lock().ok()?;
+    let position = memory
+        .iter()
+        .position(|(cached_root, cached_key, _)| cached_root == root && cached_key == key)?;
+    let item = memory.remove(position)?;
+    let value = item.2.clone();
+    memory.push_back(item);
+    Some(value)
+}
+
 /// Restoring a saved library never launches a converter, even on cache miss.
 pub(super) fn cached(
     request: &Inspect,
@@ -209,9 +231,7 @@ pub(super) fn cached(
     if cancelled.load(Ordering::Acquire) {
         return Err("GSM_CANCELLED".into());
     }
-    if let Ok(memory) = MEMORY.lock()
-        && let Some((_, _, c)) = memory.iter().find(|(r, k, _)| r == root && *k == key)
-    {
+    if let Some(c) = memory_hit(root, &key) {
         return Ok(Some(c.as_ref().clone()));
     }
     let result = read(root, &key);
@@ -266,9 +286,7 @@ pub(super) fn inspect(
     if cancelled.load(Ordering::Acquire) {
         return Err("GSM_CANCELLED".into());
     }
-    if let Ok(memory) = MEMORY.lock()
-        && let Some((_, _, c)) = memory.iter().find(|(r, k, _)| r == root && *k == key)
-    {
+    if let Some(c) = memory_hit(root, &key) {
         return Ok(c.as_ref().clone());
     }
     let catalogue = match read(root, &key) {
@@ -295,13 +313,7 @@ pub(super) fn inspect(
     if cancelled.load(Ordering::Acquire) {
         return Err("GSM_CANCELLED".into());
     }
-    if let Ok(mut memory) = MEMORY.lock() {
-        memory.retain(|(r, k, _)| r != root || *k != key);
-        memory.push_back((root.to_owned(), key, Arc::new(catalogue.clone())));
-        while memory.len() > 2 {
-            memory.pop_front();
-        }
-    }
+    remember_memory(root, &key, Arc::new(catalogue.clone()));
     Ok(catalogue)
 }
 
@@ -528,6 +540,40 @@ else:sys.exit(8)
         clear();
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn memory_catalogue_cache_keeps_bounded_lru_order() {
+        let root = PathBuf::from("/explicit/oa-memory-lru-test");
+        MEMORY.lock().unwrap().retain(|(r, _, _)| r != &root);
+        let catalogue = |name: &str| {
+            Arc::new(Catalogue {
+                source: PathBuf::from(format!("/explicit/{name}.libpack")),
+                entries: vec![],
+                resident: Default::default(),
+            })
+        };
+        for index in 0..=MEMORY_CATALOG_LIMIT {
+            let key = format!("key-{index}");
+            remember_memory(&root, &key, catalogue(&key));
+        }
+        {
+            let memory = MEMORY.lock().unwrap();
+            assert_eq!(memory.len(), MEMORY_CATALOG_LIMIT);
+            assert!(!memory.iter().any(|(r, k, _)| r == &root && k == "key-0"));
+            assert!(
+                memory
+                    .iter()
+                    .any(|(r, k, _)| r == &root && k == &format!("key-{MEMORY_CATALOG_LIMIT}"))
+            );
+        }
+        let hit = memory_hit(&root, "key-1").unwrap();
+        assert_eq!(hit.source, PathBuf::from("/explicit/key-1.libpack"));
+        {
+            let memory = MEMORY.lock().unwrap();
+            assert_eq!(memory.back().unwrap().1, "key-1");
+        }
+        MEMORY.lock().unwrap().retain(|(r, _, _)| r != &root);
+    }
+
     #[test]
     #[ignore = "subprocess fixture driven by admission cache test"]
     fn durable_library_reopen_child() {

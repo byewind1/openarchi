@@ -23,6 +23,8 @@ fn spec() -> ConceptMassSpec {
         holes: vec![rect(2., 2., 2., 2.)],
         height: 6.,
         bottom_offset: 0.5,
+        exclude_from_gfa: false,
+        imported_open_surface: false,
     }
 }
 fn close(a: f64, b: f64) {

@@ -1,0 +1,22 @@
+{
+  "query": "IfcColumn",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 2,
+  "entities": [
+    {
+      "id": 363,
+      "type": "IfcColumn",
+      "global_id": "1UVI5n_iI66BpaCLVjRfHH",
+      "name": "V.Porch.Column.W",
+      "values": {}
+    },
+    {
+      "id": 369,
+      "type": "IfcColumn",
+      "global_id": "28OIpB9RFq5gBcN2VZiegZ",
+      "name": "V.Porch.Column.E",
+      "values": {}
+    }
+  ]
+}

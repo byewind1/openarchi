@@ -99,6 +99,8 @@ pub enum RegisteredEdit {
         style: Option<crate::view_settings::Model3dStyle>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         zone_3d_display: Option<crate::view_settings::Zone3dDisplayMode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_width_px: Option<u8>,
     },
     Cutaway {
         edit: crate::cutaway::CutawayEdit,
@@ -107,6 +109,12 @@ pub enum RegisteredEdit {
     /// (set_story_elevation / story_elevation). Single or batch edits are allowed.
     SetStoryElevation {
         story: u32,
+        elevation: f64,
+    },
+    /// Append one new story with an absolute elevation (add_story), including
+    /// negative valley levels and independent roof-only levels.
+    AddStory {
+        name: String,
         elevation: f64,
     },
     Move {
@@ -127,8 +135,9 @@ pub enum RegisteredEdit {
 /// Version-1 registered batch for prepare_discovered_change. Supports single or
 /// batch removal (`{"operation":"remove","targets":[...]}`) and editing an
 /// existing story's absolute elevation (`set_story_elevation`, surfaced as
-/// `story_elevation`). Creating a new story or clearing the whole model in one
-/// call is not supported.
+/// `story_elevation`) and appending a new story with a negative or independent
+/// elevation (`add_story`). Creating a new story is supported through
+/// `add_story`; clearing the whole model in one call is not supported.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscoveredBatch {
@@ -218,9 +227,11 @@ impl DiscoveredBatch {
                     RegisteredEdit::Set3dStyle {
                         style,
                         zone_3d_display,
+                        line_width_px,
                     } => Edit::Set3dStyle {
                         style: *style,
                         zone_3d_display: *zone_3d_display,
+                        line_width_px: *line_width_px,
                     },
                     RegisteredEdit::Cutaway { edit } => Edit::Cutaway { edit: edit.clone() },
                     RegisteredEdit::SetStoryElevation { story, elevation } => {
@@ -229,6 +240,10 @@ impl DiscoveredBatch {
                             elevation: *elevation,
                         }
                     }
+                    RegisteredEdit::AddStory { name, elevation } => Edit::AddStory {
+                        name: name.clone(),
+                        elevation: *elevation,
+                    },
                     RegisteredEdit::Move { targets, offset } => Edit::Move {
                         targets: targets.clone(),
                         offset: *offset,

@@ -1,5 +1,9 @@
 use super::*;
 use crate::model::ModelAdapter;
+use crate::storage::ProjectStorage;
+#[cfg(not(test))]
+use std::sync::mpsc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// One immutable save snapshot in flight; subsequent edits stay in the host and coalesce.
 pub(super) struct RecoveryWrite {
@@ -43,7 +47,9 @@ pub(super) struct ProjectOpenUi {
     last_project_preference: Option<PathBuf>,
     startup_error: String,
     selected: Option<PathBuf>,
-    confirm_unsaved: bool,
+    pub(super) confirm_unsaved: bool,
+    save_picker_pending: Option<Receiver<Option<PathBuf>>>,
+    save_picker_then_open: bool,
     #[cfg(test)]
     pub(super) choices: std::collections::VecDeque<Option<PathBuf>>,
 }
@@ -165,6 +171,7 @@ impl AtelierApp {
             self.file_action = Some(FileAction::Open);
         }
     }
+    #[cfg(test)]
     pub(super) fn browse_project_path(&mut self, action: FileAction, path: &mut String) {
         let current = PathBuf::from(path.trim());
         let mut dialog = rfd::FileDialog::new()
@@ -186,15 +193,19 @@ impl AtelierApp {
         }
     }
 
-    pub(super) fn has_unmerged_branches(&self) -> bool {
-        !self.host.list_branches().is_empty()
+    pub(super) fn has_unmerged_branches(&mut self) -> bool {
+        !self.unmerged_branch_summaries().is_empty()
     }
 
     pub(super) fn unmerged_branch_summaries(
         &mut self,
     ) -> Vec<openarchi_core::branch_store::BranchSummary> {
         let _ = self.host.sync_active_branch();
-        self.host.list_branches()
+        self.host
+            .list_branches()
+            .into_iter()
+            .filter(|branch| branch.changed_element_count > 0)
+            .collect()
     }
 
     pub(super) fn handle_close_request(&mut self, ctx: &Context) {
@@ -287,6 +298,120 @@ impl AtelierApp {
         }
     }
 
+    fn begin_save_picker(&mut self, then_open: bool, ctx: Option<&Context>) -> bool {
+        let suggested = self
+            .file_dialog_path
+            .take()
+            .unwrap_or_else(|| self.path.clone());
+        #[cfg(test)]
+        {
+            let selected = self.project_open.choices.pop_front().flatten();
+            self.finish_save_picker(selected, then_open, ctx);
+            return true;
+        }
+        #[cfg(not(test))]
+        {
+            if self.project_open.save_picker_pending.is_some() {
+                self.file_dialog_path = Some(suggested);
+                return true;
+            }
+            let suggested_path = PathBuf::from(suggested.trim());
+            let name = suggested_path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "Untitled.openarchi.json".to_owned());
+            let future = rfd::AsyncFileDialog::new()
+                .set_title(self.language.translate("Save project"))
+                .add_filter(self.language.translate("OpenArchi project"), &["json"])
+                .set_directory(self.open_project_directory())
+                .set_file_name(&name)
+                .save_file();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let selected =
+                    super::block_on_dialog_future(future).map(|file| file.path().to_path_buf());
+                let _ = tx.send(selected);
+            });
+            self.project_open.save_picker_pending = Some(rx);
+            self.project_open.save_picker_then_open = then_open;
+            self.file_dialog_path = Some(suggested);
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+            return true;
+        }
+    }
+
+    fn finish_save_picker(
+        &mut self,
+        selected: Option<PathBuf>,
+        then_open: bool,
+        ctx: Option<&Context>,
+    ) {
+        self.project_open.save_picker_pending = None;
+        self.project_open.save_picker_then_open = false;
+        if then_open {
+            if let Some(path) = selected {
+                match self.save_project_to(&path.to_string_lossy()) {
+                    Ok(()) => {
+                        self.file_dialog_path = None;
+                        if let Err(error) = self.finish_project_open() {
+                            self.file_error = error;
+                        }
+                    }
+                    Err(error) => self.file_error = error,
+                }
+            }
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
+            return;
+        }
+        self.file_action = None;
+        match selected {
+            Some(path) => match self.save_project_to(&path.to_string_lossy()) {
+                Ok(()) => {
+                    self.file_error.clear();
+                    self.file_dialog_path = None;
+                }
+                Err(error) => {
+                    self.host.document.editor.status =
+                        crate::wall_ui::localized_error(self.language, &error);
+                    self.file_error = error;
+                    self.file_dialog_path = None;
+                }
+            },
+            None => {
+                self.file_error.clear();
+                self.file_dialog_path = None;
+            }
+        }
+        if let Some(ctx) = ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    fn poll_save_picker(&mut self, ctx: &Context) {
+        let result = match self.project_open.save_picker_pending.as_ref() {
+            Some(rx) => rx.try_recv(),
+            None => return,
+        };
+        match result {
+            Ok(selected) => {
+                let then_open = self.project_open.save_picker_then_open;
+                self.finish_save_picker(selected, then_open, Some(ctx));
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                let then_open = self.project_open.save_picker_then_open;
+                self.finish_save_picker(None, then_open, Some(ctx));
+            }
+        }
+    }
+
     pub(super) fn save_project(&mut self) -> Result<(), String> {
         let path = self.path.clone();
         self.save_project_to(&path)
@@ -343,23 +468,25 @@ impl AtelierApp {
             return Err(self.host.document.editor.status.clone());
         }
         let snapshot = self.host.project_snapshot_for_save().collect()?;
+        let store = storage::default_storage();
         let version = if let Some((bound_path, baseline)) = &self.file_baseline
             && bound_path == &target
         {
-            storage::save_document_if_unchanged(
-                &snapshot,
-                &target,
-                baseline,
-                self.host.document.editor.project_identity(),
-            )
-            .map_err(|error| self.language.translate(&error).to_owned())?
+            store
+                .save_document_if_unchanged(
+                    &snapshot,
+                    &target,
+                    baseline,
+                    self.host.document.editor.project_identity(),
+                )
+                .map_err(|error| self.language.translate(&error).to_owned())?
         } else {
-            storage::save_document(
+            store.save_document(
                 &snapshot,
                 &target,
                 self.host.document.editor.project_identity(),
             )?;
-            storage::FileVersion::read(&target)?
+            store.file_version(&target)?
         };
         // The successful save carries these receipts. Keep them in the live
         // document too, so a later recovery image cannot revert to an empty archive.
@@ -514,7 +641,7 @@ impl AtelierApp {
             .spawn(move || {
                 let _owner_guard = guard;
                 let result = snapshot.collect().and_then(|snapshot| {
-                    storage::save_recovery_document(
+                    storage::default_storage().save_recovery_document(
                         &snapshot,
                         &path,
                         &identity,
@@ -557,6 +684,21 @@ impl AtelierApp {
             !self.recovery_candidates.is_empty() || !self.recovery_error.is_empty();
     }
 
+    fn empty_recovery_snapshot(project: &Project) -> bool {
+        if !project.elements.is_empty() {
+            return false;
+        }
+        let mut baseline = Project::default();
+        let default_names = [baseline.name.as_str(), "Untitled project", ""];
+        if !default_names.contains(&project.name.as_str()) {
+            return false;
+        }
+        let mut candidate = project.clone();
+        candidate.name.clear();
+        baseline.name.clear();
+        candidate == baseline
+    }
+
     pub(super) fn resolve_recovery(&mut self, recover: bool) -> Result<(), String> {
         self.finish_recovery_write(true);
         let candidate = self
@@ -580,6 +722,9 @@ impl AtelierApp {
         })?;
         if recover {
             self.host.document.editor.restore_unsaved(project);
+            if Self::empty_recovery_snapshot(&self.host.document.editor.project) {
+                self.host.document.editor.mark_saved();
+            }
             if let Some(id) = identity {
                 self.host.document.editor.adopt_document_identity(id)?;
             }
@@ -757,7 +902,7 @@ impl AtelierApp {
         path: &std::path::Path,
     ) -> Result<(Editor, storage::FileVersion, PathBuf), String> {
         let target = std::path::absolute(path).map_err(|e| e.to_string())?;
-        let (project, version, identity) = storage::load_document(&target)?;
+        let (project, version, identity) = storage::default_storage().load_document(&target)?;
         let mut editor = Editor::new(project);
         if let Some(identity) = identity {
             editor.adopt_document_identity(identity)?;
@@ -819,6 +964,8 @@ impl AtelierApp {
         self.file_dialog_path = None;
         self.project_open.selected = None;
         self.project_open.confirm_unsaved = false;
+        self.project_open.save_picker_pending = None;
+        self.project_open.save_picker_then_open = false;
         self.file_error.clear();
     }
 
@@ -846,6 +993,9 @@ impl AtelierApp {
     }
 
     fn open_project_window(&mut self, ctx: &Context) {
+        if self.project_open.save_picker_pending.is_some() {
+            return;
+        }
         if self.project_open.selected.is_none() && self.file_error.is_empty() {
             // An explicit project-source action already chose its target; all ordinary
             // Open entries leave this empty and go straight to the native picker.
@@ -951,23 +1101,17 @@ impl AtelierApp {
                 self.branch_manager_open = true;
             }
             Some(0) => {
-                let result = if self.path_confirmed {
-                    self.save_project().map(|()| true)
-                } else if let Some(selection) = self.project_file_picker(true) {
-                    selection
-                        .map(|path| self.save_project_to(&path.to_string_lossy()).map(|()| true))
-                        .unwrap_or(Ok(false))
-                } else {
-                    Ok(false)
-                };
-                match result {
-                    Ok(true) => {
-                        if let Err(error) = self.finish_project_open() {
-                            self.file_error = error;
+                if self.path_confirmed {
+                    match self.save_project() {
+                        Ok(()) => {
+                            if let Err(error) = self.finish_project_open() {
+                                self.file_error = error;
+                            }
                         }
+                        Err(error) => self.file_error = error,
                     }
-                    Ok(false) => {}
-                    Err(error) => self.file_error = error,
+                } else {
+                    self.begin_save_picker(true, Some(ctx));
                 }
             }
             Some(1) => {
@@ -1130,140 +1274,194 @@ impl AtelierApp {
     }
 
     pub(super) fn file_window(&mut self, ctx: &Context) {
+        self.poll_save_picker(ctx);
         if self.file_action == Some(FileAction::Open) {
             self.open_project_window(ctx);
             return;
         }
         self.project_open.selected = None;
         self.project_open.confirm_unsaved = false;
-        if let Some(action) = self.file_action {
-            let mut path = self
-                .file_dialog_path
-                .take()
-                .unwrap_or_else(|| self.path.clone());
-            let title = match action {
-                FileAction::Save => self.language.translate("Save project"),
-                FileAction::Open => self.language.translate("Open project"),
-                FileAction::New => self.language.translate("New project"),
-            };
-            let mut close = false;
-            let new_branches = if action == FileAction::New {
-                self.unmerged_branch_summaries()
-            } else {
-                Vec::new()
-            };
-            Modal::new(Id::new("project_file_dialog")).show(ctx, |ui| {
-                ui.set_min_width(500.);
-                ui.heading(title);
-                if action != FileAction::Save && self.host.document.editor.dirty() {
-                    ui.colored_label(
-                        Color32::from_rgb(166, 101, 45),
-                        self.language.translate(
-                            "Unsaved changes will be replaced. Save first if you need them.",
-                        ),
-                    );
-                }
-                if action == FileAction::New && !new_branches.is_empty() {
-                    let names = new_branches
-                        .iter()
-                        .map(|b| format!("{} (Δ{})", b.name, b.changed_element_count))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    ui.colored_label(
-                        theme::WARNING,
-                        format!(
-                            "{}: {} · {names}",
-                            self.language.translate("Unmerged in-memory design branches will be lost"),
-                            new_branches.len()
-                        ),
-                    );
-                }
-                if action != FileAction::New {
-                    ui.label(
-                        self.language
-                            .translate("Project file · {format}")
-                            .replace("{format}", crate::storage::JsonAdapter.format_name()),
-                    );
-                    ui.horizontal(|ui| {
-                        ui.add(TextEdit::singleline(&mut path).desired_width(420.));
-                        if ui.button(self.language.translate("Browse…")).clicked() {
-                            self.browse_project_path(action, &mut path);
-                        }
-                    });
-                } else {
-                    ui.label(
-                        self.language
-                            .translate("Start an empty project with three stories."),
-                    );
-                }
-                if !self.file_error.is_empty() {
-                    ui.colored_label(
-                        Color32::from_rgb(177, 60, 40),
-                        localized_error(self.language, &self.file_error),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    if ui.button(self.language.translate("Cancel")).clicked() {
-                        close = true;
+        match self.file_action {
+            Some(FileAction::Save) => {
+                if self.project_open.save_picker_pending.is_none() {
+                    #[cfg(test)]
+                    if self.project_open.choices.is_empty() {
+                        self.legacy_save_modal(ctx);
+                        return;
                     }
-                    if ui
-                        .button(match action {
-                            FileAction::Save => self.language.translate("Save"),
-                            FileAction::Open => unreachable!("Open uses the native picker"),
-                            FileAction::New => self.language.translate("Create / replace"),
-                        })
-                        .clicked()
-                    {
-                        let result = if self.pending_parametric_parameters() {
-                            Err("Confirm or cancel the parameter draft before saving or replacing the project".into())
-                        } else if self.project_conditions_has_draft(){
-                            Err("Save or discard project condition changes before replacing the project".into())
-                        } else if self.checks_ui.draft.is_some() {
-                            Err("Confirm or cancel the check draft before saving or replacing the project".into())
-                        } else if self.mass_spaces_ui.dirty {
-                            Err("Confirm or cancel concept space parameters before saving or replacing the project".into())
-                        } else if self.drawings_ui.report_draft.is_some() {
-                            Err("Confirm or cancel the report template draft before saving or replacing the project".into())
-                        } else { match action {
-                            FileAction::Save => self.save_project_to(&path),
-                            FileAction::Open => unreachable!("Open uses the native picker"),
-                            FileAction::New => {
-                                self.navigation = Default::default();
-                                self.host.clear_branches();
-                                self.host.document.editor = Editor::new(Project {
-                                    name: "Untitled project".into(),
-                                    ..Project::default()
-                                });
-                                self.reset_worksheet_session();
-                                self.guide_ui = GuideUi::default();
-                                self.draft_id = None;
-                                self.draft = None;
-                                self.discard_recovery_file();
-                                self.path_confirmed = false;
-                                self.file_baseline = None;
-                                self.source_document_opened();
-                                self.fit_opened_project();
-                                Ok(())
-                            }
-                        }};
-                        match result {
-                            Ok(()) => {
-                                close = true;
-                                self.file_error.clear()
-                            }
-                            Err(e) => self.file_error = e,
-                        }
-                    }
-                });
-            });
-            if close {
-                self.file_action = None;
-                self.file_error.clear();
-            } else {
-                self.file_dialog_path = Some(path);
+                    self.begin_save_picker(false, Some(ctx));
+                }
             }
+            Some(FileAction::New) => self.new_project_modal(ctx),
+            Some(FileAction::Open) | None => {
+                if self.project_open.save_picker_pending.is_none() {
+                    self.file_dialog_path = None;
+                }
+            }
+        }
+    }
+
+    fn new_project_modal(&mut self, ctx: &Context) {
+        let mut close = false;
+        let new_branches = self.unmerged_branch_summaries();
+        let new_replaces = self.host.document.editor.dirty() || !new_branches.is_empty();
+        Modal::new(Id::new("new_project_dialog")).show(ctx, |ui| {
+            ui.set_min_width(500.);
+            ui.heading(self.language.translate("New project"));
+            if self.host.document.editor.dirty() {
+                ui.colored_label(
+                    Color32::from_rgb(166, 101, 45),
+                    self.language.translate(
+                        "Unsaved changes will be replaced. Save first if you need them.",
+                    ),
+                );
+            }
+            if !new_branches.is_empty() {
+                let names = new_branches
+                    .iter()
+                    .map(|b| format!("{} (Δ{})", b.name, b.changed_element_count))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ui.colored_label(
+                    theme::WARNING,
+                    format!(
+                        "{}: {} · {names}",
+                        self.language.translate("Unmerged in-memory design branches will be lost"),
+                        new_branches.len()
+                    ),
+                );
+            }
+            ui.label(
+                self.language
+                    .translate("Start an empty project with three stories."),
+            );
+            if !self.file_error.is_empty() {
+                ui.colored_label(
+                    Color32::from_rgb(177, 60, 40),
+                    localized_error(self.language, &self.file_error),
+                );
+            }
+            ui.horizontal(|ui| {
+                if ui.button(self.language.translate("Cancel")).clicked() {
+                    close = true;
+                }
+                if ui
+                    .button(self.language.translate(if new_replaces {
+                        "Create / replace"
+                    } else {
+                        "Create"
+                    }))
+                    .clicked()
+                {
+                    let result = if self.pending_parametric_parameters() {
+                        Err("Confirm or cancel the parameter draft before saving or replacing the project".into())
+                    } else if self.project_conditions_has_draft() {
+                        Err("Save or discard project condition changes before replacing the project".into())
+                    } else if self.checks_ui.draft.is_some() {
+                        Err("Confirm or cancel the check draft before saving or replacing the project".into())
+                    } else if self.mass_spaces_ui.dirty {
+                        Err("Confirm or cancel concept space parameters before saving or replacing the project".into())
+                    } else if self.drawings_ui.report_draft.is_some() {
+                        Err("Confirm or cancel the report template draft before saving or replacing the project".into())
+                    } else {
+                        self.navigation = Default::default();
+                        self.host.clear_branches();
+                        self.host.document.editor = Editor::new(Project {
+                            name: "Untitled project".into(),
+                            ..Project::default()
+                        });
+                        self.reset_worksheet_session();
+                        self.guide_ui = GuideUi::default();
+                        self.draft_id = None;
+                        self.draft = None;
+                        self.discard_recovery_file();
+                        self.path_confirmed = false;
+                        self.file_baseline = None;
+                        self.source_document_opened();
+                        self.fit_opened_project();
+                        Ok(())
+                    };
+                    match result {
+                        Ok(()) => {
+                            close = true;
+                            self.file_error.clear()
+                        }
+                        Err(e) => self.file_error = e,
+                    }
+                }
+            });
+        });
+        if close {
+            self.file_action = None;
+        }
+    }
+
+    #[cfg(test)]
+    fn legacy_save_modal(&mut self, ctx: &Context) {
+        let Some(FileAction::Save) = self.file_action else {
+            return;
+        };
+        let mut path = self
+            .file_dialog_path
+            .take()
+            .unwrap_or_else(|| self.path.clone());
+        let mut close = false;
+        Modal::new(Id::new("project_file_dialog")).show(ctx, |ui| {
+            ui.set_min_width(500.);
+            ui.heading(self.language.translate("Save project"));
+            ui.label(
+                self.language
+                    .translate("Project file · {format}")
+                    .replace("{format}", crate::storage::JsonAdapter.format_name()),
+            );
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut path).desired_width(420.));
+                if ui.button(self.language.translate("Browse…")).clicked() {
+                    self.browse_project_path(FileAction::Save, &mut path);
+                }
+            });
+            if !self.file_error.is_empty() {
+                ui.colored_label(
+                    Color32::from_rgb(177, 60, 40),
+                    localized_error(self.language, &self.file_error),
+                );
+            }
+            ui.horizontal(|ui| {
+                if ui.button(self.language.translate("Cancel")).clicked() {
+                    close = true;
+                }
+                if ui
+                    .button(self.language.translate("Save"))
+                    .clicked()
+                {
+                    let result = if self.pending_parametric_parameters() {
+                        Err("Confirm or cancel the parameter draft before saving or replacing the project".into())
+                    } else if self.project_conditions_has_draft() {
+                        Err("Save or discard project condition changes before replacing the project".into())
+                    } else if self.checks_ui.draft.is_some() {
+                        Err("Confirm or cancel the check draft before saving or replacing the project".into())
+                    } else if self.mass_spaces_ui.dirty {
+                        Err("Confirm or cancel concept space parameters before saving or replacing the project".into())
+                    } else if self.drawings_ui.report_draft.is_some() {
+                        Err("Confirm or cancel the report template draft before saving or replacing the project".into())
+                    } else {
+                        self.save_project_to(&path)
+                    };
+                    match result {
+                        Ok(()) => {
+                            close = true;
+                            self.file_error.clear()
+                        }
+                        Err(e) => self.file_error = e,
+                    }
+                }
+            });
+        });
+        if close {
+            self.file_action = None;
+            self.file_error.clear();
         } else {
-            self.file_dialog_path = None;
+            self.file_dialog_path = Some(path);
         }
     }
 }
@@ -1372,7 +1570,7 @@ impl AtelierApp {
             if bound.as_ref() != Some(&path) {
                 return error("FILE_SCOPE_VIOLATION");
             }
-            match storage::load_document(&path) {
+            match storage::default_storage().load_document(&path) {
                 Err(message) => json!({"error":{"code":"FILE_INVALID","message":message}}),
                 Ok((project, version, identity)) => {
                     self.navigation = Default::default();

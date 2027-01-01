@@ -246,3 +246,77 @@ fn story_preview_has_explicit_header_and_world_impact_cancel_and_idempotent_rece
         "set_story_elevation"
     );
 }
+
+#[test]
+fn add_story_accepts_negative_valley_and_roof_only_elevations_with_undo_and_discovery() {
+    let mut editor = setup();
+    let before = editor.project.clone();
+    let id = editor
+        .apply(ModelCommand::AddStory {
+            name: "Valley level".into(),
+            elevation: -3.6,
+        })
+        .unwrap();
+    assert!(id.is_empty(), "adding a story has no element changes");
+    let story = editor.project.stories.last().unwrap();
+    assert_eq!(story.id, 2);
+    assert_eq!(story.name, "Valley level");
+    assert_eq!(story.elevation, -3.6);
+    assert_eq!(editor.project.elements, before.elements);
+    editor.project.validate().unwrap();
+    editor.undo();
+    assert_eq!(editor.project, before);
+    editor.redo();
+    assert_eq!(editor.project.stories.len(), 3);
+
+    let native: NativeBatch = serde_json::from_value(json!({"version":1,"edits":[
+        {"operation":"add_story","name":"Roof only","elevation":12.4}
+    ]}))
+    .unwrap();
+    let change = native.lower(&editor).unwrap();
+    let prepared = editor
+        .prepare_batch_change(editor.revision, &change)
+        .unwrap();
+    editor.commit_change("add roof-only", &prepared).unwrap();
+    let roof = editor.project.stories.last().unwrap();
+    assert_eq!(roof.id, 3);
+    assert_eq!(roof.elevation, 12.4);
+    editor.undo();
+    assert_eq!(editor.project.stories.len(), 3);
+
+    let discovered: DiscoveredBatch = serde_json::from_value(json!({"version":1,"edits":[
+        {"operation":"add_story","name":"Cellar","elevation":-7.2}
+    ]}))
+    .unwrap();
+    let change = discovered.resolve().unwrap().lower(&editor).unwrap();
+    let prepared = editor
+        .prepare_batch_change(editor.revision, &change)
+        .unwrap();
+    editor.commit_change("add cellar", &prepared).unwrap();
+    assert_eq!(editor.project.stories.last().unwrap().elevation, -7.2);
+
+    for (name, elevation) in [
+        ("", -3.0),
+        ("Ground floor", 0.0),
+        ("Too high", 10_001.0),
+        ("Not finite", f64::NAN),
+    ] {
+        let invalid = Editor::new(editor.project.clone()).apply(ModelCommand::AddStory {
+            name: name.into(),
+            elevation,
+        });
+        assert!(invalid.is_err(), "{name} @ {elevation}");
+    }
+    let contract = describe("add_story").unwrap();
+    assert_eq!(contract["native_type"], false);
+    assert_eq!(
+        contract["input_schema"]["properties"]["operation"]["const"],
+        "add_story"
+    );
+    assert!(
+        contract["semantics"]
+            .as_str()
+            .unwrap()
+            .contains("-10000..10000")
+    );
+}

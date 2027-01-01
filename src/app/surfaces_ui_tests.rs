@@ -17,6 +17,51 @@ mod zone_surfaces_product_path {
         layers_click(ctx, app, at);
     }
     #[test]
+    fn hidden_line_style_and_line_width_controls_commit_bilingual_without_geometry_change() {
+        use crate::view_settings::{LINE_WIDTH_PX_OPTIONS, Model3dStyle};
+        for language in [UiLanguage::English, UiLanguage::SimplifiedChinese] {
+            let (ctx, mut app) = setup();
+            app.language = language;
+            app.view = View::Model;
+            app.host.document.editor.set_selection(vec![]);
+            let before = app.host.document.editor.project.clone();
+            press(&ctx, &mut app, "Hidden Line");
+            assert_eq!(
+                app.host.document.editor.project.plan_options.model_3d_style,
+                Model3dStyle::HiddenLine
+            );
+            assert_eq!(app.host.document.editor.project.elements, before.elements);
+            app.apply_line_width_px(5);
+            assert_eq!(
+                app.host.document.editor.project.plan_options.line_width_px,
+                5
+            );
+            app.apply_line_width_px(9);
+            assert_eq!(
+                app.host.document.editor.project.plan_options.line_width_px, 5,
+                "out-of-range width clamps to 5 px"
+            );
+            for width_px in LINE_WIDTH_PX_OPTIONS {
+                app.apply_line_width_px(width_px);
+                assert_eq!(
+                    app.host.document.editor.project.plan_options.line_width_px,
+                    width_px
+                );
+            }
+            press(&ctx, &mut app, "Wireframe");
+            assert_eq!(
+                app.host.document.editor.project.plan_options.model_3d_style,
+                Model3dStyle::Wireframe
+            );
+            press(&ctx, &mut app, "Shaded with edges");
+            assert_eq!(
+                app.host.document.editor.project.plan_options.model_3d_style,
+                Model3dStyle::ShadedWithEdges
+            );
+        }
+    }
+
+    #[test]
     fn zone_surfaces_canvas_controls_freeze_targets_cancel_commit_undo_and_restore_bilingual() {
         use crate::model::ModelAdapter;
         use crate::view_settings::Model3dStyle;

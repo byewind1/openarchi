@@ -93,6 +93,8 @@ fn wall_face_surface_references_survive_save_and_reopen() {
         semantic_key: None,
         manual_lock: false,
         scope: None,
+        compiled_from: None,
+        manual_override: false,
         shape: Shape::Wall {
             start: Point::new(0., 0.),
             end: Point::new(4., 0.),

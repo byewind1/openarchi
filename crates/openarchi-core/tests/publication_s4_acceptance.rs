@@ -353,7 +353,7 @@ fn nanting_five_page_set_baseline_copy_stale_refresh_undo_roundtrip() {
     // Save the controlled copy with all five layouts (format 59) and reopen.
     storage::save_document(&editor.project, &copy_path, editor.project_identity()).unwrap();
     let saved_raw: serde_json::Value =
-        serde_json::from_slice(&fs::read(&copy_path).unwrap()).unwrap();
+        openarchi_core::storage::load_json_value(&copy_path).unwrap();
     assert_eq!(saved_raw["schema_version"], 59);
     let reopened = Editor::from_stored_document(&copy_path).unwrap();
     assert_eq!(reopened.project, editor.project);

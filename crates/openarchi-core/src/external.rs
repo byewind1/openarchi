@@ -464,7 +464,7 @@ pub fn source(path: &std::path::Path, kind: ReferenceKind) -> Result<ReferenceSo
     {
         crate::dxf::parse(&bytes)?
     } else {
-        serde_json::from_slice(&bytes).map_err(|_| {
+        crate::storage::load(path).map_err(|_| {
             "Choose an OpenArchi JSON module (or supported ASCII DXF for Xref)".to_string()
         })?
     };

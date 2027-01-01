@@ -174,6 +174,8 @@ impl MassDraft {
                                 .collect(),
                             height: s.spec.height,
                             bottom_offset: s.spec.bottom_offset,
+                            exclude_from_gfa: false,
+                            imported_open_surface: false,
                         },
                     })
                     .collect()
@@ -254,6 +256,8 @@ impl UpdateDraft {
                                 .collect(),
                             height: spec.height,
                             bottom_offset: spec.bottom_offset,
+                            exclude_from_gfa: false,
+                            imported_open_surface: false,
                         },
                     },
                     UpdateGeometry::Zone { spec } => Shape::Zone {

@@ -188,8 +188,7 @@ fn ramp_endpoints_volume_schedule_v61_and_undo_redo() {
     assert_eq!(editor.project, placed, "Redo must restore the ramp exactly");
     let path = acceptance_dir().join("m2-ramp-v61-roundtrip.json");
     storage::save_document(&placed, &path, editor.project_identity()).unwrap();
-    let bytes = std::fs::read(&path).unwrap();
-    let wire: Value = serde_json::from_slice(&bytes).unwrap();
+    let wire: Value = openarchi_core::storage::load_json_value(&path).unwrap();
     assert_eq!(wire["schema_version"], 61);
     let reopened = Editor::from_stored_document(&path).unwrap().project;
     assert_eq!(reopened, placed, "v61 ramp document must roundtrip exactly");

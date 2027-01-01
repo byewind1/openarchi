@@ -1,0 +1,260 @@
+{
+  "query": "IfcSpace",
+  "grammar": "1.0",
+  "schema": "IFC4",
+  "count": 36,
+  "entities": [
+    {
+      "id": 423,
+      "type": "IfcSpace",
+      "global_id": "1ivd5S8c6bn63$3qexb8Fq",
+      "name": "客厅",
+      "values": {}
+    },
+    {
+      "id": 429,
+      "type": "IfcSpace",
+      "global_id": "0EBtkuaXc4sHcRTzgWoqqi",
+      "name": "餐厅",
+      "values": {}
+    },
+    {
+      "id": 435,
+      "type": "IfcSpace",
+      "global_id": "2L_n6eOoT8lZ$hUjwPLn0q",
+      "name": "厨房",
+      "values": {}
+    },
+    {
+      "id": 441,
+      "type": "IfcSpace",
+      "global_id": "1olwSnk3aA77k7Xunt3r47",
+      "name": "公共走廊",
+      "values": {}
+    },
+    {
+      "id": 447,
+      "type": "IfcSpace",
+      "global_id": "1VK_$54W3S62AFFksjFCEG",
+      "name": "楼梯厅",
+      "values": {}
+    },
+    {
+      "id": 453,
+      "type": "IfcSpace",
+      "global_id": "39ANWIAx6$iMzcjfILIXY$",
+      "name": "主卧",
+      "values": {}
+    },
+    {
+      "id": 459,
+      "type": "IfcSpace",
+      "global_id": "1Terd0x7kbRuxwkjnOvB2w",
+      "name": "次卧",
+      "values": {}
+    },
+    {
+      "id": 465,
+      "type": "IfcSpace",
+      "global_id": "0zMDKwNXo15XZ8lPAej3pR",
+      "name": "卫生间1",
+      "values": {}
+    },
+    {
+      "id": 471,
+      "type": "IfcSpace",
+      "global_id": "1hyViiL_33sCj95tXh9uVl",
+      "name": "卫生间2",
+      "values": {}
+    },
+    {
+      "id": 477,
+      "type": "IfcSpace",
+      "global_id": "0srWIjwByPy2RaIDPAi09d",
+      "name": "家庭起居厅",
+      "values": {}
+    },
+    {
+      "id": 483,
+      "type": "IfcSpace",
+      "global_id": "2hPrqD2M6Jfdcl1_UvHceE",
+      "name": "西侧卧室",
+      "values": {}
+    },
+    {
+      "id": 489,
+      "type": "IfcSpace",
+      "global_id": "3fXPBbeZWVDP_wJiVfLTaR",
+      "name": "东南卧室",
+      "values": {}
+    },
+    {
+      "id": 495,
+      "type": "IfcSpace",
+      "global_id": "1ikoaK7DTSY4YSvTX5mX0G",
+      "name": "东北卧室",
+      "values": {}
+    },
+    {
+      "id": 501,
+      "type": "IfcSpace",
+      "global_id": "0FwVfO4I57PST1YTQ7WOib",
+      "name": "二层走廊",
+      "values": {}
+    },
+    {
+      "id": 507,
+      "type": "IfcSpace",
+      "global_id": "32POm4UF7XGamIrJMoIrck",
+      "name": "二层楼梯厅",
+      "values": {}
+    },
+    {
+      "id": 513,
+      "type": "IfcSpace",
+      "global_id": "168osYOHej3HJtDyvJDNEO",
+      "name": "二层卫生间",
+      "values": {}
+    },
+    {
+      "id": 519,
+      "type": "IfcSpace",
+      "global_id": "32WKW09yOHifEC$yhFoZ87",
+      "name": "客厅",
+      "values": {}
+    },
+    {
+      "id": 525,
+      "type": "IfcSpace",
+      "global_id": "0MS3DThhjQtp32c0UtbXZT",
+      "name": "餐厅",
+      "values": {}
+    },
+    {
+      "id": 531,
+      "type": "IfcSpace",
+      "global_id": "288v0EPnPkAR0pJvbgxjb4",
+      "name": "厨房",
+      "values": {}
+    },
+    {
+      "id": 537,
+      "type": "IfcSpace",
+      "global_id": "1V_C7rt9LqrXuuZM6s2oAe",
+      "name": "公共走廊",
+      "values": {}
+    },
+    {
+      "id": 543,
+      "type": "IfcSpace",
+      "global_id": "1qiclmLPzL_$4no3Wc3V4Y",
+      "name": "楼梯厅",
+      "values": {}
+    },
+    {
+      "id": 549,
+      "type": "IfcSpace",
+      "global_id": "1NgYmGlhDWO_ECMXwZf0QP",
+      "name": "主卧",
+      "values": {}
+    },
+    {
+      "id": 555,
+      "type": "IfcSpace",
+      "global_id": "16fO7vIUKk06NMRXQHmkBF",
+      "name": "次卧",
+      "values": {}
+    },
+    {
+      "id": 561,
+      "type": "IfcSpace",
+      "global_id": "2gVbQEn2cJJajSM4YKPAKQ",
+      "name": "卫生间1",
+      "values": {}
+    },
+    {
+      "id": 567,
+      "type": "IfcSpace",
+      "global_id": "1saga5nFd_7$$PQA1YAmBI",
+      "name": "卫生间2",
+      "values": {}
+    },
+    {
+      "id": 573,
+      "type": "IfcSpace",
+      "global_id": "197KmyeZNXLS$7gMC2_Uom",
+      "name": "客厅",
+      "values": {}
+    },
+    {
+      "id": 579,
+      "type": "IfcSpace",
+      "global_id": "04LzmdsfV$Hl4yFyEtATNW",
+      "name": "餐厅",
+      "values": {}
+    },
+    {
+      "id": 585,
+      "type": "IfcSpace",
+      "global_id": "2_2pX_hjYGBomsiQRsaGZ4",
+      "name": "厨房",
+      "values": {}
+    },
+    {
+      "id": 591,
+      "type": "IfcSpace",
+      "global_id": "076_p7yRoxPifVbwWMj5qk",
+      "name": "公共走廊",
+      "values": {}
+    },
+    {
+      "id": 597,
+      "type": "IfcSpace",
+      "global_id": "0IqY$ow$HGLbzVTvf4VH9A",
+      "name": "楼梯厅",
+      "values": {}
+    },
+    {
+      "id": 603,
+      "type": "IfcSpace",
+      "global_id": "0Zy__YosGp61loM71dT53c",
+      "name": "主卧",
+      "values": {}
+    },
+    {
+      "id": 609,
+      "type": "IfcSpace",
+      "global_id": "3_nn$geWtyTMf9aA8kbMh1",
+      "name": "次卧",
+      "values": {}
+    },
+    {
+      "id": 615,
+      "type": "IfcSpace",
+      "global_id": "2VCYNlTltOHwFvybQvHKC6",
+      "name": "卫生间1",
+      "values": {}
+    },
+    {
+      "id": 621,
+      "type": "IfcSpace",
+      "global_id": "2m1bC3Trco3cEQenp4LXWW",
+      "name": "卫生间2",
+      "values": {}
+    },
+    {
+      "id": 702,
+      "type": "IfcSpace",
+      "global_id": "2iKG8mzXIi5HHWEPRekhYH",
+      "name": "Concept space #133",
+      "values": {}
+    },
+    {
+      "id": 708,
+      "type": "IfcSpace",
+      "global_id": "2c8xDmZBOfzgRSp6Bt$Xse",
+      "name": "概念空间 #134",
+      "values": {}
+    }
+  ]
+}
