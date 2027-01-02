@@ -78,7 +78,7 @@ fn element_category_matches(element: &Element, selectors: &[String]) -> bool {
                 "wall" => kind == "wall",
                 "wallstandardcase" => kind == "wall",
                 "concept_mass" | "mass" => kind == "concept_mass",
-                "space" | "zone" => kind == "zone" || kind == "zone",
+                "space" | "zone" => kind == "zone",
                 "gsm" | "gsm_object" | "object" => kind == "gsm_object",
                 "curtain_wall" | "curtainwall" => kind == "curtain_wall",
                 "drafting" | "drafting_primitive" => kind == "drafting_primitive",

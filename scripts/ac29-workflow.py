@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import os
@@ -76,7 +75,7 @@ def toolchain():
         "rustc": read_command([compiler, "--version"]),
         "rustfmt": read_command([formatter, "--version"]),
         "rustfmt_path": formatter,
-        "platform": list(os.uname()),
+        "platform": list(os.uname()) if hasattr(os, "uname") else [sys.platform],
         "python": sys.version,
         "python_executable": sys.executable,
     }
@@ -239,24 +238,37 @@ def run_step(name, command, run_dir, timeout):
     log = run_dir / (name + ".log")
     print(f"[{name}] {' '.join(map(str, command))}", file=sys.stderr, flush=True)
     started = time.monotonic()
+    posix = os.name == "posix"
+    extra = {"start_new_session": True} if posix else {}
     with log.open("w") as stream:
-        process = subprocess.Popen(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, **extra)
         try:
             code = process.wait(timeout=timeout)
             status = "passed" if code == 0 else "failed"
         except subprocess.TimeoutExpired:
-            # Terminate only the process group created for this verification step.
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+            if posix:
+                # Terminate only the process group created for this verification step.
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+            else:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
             code, status = process.returncode, "timeout"
     return {"name": name, "command": list(map(str, command)), "status": status, "exit_code": code, "seconds": round(time.monotonic() - started, 3), "log": str(log)}
 
 
 def verify(args):
+    if os.name != "posix":
+        raise RuntimeError("ac29-workflow verify is supported only on POSIX (macOS build tooling); Windows is not supported")
+    import fcntl
     if os.environ.get("CARGO_TARGET_DIR"):
         raise ValueError("Unset CARGO_TARGET_DIR: repository packaging expects target/release/openarchi")
     STATE.mkdir(parents=True, exist_ok=True)
