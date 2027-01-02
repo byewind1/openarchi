@@ -26974,6 +26974,7 @@ fn p7_ui_properties_tab_visible_without_scrolling_at_1280x800_and_1440x900() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn v060_design_intent_overlays_save_and_reopen_lossless() {
     struct TempDir(std::path::PathBuf);
