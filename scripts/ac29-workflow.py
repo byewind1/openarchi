@@ -38,7 +38,7 @@ def json_hash(value):
 
 def read_json(path, default=None):
     try:
-        return json.loads(Path(path).read_text())
+        return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -48,14 +48,14 @@ def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
-        temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
 
 def read_command(command, timeout=20):
-    result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, timeout=timeout)
+    result = subprocess.run(command, cwd=ROOT, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError(f"{command[0]} failed ({result.returncode}): {result.stderr.strip()[:1500]}")
     return result.stdout.strip()
@@ -97,7 +97,7 @@ def input_snapshot(chain):
         candidate = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))) / name
         if candidate.is_file():
             external[name] = digest(candidate)
-    manifest = {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths)}
+    manifest = {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(paths)}
     inputs = {"policy": POLICY, "files": manifest, "toolchain": chain, "environment_sha256": json_hash(environment), "cargo_user_config_sha256": external}
     return {"sha256": json_hash(inputs), "inputs": inputs}
 
@@ -128,8 +128,8 @@ def context(args):
     notes = {p for f in matches for p in f["notes"]}
     if query:
         for p in (ROOT / "docs/features").rglob("*.md"):
-            if query in p.name.casefold() or query in p.read_text().casefold():
-                notes.add(str(p.relative_to(ROOT)))
+            if query in p.name.casefold() or query in p.read_text(encoding="utf-8").casefold():
+                notes.add(p.relative_to(ROOT).as_posix())
     try:
         chain = toolchain()
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
@@ -187,7 +187,7 @@ Exact packaged app path, matched UUID, signature:
 Desktop steps actually performed / exact blocker:
 Remaining unknowns:
 """
-    with contract.open("x") as stream:
+    with contract.open("x", encoding="utf-8") as stream:
         stream.write(text)
     return {"status": "created", "contract": str(contract), "limits": "Template is not evidence of implementation or verification."}, 0
 
@@ -208,7 +208,7 @@ def inspect_bundle():
     if release_uuid != bundle_uuid:
         raise RuntimeError(f"Release/bundle UUID mismatch: {release_uuid} != {bundle_uuid}")
     read_command(["codesign", "--verify", "--deep", "--strict", str(app)])
-    tree = {str(p.relative_to(app)): digest(p) for p in sorted(app.rglob("*")) if p.is_file()}
+    tree = {p.relative_to(app).as_posix(): digest(p) for p in sorted(app.rglob("*")) if p.is_file()}
     return {"app": str(app), "uuids": bundle_uuid, "signature": "passed", "release_sha256": digest(release), "bundle_tree_sha256": json_hash(tree), "limits": "Matching UUID/signature alone does not establish freshness against current source."}
 
 
@@ -240,7 +240,7 @@ def run_step(name, command, run_dir, timeout):
     started = time.monotonic()
     posix = os.name == "posix"
     extra = {"start_new_session": True} if posix else {}
-    with log.open("w") as stream:
+    with log.open("w", encoding="utf-8") as stream:
         process = subprocess.Popen(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, **extra)
         try:
             code = process.wait(timeout=timeout)
@@ -272,7 +272,7 @@ def verify(args):
     if os.environ.get("CARGO_TARGET_DIR"):
         raise ValueError("Unset CARGO_TARGET_DIR: repository packaging expects target/release/openarchi")
     STATE.mkdir(parents=True, exist_ok=True)
-    with (STATE / "verify.lock").open("a") as lock:
+    with (STATE / "verify.lock").open("a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -304,7 +304,7 @@ def verify_locked(args):
         commands = [("format", [str(ROOT / "scripts/cargo.sh"), "fmt", "--all", "--", "--check"])]
         included = set()
         for source in (ROOT / "src").rglob("*.rs"):
-            for name in re.findall(r'include!\s*\(\s*"([^"\n]+\.rs)"\s*\)', source.read_text()):
+            for name in re.findall(r'include!\s*\(\s*"([^"\n]+\.rs)"\s*\)', source.read_text(encoding="utf-8")):
                 included.add((source.parent / name).resolve())
         for index, source in enumerate(sorted(included)):
             commands.append((f"format-include-{index}", [chain["rustfmt_path"], "--edition", "2024", "--check", str(source)]))
@@ -323,10 +323,10 @@ def verify_locked(args):
             if step["status"] != "passed":
                 raise RuntimeError(f"{name} {step['status']}; see {step['log']}. Later steps were not run; bundle unverified.")
             if name == "tests":
-                text = Path(step["log"]).read_text()
+                text = Path(step["log"]).read_text(encoding="utf-8")
                 report["test_count"] = passed_rust_test_count(text)
             if name == "tool-tests":
-                count = re.search(r"Ran (\d+) tests?", Path(step["log"]).read_text())
+                count = re.search(r"Ran (\d+) tests?", Path(step["log"]).read_text(encoding="utf-8"))
                 report["tool_test_count"] = int(count[1]) if count else None
         report["artifact"] = inspect_bundle()
         if input_snapshot(toolchain())["sha256"] != snapshot["sha256"]:
